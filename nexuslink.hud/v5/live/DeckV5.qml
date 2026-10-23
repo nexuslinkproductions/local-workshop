@@ -53,10 +53,52 @@ Item {
         precision: SystemClock.Minutes
     }
 
+    // ---- game mode ---------------------------------------------------------
+    // The Linux detector (v5/gamemode/game_mode_watch.py) writes
+    // ~/.local/state/nexuslink/game_mode.json while a fullscreen client holds
+    // the output. This is the ONE reader: one FileView watch, no polling, and
+    // kit GameMode turns the file into one bool that the deck and every feed
+    // read. The deck itself handles the pause (DeckView.live); this file stops
+    // the feeds, the Find idle guard and the keyboard request.
+    FileView {
+        id: gameFlag
+        path: Quickshell.env("HOME") + "/.local/state/nexuslink/game_mode.json"
+        watchChanges: true
+        atomicWrites: true
+        printErrors: false
+        onFileChanged: gameFlag.reload()
+        onLoaded: root.applyGameFlag()
+        onLoadFailed: GameMode.apply("", Date.now())
+    }
+    // Staleness guard: runs only while paused and reads nothing new on its own.
+    // refresh() fails open on a flag older than 300 s, so a detector that dies
+    // mid game cannot keep the deck dark; the reload then picks up a heartbeat.
+    Timer {
+        interval: 60000
+        repeat: true
+        running: GameMode.paused
+        onTriggered: {
+            GameMode.refresh(Date.now())
+            gameFlag.reload()
+        }
+    }
+    // shown and not paused: what the feeds, the Find guard and the host
+    // keyboard request follow.
+    readonly property bool live: root.shown && !GameMode.paused
+
+    function applyGameFlag() {
+        var was = GameMode.paused
+        var now = GameMode.apply(gameFlag.text(), Date.now())
+        if (now !== was)
+            console.log("v5 game mode: " + (now ? "paused" : "resumed")
+                        + (now ? (" class=" + GameMode.className + " since=" + GameMode.since) : ""))
+    }
+
     // ---- feeds (poll only while shown) -------------------------------------
-    LinkFeed { id: linkFeed; active: root.shown }
-    StorageFeed { id: storageFeed; active: root.shown }
-    LocalAiFeed { id: localFeed; active: root.shown }
+    // No feed polls while a fullscreen game owns the output (root.live).
+    LinkFeed { id: linkFeed; active: root.live }
+    StorageFeed { id: storageFeed; active: root.live }
+    LocalAiFeed { id: localFeed; active: root.live }
     // Mac place listing for the Explorer (read-only ssh, no timer; see MacFolderFeed.qml)
     MacFolderFeed { id: macFolder }
     // Smart counts, listings, metadata, poster frames, text previews and folder
@@ -74,7 +116,7 @@ Item {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
         // feed returns early on every keystroke and nothing is ever searched
-        active: root.shown
+        active: root.live
         query: deckView.findQuery
         filter: deckView.findFilter
     }
@@ -159,7 +201,7 @@ Item {
     readonly property bool findOpen: deckView.findOpen
 
     function openFind() {
-        if (!root.shown)
+        if (!root.live)
             return false
         deckView.findOpen = true
         return true
@@ -179,8 +221,15 @@ Item {
 
     // The deck hides (output off, shell state change) while Find is open: close it
     // so the surface gives the keyboard back instead of keeping Exclusive mode.
+    // A game taking the output is the same case: Exclusive focus on a paused HUD
+    // would eat the game's keys.
     onShownChanged: {
         if (!root.shown)
+            deckView.findOpen = false
+        root.syncHostKeys()
+    }
+    onLiveChanged: {
+        if (!root.live)
             deckView.findOpen = false
         root.syncHostKeys()
     }
@@ -198,7 +247,7 @@ Item {
         // No onRunningChanged restart here: restart() toggles running, which re-fired
         // the handler until the stack overflowed (RangeError). The binding already
         // starts the timer on open; the Connections below restart it on activity.
-        running: root.findOpen && root.shown
+        running: root.findOpen && root.live
         onTriggered: {
             console.log("v5 find: inactivity guard closed Find after " + interval + " ms")
             deckView.findOpen = false
@@ -226,7 +275,7 @@ Item {
     function syncHostKeys() {
         var w = root.hostWindow
         if (w && w.findKeysWanted !== undefined)
-            w.findKeysWanted = root.findOpen && root.shown
+            w.findKeysWanted = root.findOpen && root.live
     }
     onHostWindowChanged: root.syncHostKeys()
 }

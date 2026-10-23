@@ -49,6 +49,7 @@ Item {
 
     ShaderEffect {
         id: effect
+        objectName: "envShader"
         anchors.fill: parent
         visible: root.running
         blending: false

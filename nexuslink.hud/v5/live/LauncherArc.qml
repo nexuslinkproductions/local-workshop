@@ -52,6 +52,9 @@ Item {
 
     property var apps: []
     property real tick: 0
+    // false while the deck is paused (game mode): the 8 ms pointer follow loop
+    // is the only timer this band owns, and a dark surface has no pointer.
+    property bool shown: true
     signal launchRequested(var app)
     // Tests only: forces the hovered tile index and freezes it there.
     property int hoverIndexOverride: -1
@@ -304,6 +307,14 @@ Item {
         running: false
         onTriggered: root.stepPointer(pointerTimer.interval / 1000)
     }
+    // Pause lands mid-follow as well as at rest: the integrator settles in about
+    // 300 ms, so a game taking the output stops it here instead of waiting.
+    onShownChanged: {
+        if (!root.shown)
+            pointerTimer.stop()
+    }
+    // Tests only: pause evidence (tst_gamemode.qml).
+    readonly property bool pointerFollowRunning: pointerTimer.running
 
     function stepPointer(dt) {
         var w = 1 / root.pointerTau
@@ -322,7 +333,7 @@ Item {
     }
     function trackPointer(x) {
         root.pointerTo = x
-        if (!pointerTimer.running)
+        if (root.shown && !pointerTimer.running)
             pointerTimer.start()
     }
     function snapPointer(x) {

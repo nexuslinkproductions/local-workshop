@@ -77,4 +77,30 @@ g3.poll(time.time()); g3.write(time.time())
 d = json.loads((gauges.RUN / "devin.json").read_text())
 assert d["state"] == "error" and d["windows"] == [] and "cli-next" in d["error"], d
 
+# game mode: a fullscreen game stretches every gauge to one fetch per 15 min, and a
+# dead detector flag fails open (same alert-and-honest rules as the HUD side)
+flag = gauges.Path(tmp) / "state" / "game_mode.json"
+gauges.GAME_FLAG = flag
+stamp = gauges.datetime.fromtimestamp(now, gauges.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+assert gauges.game_paused(now) is False, "no flag file means not paused"
+flag.parent.mkdir(parents=True)
+flag.write_text(json.dumps({"pause_heavy": True, "updated_at": stamp}))
+assert gauges.game_paused(now) is True, "a fresh pause flag pauses the collector"
+assert gauges.game_paused(now + gauges.PAUSE_STALE_S + 1) is False, "stale flag fails open"
+flag.write_text(json.dumps({"pause_heavy": False, "updated_at": stamp}))
+assert gauges.game_paused(now) is False
+flag.write_text("not json")
+assert gauges.game_paused(now) is False, "malformed flag fails open"
+flag.write_text(json.dumps({"pause_heavy": True, "updated_at": stamp}))
+g4 = gauges.Gauge("gm", "GM", "src", 30, good, True, [])
+g4.poll(now, gauges.PAUSE_REFRESH_S)
+assert g4.next_due == now + gauges.PAUSE_REFRESH_S, g4.next_due
+g4.next_due = 0
+g4.poll(now, 0)
+assert g4.next_due == now + 30, "without a game the gauge keeps its own ttl"
+g4.fetch = boom
+g4.next_due = 0
+g4.poll(now, gauges.PAUSE_REFRESH_S)
+assert g4.next_due == now + gauges.PAUSE_REFRESH_S, "a paused retry is not a 60 s fetch"
+
 print("test_gauges: ok")
