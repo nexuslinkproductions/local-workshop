@@ -57,11 +57,13 @@ Item {
     LinkFeed { id: linkFeed; active: root.shown }
     StorageFeed { id: storageFeed; active: root.shown }
     LocalAiFeed { id: localFeed; active: root.shown }
+    // Mac place listing for the Explorer (read-only ssh, no timer; see MacFolderFeed.qml)
+    MacFolderFeed { id: macFolder }
     FindFeed {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
         // feed returns early on every keystroke and nothing is ever searched
-        active: root.shown
+        active: root.shown && !deckView.findExplorer
         query: deckView.findQuery
         filter: deckView.findFilter
     }
@@ -109,6 +111,9 @@ Item {
         findResults: findFeed.results
         findBusy: findFeed.busy
         findNote: findFeed.note
+        findHome: Quickshell.env("HOME")
+        findLaunch: function (argv) { Quickshell.execDetached(argv) }
+        findMacFeed: macFolder
 
         onFindQueryEdited: q => {
             deckView.findQuery = q

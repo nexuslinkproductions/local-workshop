@@ -41,6 +41,12 @@ Item {
     property string findNote: ""
     // selection index inside the Find overlay (DeckV5 restarts its idle guard on it)
     readonly property alias findSelected: find.selected
+    // the explorer browses local files, so the yuri Find feed pauses while it is open
+    readonly property bool findExplorer: find.explorerOpen
+    // host seams for the explorer (DeckV5 sets them from Quickshell)
+    property string findHome: ""
+    property var findLaunch: function (argv) { }
+    property var findMacFeed: null
 
     // ---- view state ------------------------------------------------------
     // "" rest, "crew" or "storage" expanded panel. Find opens through findOpen.
@@ -303,6 +309,9 @@ Item {
         results: root.findResults
         busy: root.findBusy
         note: root.findNote
+        home: root.findHome
+        launch: root.findLaunch
+        macFeed: root.findMacFeed
         opacity: (root.view === "") ? 1 : Tokens.focusDim
         Behavior on opacity { NumberAnimation { duration: Motion.focusInMillis; easing.type: Easing.OutCubic } }
         onOpenRequested: root.findOpen = true

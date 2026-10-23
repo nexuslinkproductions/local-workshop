@@ -25,6 +25,12 @@ Item {
     property bool busy: false
     property bool open: false
     property string note: ""
+    // Explorer view (FileExplorer.qml). Its Loader is active only while this is true.
+    property bool explorerOpen: false
+    // Host seams for the explorer: the home folder and the detached launcher (DeckV5 wires them).
+    property string home: ""
+    property var launch: function (argv) { }
+    property var macFeed: null
 
     // ---- outputs --------------------------------------------------------
     // Writable so scenes and the deck can place the selection.
@@ -61,6 +67,8 @@ Item {
 
     // ---- data helpers (tolerant of undefined, null, {}) ------------------
     function hits() {
+        if (root.explorerOpen)
+            return []
         var r = root.results
         if (!r || typeof r.length !== "number")
             return []
@@ -250,6 +258,7 @@ Item {
         } else {
             releaseFocus()
             selected = 0
+            explorerOpen = false
         }
     }
     onResultsChanged: selected = 0
@@ -429,6 +438,23 @@ Item {
             }
 
             Keys.onPressed: function(event) {
+                // Explorer first: it takes Up, Down, Enter and Backspace; Escape steps back to Find.
+                if (root.explorerOpen) {
+                    if (event.key === Qt.Key_Escape) {
+                        event.accepted = true
+                        root.explorerOpen = false
+                        return
+                    }
+                    if (explorerLoader.item && explorerLoader.item.handleKey(event.key)) {
+                        event.accepted = true
+                        return
+                    }
+                } else if (event.key === Qt.Key_Down && root.query.length === 0) {
+                    // empty query: Down opens the explorer (there are no hits to move through)
+                    event.accepted = true
+                    root.explorerOpen = true
+                    return
+                }
                 if (event.key === Qt.Key_Left) {
                     event.accepted = true
                     root.moveSelection(-1)
@@ -495,7 +521,8 @@ Item {
             { key: "files", word: "Files" },
             { key: "images", word: "Images" },
             { key: "docs", word: "Docs" },
-            { key: "downloads", word: "Downloads" }
+            { key: "downloads", word: "Downloads" },
+            { key: "explorer", word: "Explorer" }
         ]
 
         Row {
@@ -506,7 +533,9 @@ Item {
                 delegate: Item {
                     id: chip
                     required property var modelData
-                    readonly property bool active: root.filter === chip.modelData.key
+                    readonly property bool active: chip.modelData.key === "explorer"
+                        ? root.explorerOpen
+                        : (root.filter === chip.modelData.key && !root.explorerOpen)
                     readonly property bool hot: chipArea.containsMouse
                     // the active chip carries its word: glyph (16 + 28) + gap + word + right pad
                     width: active ? 56 + chipWord.implicitWidth + 16 : 28
@@ -527,6 +556,27 @@ Item {
                         width: 28
                         height: 28
                         opacity: chip.active ? 0.95 : (chip.hot ? 0.92 : 0.62)
+
+                        // Explorer: three hairline rows, each with a dot.
+                        Item {
+                            visible: chip.modelData.key === "explorer"
+                            x: 2
+                            y: 5
+                            width: 24
+                            height: 19
+                            Repeater {
+                                model: 3
+                                delegate: Item {
+                                    required property int index
+                                    x: 0
+                                    y: index * 9
+                                    width: 24
+                                    height: 3
+                                    Rectangle { x: 0; y: 0; width: 3; height: 3; radius: 1.5; color: Tokens.white }
+                                    Rectangle { x: 8; y: 1; width: 16; height: 1; radius: 0.5; color: Tokens.white; opacity: 0.8 }
+                                }
+                            }
+                        }
 
                         // All: four solid dots.
                         Grid {
@@ -648,6 +698,11 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             root.selected = 0
+                            if (chip.modelData.key === "explorer") {
+                                root.explorerOpen = !root.explorerOpen
+                                return
+                            }
+                            root.explorerOpen = false
                             root.filterPicked(chip.modelData.key)
                         }
                     }
@@ -1001,9 +1056,38 @@ Item {
         }
     }
 
+    // Read-only handle for tests and the deck (null while closed).
+    readonly property alias explorer: explorerLoader.item
+
+    // ---- explorer (loaded only while open: no models, no reads when closed)
+    Loader {
+        id: explorerLoader
+        z: 20
+        x: 520
+        y: 400
+        active: root.open && root.explorerOpen
+        source: Qt.resolvedUrl("FileExplorer.qml")
+        onLoaded: root.selected = 0
+        onItemChanged: {
+            if (item) {
+                item.home = Qt.binding(function () { return root.home })
+                item.launch = Qt.binding(function () { return root.launch })
+                item.macFeed = Qt.binding(function () { return root.macFeed })
+                item.filterText = Qt.binding(function () { return root.query })
+                item.tick = Qt.binding(function () { return root.tick })
+                item.currentPicked.connect(function (i) { root.selected = i })
+                item.fileOpened.connect(function (p) {
+                    root.explorerOpen = false
+                    root.releaseFocus()
+                    root.closeRequested()
+                })
+            }
+        }
+    }
+
     // ---- honest empty state ---------------------------------------------
     Column {
-        visible: root.open && root.hitCount() === 0 && !root.busy && root.query.length > 0
+        visible: root.open && !root.explorerOpen && root.hitCount() === 0 && !root.busy && root.query.length > 0
         x: 1280 - width / 2
         y: 392
         spacing: 12
