@@ -20,15 +20,24 @@ Item {
     id: root
 
     signal smartDone(string text)
+    // Paged smart-set listing: offset 0 is the first 500 matches, newest first.
+    // text is one "mtime|size|path" line per file; 501 lines means there is more.
+    signal smartListDone(string key, int offset, string text)
+    // One metadata answer per path: "1920x1080", "142" seconds, "12" pages.
+    signal metaDone(string key, string text)
     signal thumbDone(string key, bool ok)
     signal textDone(string path, string text)
     signal hashDone(string dir, string text)
 
     // Diagnostics for tests and the harness.
     property int smartRuns: 0
+    property int smartListRuns: 0
+    property int metaRuns: 0
     property int thumbRuns: 0
     property int textRuns: 0
     property int hashRuns: 0
+
+    readonly property int smartPage: 500
 
     function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }
 
@@ -62,6 +71,83 @@ Item {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: root.smartDone(text.trim())
+        }
+    }
+
+    // ---- smart set listing (paged, newest first) ----------------------------
+    // One bounded fd walk per smart set, capped at smartPage items per page and
+    // 8 s. fd already knows the filters, so no per-file stat loop is needed
+    // beyond the one stat that carries mtime and size to the UI.
+    function smartFilterArgs(k) {
+        if (k === "recent") return "--changed-within 7d"
+        if (k === "today") return "--changed-within 1d"
+        if (k === "large") return "--size +100m"
+        if (k === "images") return "-e png -e jpg -e jpeg -e webp -e avif -e gif -e bmp"
+        if (k === "videos") return "-e mp4 -e mkv -e webm -e mov -e avi -e m4v"
+        if (k === "pdfs") return "-e pdf"
+        return ""
+    }
+
+    function smartList(roots, k, offset) {
+        if (smartListProc.running)
+            return false
+        var list = []
+        for (var i = 0; i < roots.length; i++)
+            if (String(roots[i]) !== "")
+                list.push(shq(roots[i]))
+        if (list.length === 0)
+            return false
+        var skip = Math.max(0, Number(offset) || 0)
+        var script = "fd --type f --exclude .git " + smartFilterArgs(String(k)) + " . "
+            + list.join(" ") + " -0 2>/dev/null"
+            + " | xargs -0 -r stat --printf '%Y|%s|%n\\n' 2>/dev/null"
+            + " | sort -t'|' -k1,1nr -k3,3 | tail -n +" + (skip + 1)
+            + " | head -n " + (smartPage + 1)
+        smartListRuns++
+        smartListProc.jobKey = String(k)
+        smartListProc.jobOffset = skip
+        smartListProc.command = ["timeout", "8", "sh", "-c", script]
+        smartListProc.running = true
+        return true
+    }
+
+    Process {
+        id: smartListProc
+        property string jobKey: ""
+        property int jobOffset: 0
+        running: false
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.smartListDone(smartListProc.jobKey, smartListProc.jobOffset, text)
+        }
+    }
+
+    // ---- per-item metadata (lazy, cached by the caller) ---------------------
+    // identify and pdfinfo are installed here; exiftool is not. Both are asked
+    // about one file at a time, only for rows that are actually on screen.
+    function metaMake(key, path, kind) {
+        if (metaProc.running)
+            return false
+        var p = shq(path)
+        var cmd
+        if (kind === "image") cmd = "identify -format '%wx%h' " + p + " 2>/dev/null | head -n 1"
+        else if (kind === "video") cmd = "ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 " + p + " 2>/dev/null | head -n 1"
+        else if (kind === "pdf") cmd = "pdfinfo " + p + " 2>/dev/null | awk '/^Pages:/{print $2}'"
+        else return false
+        metaRuns++
+        metaProc.jobKey = String(key)
+        metaProc.command = ["timeout", "6", "sh", "-c", cmd]
+        metaProc.running = true
+        return true
+    }
+
+    Process {
+        id: metaProc
+        property string jobKey: ""
+        running: false
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.metaDone(metaProc.jobKey, text.trim())
         }
     }
 

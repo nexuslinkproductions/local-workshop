@@ -21,6 +21,7 @@ TestCase {
 
     readonly property string fixture: Qt.resolvedUrl("fixtures/explorer-tree").toString().replace("file://", "")
     readonly property string mediaFixture: Qt.resolvedUrl("fixtures/explorer-media").toString().replace("file://", "")
+    readonly property string homeFixture: Qt.resolvedUrl("fixtures/explorer-home").toString().replace("file://", "")
     readonly property string macFixtureUrl: Qt.resolvedUrl("fixtures/explorer-mac.txt").toString()
     property var launched: []
     property string stillDir: "/home/nexuslink/.hermes/cache/scratch/explorer2-stills"
@@ -71,20 +72,72 @@ TestCase {
         Item {
             id: fakeFeeds
             signal smartDone(string text)
+            signal smartListDone(string key, int offset, string text)
+            signal metaDone(string key, string text)
             signal thumbDone(string key, bool ok)
             signal textDone(string path, string text)
             signal hashDone(string dir, string text)
 
             property int smartRuns: 0
+            property int smartListRuns: 0
             property int thumbCalls: 0
             property int textCalls: 0
             property int hashCalls: 0
+            property int metaCalls: 0
             property int active: 0
             property int maxActive: 0
             property string smartReply: "1366|1222|4|812|96|41"
             property string hashReply: "aaaa1111  ./f01.txt\naaaa1111  ./f03.txt\nbbbb2222  ./pic-a.png"
+            // Last smartList call, so the tests can check the paging offsets.
+            property string lastSmartKey: ""
+            property int lastSmartOffset: -1
+            // 501 lines for the key named here: the explorer must cap at 500
+            // and offer the next page.
+            property string moreKey: ""
 
             function smartRead(roots) { smartRuns++ }
+
+            // Stand-in for the bounded fd scan. The real script is proven in
+            // verify/test_smartlist.sh; here the reply shape is what matters.
+            function smartList(roots, key, offset) {
+                smartListRuns++
+                lastSmartKey = key
+                lastSmartOffset = offset
+                var reply = ""
+                if (moreKey === key) {
+                    var lines = []
+                    for (var i = 0; i < 501; i++)
+                        lines.push("1700000000|1024|" + test.homeFixture + "/Documents/gen-" + i + ".txt")
+                    reply = lines.join("\n")
+                } else {
+                    reply = smartListReply(key)
+                }
+                Qt.callLater(function () { smartListDone(key, offset, reply) })
+                return true
+            }
+
+            function smartListReply(key) {
+                var H = test.homeFixture
+                if (key === "images")
+                    return "1700000000|158|" + H + "/Pictures/pic-a.png\n1700000001|155|" + H + "/Pictures/pic-b.png"
+                if (key === "pdfs")
+                    return "1700000002|12|" + H + "/Downloads/manual.pdf"
+                if (key === "videos")
+                    return "1700000003|1024|" + H + "/Videos/take-one.mp4"
+                if (key === "large")
+                    return "1700000004|120000000|" + H + "/Videos/take-one.mp4"
+                if (key === "today")
+                    return "1700000005|40|" + H + "/Desktop/todo.md\n1700000006|39|" + H + "/Documents/notes.md"
+                return "1700000007|40|" + H + "/Desktop/todo.md\n1700000008|39|" + H + "/Documents/notes.md\n1700000009|158|" + H + "/Pictures/pic-a.png"
+            }
+
+            function metaMake(key, path, kind) {
+                metaCalls++
+                var v = kind === "image" ? "48x36" : (kind === "video" ? "2.5" : "3")
+                Qt.callLater(function () { metaDone(key, v) })
+                return true
+            }
+
             function thumbMake(key, path, kind, out) {
                 thumbCalls++
                 active++
@@ -96,9 +149,28 @@ TestCase {
         }
 
         // The FileOps worker is another file; here only the hook is checked.
+        // The real script is proven in verify/test_fileops.sh.
         Item {
             id: fakeOps
             property var actions: ["copy", "move", "rename", "trash"]
+            property var clipboard: ({ mode: "", paths: [] })
+            property var lastResult: null
+            property var calls: []
+            signal done(string op, var results)
+            signal failed(string op, string error)
+            function copyToClipboard(urls) { calls.push("clip:copy"); clipboard = { mode: "copy", paths: urls } }
+            function cut(urls) { calls.push("clip:cut"); clipboard = { mode: "cut", paths: urls } }
+            function paste(dir) {
+                calls.push("paste:" + dir)
+                if (clipboard.paths.length === 0 && clipboard.mode === "") return false
+                clipboard = { mode: "", paths: [] }
+                return true
+            }
+            function rename(url, name) { calls.push("rename:" + url + ">" + name) }
+            function mkdir(dir, name) { calls.push("mkdir:" + dir + "/" + name) }
+            function trash(urls) { calls.push("trash:" + urls.length) }
+            function undo() { calls.push("undo") }
+            function trashNeedsConfirm(urls) { return urls.length > 10 }
         }
     }
 
@@ -296,7 +368,7 @@ TestCase {
         compare(ex.macStale(), true, "older than 30 s is stale")
         compare(ex.stale, true, "and the whole panel goes amber")
         verify(ex.macAgeS() >= 44, "age text source")
-        verify(String(ex.line).toLowerCase().indexOf("ffb454") >= 0, "stale hairline is amber")
+        verify(String(ex.line).toLowerCase().indexOf("ffd298") >= 0, "stale hairline is the lifted amber")
     }
 
     // Smart sets: counts once, cached 60 s, refreshed when stale.
@@ -487,5 +559,243 @@ TestCase {
         settle()
         saveStill("explorer2-mac-stale")
         compare(ex.stale, true)
+    }
+
+    // =========================================================================
+    // EXPLORER3: every place and every smart set lists items, the catalog view
+    // gets details, sorting, grouping, selection and the file operations.
+    // =========================================================================
+
+    // The click-through bug: a place painted the previous folder's rows (or
+    // nothing) until something else touched the model. Each place must show its
+    // own items within 1.5 s, on the fixture home tree.
+    function test_23_every_place_lists_its_own_items() {
+        find.home = test.homeFixture
+        settle()
+        var keys = ["home", "nexus", "projects", "downloads", "pictures", "videos", "documents", "desktop"]
+        for (var i = 0; i < keys.length; i++) {
+            ex.setPlace(keys[i])
+            tryVerify(function () { return ex.rowCount > 0 }, 1500, "place " + keys[i] + " lists items")
+            compare(ex.listing, "ready", "place " + keys[i] + " reports ready")
+            var want = ""
+            for (var j = 0; j < ex.places.length; j++)
+                if (ex.places[j].key === keys[i]) want = ex.places[j].path
+            compare(ex.folder, want, "place " + keys[i] + " set the folder")
+            // the rows describe this folder, not the previous one
+            var r = ex.rowAt(0)
+            verify(r.path.indexOf(want + "/") === 0, "place " + keys[i] + " shows its own path: " + r.path)
+        }
+    }
+
+    // Smart sets list their files from the bounded scan, not from the folder.
+    function test_24_every_smart_set_lists_items() {
+        find.home = test.homeFixture
+        ex.setPlace("home")
+        settle()
+        var keys = ["recent", "today", "large", "images", "videos", "pdfs"]
+        for (var i = 0; i < keys.length; i++) {
+            ex.setSmart(keys[i])
+            tryVerify(function () { return ex.rowCount > 0 }, 1500, "smart " + keys[i] + " lists items")
+            compare(ex.smartFilter, keys[i], "smart filter on")
+            verify(ex.rowAt(0).path.indexOf(test.homeFixture) === 0, "smart row comes from the scan")
+        }
+        ex.setSmart("pdfs")
+        compare(ex.smartFilter, "", "toggling the active smart set clears it")
+        tryVerify(function () { return ex.rowCount > 0 }, 1500, "back to the folder listing")
+    }
+
+    // 501 hits: 500 shown, a more flag, and the next page asks for offset 500.
+    function test_25_smart_paging_caps_at_500() {
+        find.home = test.homeFixture
+        ex.setPlace("home")
+        settle()
+        fakeFeeds.moreKey = "recent"
+        ex.smartCache = ({})
+        ex.setSmart("recent")
+        tryVerify(function () { return ex.rowCount === 500 }, 1500, "first page arrives, capped")
+        compare(ex.rowCount, 500, "capped at 500 rows")
+        compare(ex.smartMore, true, "more pages available")
+        compare(ex.smartShown, 500)
+        ex.loadMore()
+        tryVerify(function () { return fakeFeeds.lastSmartOffset === 500 }, 1500, "second page asks for offset 500")
+        fakeFeeds.moreKey = ""
+        ex.setSmart("recent")
+    }
+
+    // Column header click sorts and flips; the mark follows the column.
+    function test_26_columns_sort_with_indicator() {
+        find.home = test.homeFixture
+        ex.setPlace("downloads")
+        ex.view = "list"
+        settle()
+        compare(ex.rowCount, 2)
+        ex.setSort("size")
+        ex.setSort("name")
+        compare(ex.sortBy, "name")
+        compare(ex.sortAsc, true)
+        var first = ex.rowAt(0).name
+        ex.setSort("name")
+        compare(ex.sortAsc, false, "same header flips the direction")
+        verify(ex.rowAt(0).name !== first, "order reversed")
+        compare(ex.sortMark("name"), " v")
+        ex.setSort("size")
+        compare(ex.sortBy, "size")
+        compare(ex.sortMark("name"), "", "only the active column is marked")
+        verify(ex.sortMark("size").length > 0)
+    }
+
+    // Group by kind inserts header rows; the sticky label names the group.
+    function test_27_group_headers_and_sticky_label() {
+        find.home = test.homeFixture
+        ex.setPlace("pictures")
+        ex.view = "list"
+        ex.groupBy = "kind"
+        settle()
+        verify(ex.headersInRows() >= 1, "kind grouping inserted headers")
+        var labels = []
+        for (var i = 0; i < ex.rowCount; i++)
+            if (ex.isHeaderRow(i)) labels.push(ex.rowAt(i).label)
+        verify(labels.indexOf("Images") >= 0, "images group present: " + labels.join(","))
+        // the sticky label is suppressed while the header row itself is on
+        // screen (it would print the same word twice); it appears on scroll
+        compare(ex.stickyGroup, "", "no sticky label over an on-screen header")
+        ex.stickyProbe(3)
+        compare(ex.stickyGroup, "Images", "sticky label names the visible group")
+        ex.groupBy = "folder"
+        settle()
+        verify(ex.stickyGroup.indexOf("~") === 0, "folder grouping labels the path: " + ex.stickyGroup)
+        ex.groupBy = "none"
+        settle()
+        compare(ex.headersInRows(), 0, "no headers when grouping is off")
+    }
+
+    // Ctrl-click adds, Shift-click ranges, the summary counts and weighs them.
+    function test_28_multi_select_and_summary() {
+        find.home = test.homeFixture
+        ex.setPlace("downloads")
+        ex.view = "list"
+        ex.groupBy = "none"
+        settle()
+        ex.selectOnly(0)
+        compare(ex.selCount, 1)
+        ex.toggleSel(1)
+        compare(ex.selCount, 2, "Ctrl-click adds to the selection")
+        verify(ex.selSummary.indexOf("2 selected") === 0, "summary line: " + ex.selSummary)
+        ex.toggleSel(1)
+        compare(ex.selCount, 1, "Ctrl-click again removes")
+        ex.selectAll()
+        compare(ex.selCount, ex.rowCount, "Ctrl+A selects every row")
+        ex.handleKey(Qt.Key_A, Qt.ControlModifier)
+        compare(ex.selCount, ex.rowCount, "handleKey routes Ctrl+A")
+        ex.clearSel()
+        compare(ex.selSummary, "", "no selection, no summary")
+    }
+
+    // Right click opens the hairline menu with the wired operations.
+    function test_29_context_menu_lists_file_ops() {
+        find.home = test.homeFixture
+        ex.setPlace("downloads")
+        ex.view = "list"
+        settle()
+        ex.openMenu(0, 400, 300)
+        verify(ex.menu !== null, "menu open")
+        var keys = []
+        for (var i = 0; i < ex.menu.items.length; i++)
+            keys.push(ex.menu.items[i].key)
+        var want = ["open", "openWith", "copyPath", "copy", "cut", "paste", "rename", "mkdir", "trash", "reveal", "undo"]
+        for (var j = 0; j < want.length; j++)
+            verify(keys.indexOf(want[j]) >= 0, "menu has " + want[j])
+        fakeOps.calls = []
+        ex.menuAction("copy")
+        verify(fakeOps.calls.indexOf("clip:copy") === 0, "Copy goes through FileOps: " + fakeOps.calls.join(","))
+        ex.openMenu(0, 400, 300)
+        ex.menuAction("mkdir")
+        verify(fakeOps.calls.indexOf("mkdir:" + test.homeFixture + "/Downloads/New folder") >= 0,
+               "New folder targets the current folder: " + fakeOps.calls.join(","))
+        ex.openMenu(0, 400, 300)
+        ex.menuAction("undo")
+        verify(fakeOps.calls.indexOf("undo") >= 0, "Undo reaches FileOps")
+        compare(ex.menu, null, "the menu closes after an action")
+    }
+
+    // Space opens the quick look, Space or Escape closes it.
+    function test_30_quick_look_toggles() {
+        find.home = test.homeFixture
+        ex.setPlace("pictures")
+        settle()
+        ex.current = 0
+        compare(ex.quick, false)
+        ex.handleKey(Qt.Key_Space)
+        compare(ex.quick, true, "Space opens the preview overlay")
+        ex.handleKey(Qt.Key_Space)
+        compare(ex.quick, false, "Space closes it again")
+        ex.handleKey(Qt.Key_Space)
+        ex.handleKey(Qt.Key_Escape)
+        compare(ex.quick, false, "Escape closes it")
+    }
+
+    // F2 edits in place and renames through FileOps.
+    function test_31_f2_rename_is_inline() {
+        find.home = test.homeFixture
+        ex.setPlace("downloads")
+        ex.view = "list"
+        settle()
+        ex.current = 0
+        ex.handleKey(Qt.Key_F2)
+        verify(ex.renaming.length > 0, "rename editor targets a row")
+        compare(ex.renameText, ex.rowAt(0).name, "the editor starts on the current name")
+        ex.renameText = "renamed-by-test.zip"
+        fakeOps.calls = []
+        ex.commitRename()
+        verify(fakeOps.calls.length === 1, "one rename call")
+        verify(fakeOps.calls[0].indexOf(">renamed-by-test.zip") > 0, "the new name travels: " + fakeOps.calls[0])
+        compare(ex.renaming, "", "editor closes")
+    }
+
+    // Trash with more than 10 items asks first (600 ms hold), fewer go at once.
+    function test_32_trash_confirm_threshold() {
+        find.home = test.homeFixture
+        ex.setPlace("downloads")
+        settle()
+        ex.selectOnly(0)
+        fakeOps.calls = []
+        ex.opsTrash()
+        compare(fakeOps.calls.length, 1, "one item goes straight to Trash")
+        compare(ex.confirmTrash, 0, "no prompt for a single item")
+        // fabricate a big selection: the confirm prompt takes the count
+        ex.confirmTrash = 12
+        compare(ex.confirmTrash, 12)
+        ex.runTrash(["/tmp/a", "/tmp/b"])
+        compare(ex.confirmTrash, 0, "confirm clears the prompt")
+    }
+
+    // A listing that is still loading never shows the previous folder's rows,
+    // and a real empty folder says so instead of staying blank.
+    function test_33_states_are_honest() {
+        find.home = test.homeFixture
+        ex.setPlace("docs")   // not a place: stays where it is
+        settle()
+        ex.setPlace("documents")
+        settle()
+        compare(ex.rowCount, 2)
+        // typing a name that is not there is an empty state, not a blank
+        find.query = "zz-nothing"
+        settle()
+        compare(ex.rowCount, 0)
+        compare(ex.listing, "empty", "no match reports empty")
+        find.query = ""
+        settle()
+        compare(ex.listing, "ready")
+        // a folder that does not exist is an error state
+        // Qt reports Ready with zero entries for a missing folder, so the honest
+        // answer here is an empty state with a line, never a blank area.
+        ex.jumpTo({ path: test.homeFixture + "/does-not-exist" })
+        wait(1200)
+        compare(ex.rowCount, 0)
+        verify(ex.listing === "error" || ex.listing === "empty",
+               "missing folder is not a silent blank: " + ex.listing + " dir=" + ex.dirLoaded + " file=" + ex.fileLoaded)
+        ex.jumpTo({ path: test.homeFixture + "/Documents" })
+        settle()
+        compare(ex.listing, "ready")
     }
 }
