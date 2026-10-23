@@ -24,6 +24,11 @@ Item {
     // ---- inputs ----------------------------------------------------------
     property bool shown: true
     property bool autoTick: true
+    // Everything that costs a frame is gated on `live`, never on `shown`
+    // alone: one fullscreen game (kit GameMode, written by the Linux detector)
+    // stops the tick, the knot, the widgets, the focus blur and the launcher
+    // pointer follow, while the deck keeps its state for the resume.
+    readonly property bool live: root.shown && !GameMode.paused
     // true when the Environment room sits under this view (full-bleed host):
     // the opaque base below steps aside so the room shows through.
     property bool underEnvironment: false
@@ -123,7 +128,7 @@ Item {
         property double t0: Date.now()
         interval: Math.round(1000 / Tokens.swarmTickHzMin)
         repeat: true
-        running: root.shown && root.autoTick
+        running: root.live && root.autoTick
         onTriggered: root.tick = (Date.now() - t0) / 1000
     }
 
@@ -136,8 +141,11 @@ Item {
 
     // ---- HUD content: dims and softens while a focus view is open -------
     FocusDim {
+        id: focusDim
         anchors.fill: parent
-        active: root.focusActive
+        // a focus view that was open when the game took the output must not
+        // keep a layer and a MultiEffect alive
+        active: root.focusActive && root.live
 
         // s10 wall labels (build_s10.py .wl: 700, 16 px, tracking .26em,
         // rgba(143,216,232,.40), line box 16 px at left 722 / 1718, top 546).
@@ -169,13 +177,14 @@ Item {
         }
 
         KnotSwarm {
+            id: knotSwarm
             x: root.knotCx - 350
             y: root.knotCy - 350
             width: 700
             height: 700
             knotPx: Tokens.knotDiameter
             t: root.tick
-            running: root.shown
+            running: root.live
         }
 
         // s10 clock box: line-box top 64.9, centre x 1287.1 (s10-spacing.json).
@@ -186,7 +195,7 @@ Item {
             width: 700
             height: 130
             tick: root.tick
-            shown: root.shown
+            shown: root.live
             now: root.now
         }
 
@@ -200,7 +209,7 @@ Item {
             width: 360
             height: 240
             tick: root.tick
-            shown: root.shown
+            shown: root.live
             phase: 0.4
             crew: root.crew
             onExpandRequested: root.view = "crew"
@@ -213,7 +222,7 @@ Item {
             width: 360
             height: 220
             tick: root.tick
-            shown: root.shown
+            shown: root.live
             phase: 1.9
             link: root.link
             onExpandRequested: root.view = "mac"
@@ -226,7 +235,7 @@ Item {
             width: 320
             height: 220
             tick: root.tick
-            shown: root.shown
+            shown: root.live
             phase: 3.1
             localAi: root.localAi
             // the Find results panel opens over this band
@@ -241,7 +250,7 @@ Item {
             width: 340
             height: 200
             tick: root.tick
-            shown: root.shown
+            shown: root.live
             phase: 4.4
             disks: root.disks
             opacity: root.findOpen ? 0 : 1
@@ -258,6 +267,7 @@ Item {
             // Ring top of the end tiles sits 12.2 px above y (drift removed): s10 launcher.t 1092.5.
             y: 1092.5 + 12.2
             tick: root.tick
+            shown: root.live
             apps: root.apps
             runningApps: root.runningApps
             onLaunchRequested: app => root.launchRequested(app)
@@ -268,7 +278,7 @@ Item {
         // proximity field, so they never push a widget.
         CornerControls {
             id: corners
-            shown: root.shown && !root.findOpen
+            shown: root.live && !root.findOpen
             run: root.cornerRun
             onChiefRequested: root.cornerChiefRequested()
         }
@@ -296,6 +306,10 @@ Item {
     readonly property Item storageWidget: storageW
     readonly property Item launcherBand: launcherArc
     readonly property Item cornerControls: corners
+    // pause evidence (tst_gamemode.qml): the four things a game mode has to stop
+    readonly property Item knotSwarmItem: knotSwarm
+    readonly property bool ticking: ticker.running
+    readonly property bool focusDimActive: focusDim.active
 
     // ---- Find backdrop -----------------------------------------------------
     // The result tiles are soft fills, so while Find is open the deck behind

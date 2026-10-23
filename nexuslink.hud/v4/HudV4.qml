@@ -7,6 +7,9 @@ import Quickshell.Wayland
 
 import "ScreenRoles.js" as ScreenRoles
 import "GpuCards.js" as GpuCards
+// game mode (kit singleton): one reader turns the Linux detector's flag into
+// GameMode.paused, and this file is where the surface and the shader obey it.
+import "../v5/kit"
 
 // HudV4.qml — lane H integration root for the NexusHud.V4 module.
 //
@@ -680,6 +683,11 @@ Item {
 
             anchors { top: true; bottom: true; left: true; right: true }
             color: "transparent"
+            // Game mode: while a fullscreen client owns the output the layer
+            // surface is unmapped, so Hyprland stops sending frame callbacks and
+            // the HUD costs no GPU. Nothing is destroyed, so the resume is the
+            // same scene it was; DeckV5 stops the feeds and the tick in parallel.
+            visible: !GameMode.paused
             // Auto reserves the bar's exclusive zone (the window lands at y=26,
             // h=1414 on DP-2); Ignore makes the surface the whole output. Only
             // the v5 flag turns it on, so v4 geometry is unchanged.
@@ -1217,6 +1225,15 @@ Item {
                     property: "objectName"
                     when: envHost.status === Loader.Ready
                     value: String(win.modelData.name)
+                }
+                // Game mode: Environment.running false hides the shader effect
+                // (the opaque base above stays, so an unmapped-to-mapped window
+                // never flashes a hole).
+                Binding {
+                    target: envHost.item
+                    property: "running"
+                    when: envHost.status === Loader.Ready
+                    value: !GameMode.paused
                 }
 
                 // snapped drop preview while a move gesture is live

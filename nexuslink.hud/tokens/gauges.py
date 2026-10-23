@@ -23,10 +23,19 @@ HOME = Path.home()
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "gauges"
 # ledger.py lives with the live HUD tree (the ledger timer runs it from there), not beside this file
 TOKENS = Path(os.environ.get("NEXUSLINK_TOKENS") or HOME / ".config/omarchy/plugins/nexuslink.hud/tokens")
+GAME_FLAG = Path(os.environ.get("NEXUSLINK_STATE") or HOME / ".local/state/nexuslink") / "game_mode.json"
 TICK = 5                     # scheduler wake-up, seconds (idle cost only)
 HEARTBEAT_S = 30             # collector.json rewrite cadence
 CLAUDE_REFRESH_S = 900       # at most one `claude auth status` refresh per 15 min
 ERROR_RETRY_S = 60           # a failed fetch is retried this soon
+
+# Game mode: the flag HUD v5's detector writes (nexuslink.hud/v5/gamemode/
+# game_mode_watch.py into ~/.local/state/nexuslink/game_mode.json). While a fullscreen
+# game owns the output every gauge waits PAUSE_REFRESH_S between fetches instead
+# of its own ttl: the deck is hidden, and the fetches are network, claude/auth and
+# nvidia-smi work that a game does not need to compete with.
+PAUSE_REFRESH_S = 900
+PAUSE_STALE_S = 300
 
 
 class GaugeError(Exception):
@@ -43,6 +52,31 @@ def atomic_write(path, obj):
     with os.fdopen(fd, "w") as fh:
         json.dump(obj, fh, indent=1)
     os.replace(tmp, path)
+
+
+def game_paused(now):
+    """True while a fullscreen game owns the output, per the HUD's flag file.
+
+    Fail-open, same rule the HUD uses: absent, unreadable, malformed, without the
+    boolean or older than PAUSE_STALE_S means not paused. One small read per tick.
+    """
+    try:
+        doc = json.loads(GAME_FLAG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(doc, dict) or doc.get("pause_heavy") is not True:
+        return False
+    stamp = str(doc.get("updated_at") or "")
+    try:                                    # the detector writes ...Z
+        at = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        try:                                # tolerate a +00:00 offset too
+            at = datetime.fromisoformat(stamp)
+        except ValueError:
+            return False
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+    return (now - at.timestamp()) <= PAUSE_STALE_S
 
 
 def win(label, value, limit=100, unit="%", resets=None, exact=True, note=""):
@@ -231,9 +265,11 @@ class Gauge:
         self.written_at = 0.0
         self.kind = None             # which local source answered (fetch's 3rd value)
 
-    def poll(self, now):
+    def poll(self, now, keep_ttl=0):
+        """Fetch when due. keep_ttl stretches the wait (game mode: PAUSE_REFRESH_S)."""
         if now < self.next_due:
             return False
+        wait = max(self.ttl, keep_ttl)
         try:
             res = self.fetch()
             wins, src_ts = res[0], res[1]
@@ -242,12 +278,13 @@ class Gauge:
             self.last = {"windows": wins, "fetched": fetched}
             self.last_good = {"fetchedAt": iso(fetched), "windows": wins}
             self.error = None
-            self.next_due = now + self.ttl
+            self.next_due = now + wait
         except Exception as e:
             reason = str(e) if isinstance(e, GaugeError) else f"{type(e).__name__}: {str(e)[:120]}"
             self.error = reason[:200]
             self.last = {"windows": [], "fetched": None}
-            self.next_due = now + min(self.ttl, ERROR_RETRY_S)
+            # a retry is a fetch too: while paused it waits the same window
+            self.next_due = now + (wait if keep_ttl else min(self.ttl, ERROR_RETRY_S))
         return True
 
     def contract(self, now):
@@ -287,17 +324,25 @@ def run():
     gauges = [Gauge(*g[:3], *g[3:]) for g in GAUGES]
     started = time.time()
     last_beat = 0.0
+    paused = False
     while True:
         now = time.time()
+        was_paused, paused = paused, game_paused(now)
+        if was_paused and not paused:
+            # resume: fetch on the next tick, not 15 minutes from now
+            for g in gauges:
+                g.next_due = 0.0
+        keep = PAUSE_REFRESH_S if paused else 0
         for g in gauges:
             try:
-                g.poll(now)
+                g.poll(now, keep)
                 g.write(now)
             except Exception as e:      # one broken gauge never stops the others
                 sys.stderr.write(f"gauge {g.name} write failed: {e}\n")
         if now - last_beat >= HEARTBEAT_S:
             atomic_write(RUN / "collector.json", {
                 "pid": os.getpid(), "startedAt": iso(started), "lastTick": iso(now),
+                "gameMode": paused,
                 "gauges": [g.name for g in gauges]})
             last_beat = now
         time.sleep(TICK)

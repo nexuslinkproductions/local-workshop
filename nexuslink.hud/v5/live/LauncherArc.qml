@@ -52,6 +52,9 @@ Item {
 
     property var apps: []
     property real tick: 0
+    // false while the deck is paused (game mode): the 8 ms pointer follow loop
+    // is the only timer this band owns, and a dark surface has no pointer.
+    property bool shown: true
     signal launchRequested(var app)
     // Tests only: forces the hovered tile index and freezes it there.
     property int hoverIndexOverride: -1
@@ -78,10 +81,11 @@ Item {
     readonly property int magInMs: 260
     readonly property int magOutMs: 480
     readonly property int magHoldMs: 140
-    // Qt warns "Unable to assign [undefined] to QQmlEasing::Type" when a
-    // Behavior's inner animation names Easing.BezierCurve inline (it resolves,
-    // but logs). Reading the enum from a property is clean and identical.
-    readonly property int bezierType: Easing.BezierCurve
+    // Qt 6.12 has no Easing.BezierCurve; the cubic-bezier enum is
+    // Easing.BezierSpline. The absent name logged "Unable to assign [undefined]
+    // to QQmlEasing::Type" and left these ramps on the default ease, so read the
+    // one real enum once here and share it.
+    readonly property int bezierType: Easing.BezierSpline
 
     width: 1380
     height: 120
@@ -235,7 +239,7 @@ Item {
         property: "hoverWeight"
         to: 1
         duration: root.magInMs
-        easing.type: Easing.BezierCurve
+        easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
     }
     NumberAnimation {
@@ -244,7 +248,7 @@ Item {
         property: "hoverWeight"
         to: 0
         duration: root.magOutMs
-        easing.type: Easing.BezierCurve
+        easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
         onFinished: {
             if (root.hovered)
@@ -304,6 +308,14 @@ Item {
         running: false
         onTriggered: root.stepPointer(pointerTimer.interval / 1000)
     }
+    // Pause lands mid-follow as well as at rest: the integrator settles in about
+    // 300 ms, so a game taking the output stops it here instead of waiting.
+    onShownChanged: {
+        if (!root.shown)
+            pointerTimer.stop()
+    }
+    // Tests only: pause evidence (tst_gamemode.qml).
+    readonly property bool pointerFollowRunning: pointerTimer.running
 
     function stepPointer(dt) {
         var w = 1 / root.pointerTau
@@ -322,7 +334,7 @@ Item {
     }
     function trackPointer(x) {
         root.pointerTo = x
-        if (!pointerTimer.running)
+        if (root.shown && !pointerTimer.running)
             pointerTimer.start()
     }
     function snapPointer(x) {
