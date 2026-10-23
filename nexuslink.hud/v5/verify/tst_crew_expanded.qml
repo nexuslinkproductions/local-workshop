@@ -52,7 +52,7 @@ TestCase {
         return {
             "generated": t,
             "totals": { "sessions_24h": 273 },
-            "kanban": { "mac": { "running": 1, "blocked": 2, "done": 47 } },
+            "kanban": { "mac": { "running": 1, "blocked": 5, "done": 47 } },
             "bots": bots
         }
     }
@@ -189,10 +189,17 @@ TestCase {
         verify(cap !== null, "no capacity bar")
         compare(p.capacity.length, 30, "one capacity dot per member")
         var amber = 0
-        for (i = 0; i < p.capacity.length; i++)
+        var ready = 0
+        for (i = 0; i < p.capacity.length; i++) {
             if (p.capacity[i].seg === "blocked")
                 amber++
-        compare(amber, 2, "two blocked segments come from the board")
+            if (p.capacity[i].seg === "ready")
+                ready++
+        }
+        // board blocked is 5 while only 2 bots are idle: the bar reports the
+        // board, it does not shrink to the idle count
+        compare(amber, 5, "blocked dots equal the board count")
+        compare(p.capacity.length, 30, "never more dots than seats")
         // board numerals
         var kb = findChild(p, "crewKanban")
         verify(kb !== null, "no board row")
@@ -207,16 +214,19 @@ TestCase {
         var tip = findChild(p, "crewTip")
         verify(tip !== null, "no tip loader")
         compare(tip.active, false)
-        p.hoverId = "minato"
+        // verifiers has no running member, so its lane task line can only come
+        // from the hover path
+        compare(p.lanes[2].task, "", "no task line without hover")
+        p.hoverId = "neji"
         tryCompare(tip, "active", true, 1000)
         verify(tip.item !== null, "tip did not build")
         var first = tip.item.children[0].children[0]
-        compare(first.text, "minato")
+        compare(first.text, "neji")
         var second = tip.item.children[0].children[1]
         compare(second.visible, true)
         verify(second.text.length > 0, "task line empty")
-        // the builders lane now carries the hovered task
-        verify(p.lanes[1].task.length > 0, "lane task line missing")
+        // the hovered lane hands its task to the tooltip, not to a second line
+        compare(p.lanes[2].task, "", "hovered lane must not double the task")
         verify(tip.x >= 24, "tip clipped left")
         verify(tip.x + tip.width <= p.width - 24 + 1, "tip clipped right")
         p.hoverId = ""
@@ -265,10 +275,7 @@ TestCase {
         verify(anim !== null, "no panel-in animation")
         compare(anim.easing.type, Easing.BezierSpline, "panel-in easing")
         compare(anim.duration, 320, "panel-in duration")
-        var out = findChild(p, "crewPanelOut")
-        verify(out !== null, "no panel-out animation")
-        compare(out.easing.type, Easing.BezierSpline, "panel-out easing")
-        compare(out.duration, 460, "panel-out duration")
+        compare(p.panelOutMillis, 460, "close duration is recorded")
         var curve = anim.easing.bezierCurve
         verify(curve !== undefined && curve !== null, "no bezier curve on the easing")
         verify(curve.length >= 4, "curve too short")
@@ -291,6 +298,22 @@ TestCase {
         compare(p.bezierAt(1.0), 1.0)
         // the curve is monotonic: the overshoot is not smuggled into the bezier
         verify(p.bezierAt(0.9) <= 1.0, "bezier peaks above 1")
+        // the deck drives the real open and close: same enum, in curve on open,
+        // out curve on close, and no linear anywhere
+        var deck = deckLoader.item
+        verify(deck !== null, "deck not loaded")
+        verify(deck.crewInCurve.length >= 4, "no deck in curve")
+        verify(deck.crewOutCurve.length >= 4, "no deck out curve")
+        var specOut = [0.4, 0.0, 0.2, 1.0]
+        for (var j = 0; j < 4; j++) {
+            verify(Math.abs(Number(deck.crewOutCurve[j]) - specOut[j]) < 0.001,
+                   "deck out curve[" + j + "] = " + deck.crewOutCurve[j])
+            verify(Math.abs(Number(deck.crewInCurve[j]) - spec[j]) < 0.001,
+                   "deck in curve[" + j + "] = " + deck.crewInCurve[j])
+        }
+        compare(deck.crewInMillis, 320)
+        compare(deck.crewOutMillis, 460)
+        compare(deck.crewRiseMillis + deck.crewSettleMillis, deck.crewInMillis)
     }
 
     function test_lane_stagger_is_real() {

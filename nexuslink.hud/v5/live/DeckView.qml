@@ -357,6 +357,15 @@ Item {
         onClicked: root.view = ""
     }
 
+    // Crew panel motion contract, read by tst_crew_expanded. BezierSpline only:
+    // in 320 ms [0.22,1,0.36,1,1,1], out 460 ms [0.4,0,0.2,1,1,1].
+    readonly property int crewInMillis: 320
+    readonly property int crewOutMillis: 460
+    readonly property int crewRiseMillis: 200
+    readonly property int crewSettleMillis: 120
+    readonly property var crewInCurve: [0.22, 1, 0.36, 1, 1, 1]
+    readonly property var crewOutCurve: [0.4, 0, 0.2, 1, 1, 1]
+
     Loader {
         id: crewPanel
         // Crew v2 at 70 percent: 644 x 434, left of the knot clear zone
@@ -368,7 +377,13 @@ Item {
         // one 460 ms step back to 0.96, no overshoot. BezierSpline only.
         property real crewScale: 0.96
         scale: crewScale
-        Behavior on opacity { NumberAnimation { duration: root.view === "crew" ? 320 : 460; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1] } }
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.view === "crew" ? root.crewInMillis : root.crewOutMillis
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.view === "crew" ? root.crewInCurve : root.crewOutCurve
+            }
+        }
         SequentialAnimation {
             id: crewIn
             NumberAnimation {
@@ -383,9 +398,9 @@ Item {
                 target: crewPanel
                 property: "crewScale"
                 to: 1.0
-                duration: 120
+                duration: root.crewSettleMillis
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                easing.bezierCurve: root.crewInCurve
             }
         }
         SequentialAnimation {
@@ -394,9 +409,9 @@ Item {
                 target: crewPanel
                 property: "crewScale"
                 to: 0.96
-                duration: 460
+                duration: root.crewOutMillis
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                easing.bezierCurve: root.crewOutCurve
             }
         }
         Connections {
