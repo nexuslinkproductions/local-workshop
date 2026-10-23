@@ -77,7 +77,7 @@ Item {
         if (kind === "pdf") {
             cmd = mk + "pdftoppm -f 1 -l 1 -singlefile -scale-to 480 -png " + shq(path) + " " + shq(String(out).replace(/\.png$/, ""))
         } else {
-            cmd = mk + "ffmpeg -v error -y -ss 1 -frames:v 1 -vf 'scale=480:-1' -i " + shq(path) + " " + shq(out)
+            cmd = mk + "ffmpeg -v error -y -ss 1 -i " + shq(path) + " -frames:v 1 -vf 'scale=480:-1' " + shq(out)
         }
         slot.jobKey = String(key)
         slot.command = ["timeout", "20", "sh", "-c", cmd]
