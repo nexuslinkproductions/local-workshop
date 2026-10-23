@@ -124,6 +124,11 @@ Item {
         findMacFeed: macFolder
         findFeeds: explorerFeeds
 
+        // s10 bottom corner controls: the deck is pure QtQuick, the shell
+        // command runner is injected here.
+        cornerRun: function (argv) { Quickshell.execDetached(argv) }
+        onCornerChiefRequested: console.log("v5 corners: chief requested (no shell toggle wired)")
+
         onFindQueryEdited: q => {
             deckView.findQuery = q
         }

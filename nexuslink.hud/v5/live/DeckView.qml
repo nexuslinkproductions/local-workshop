@@ -53,6 +53,9 @@ Item {
     property var findMacFeed: null
     property var findFeeds: null
     property var findFileOps: null
+    // argv runner for the s10 bottom corner controls (DeckV5 injects
+    // Quickshell.execDetached; the offline harness records into an array).
+    property var cornerRun: function (argv) { }
 
     // ---- view state ------------------------------------------------------
     // "" rest, "crew" or "storage" expanded panel. Find opens through findOpen.
@@ -66,6 +69,9 @@ Item {
     // any explorer interaction (key, click, wheel) restarts the 30 s idle guard
     signal findActivity()
     signal launchRequested(var app)
+    // bottom corner control: chief has no shell-side toggle yet, so the deck
+    // only emits and DeckV5 logs (see CornerControls.qml).
+    signal cornerChiefRequested()
 
     // ---- layout (px, DP-2) -----------------------------------------------
     readonly property real knotCx: Tokens.knotCentreX
@@ -256,6 +262,16 @@ Item {
             runningApps: root.runningApps
             onLaunchRequested: app => root.launchRequested(app)
         }
+
+        // s10 bottom corner controls (build_s10.py:98-102, s10-spacing.json
+        // corners_l / corners_r). They sit on the margins, outside the
+        // proximity field, so they never push a widget.
+        CornerControls {
+            id: corners
+            shown: root.shown && !root.findOpen
+            run: root.cornerRun
+            onChiefRequested: root.cornerChiefRequested()
+        }
     }
 
     // ---- proximity field --------------------------------------------------
@@ -279,6 +295,7 @@ Item {
     readonly property Item localWidget: localW
     readonly property Item storageWidget: storageW
     readonly property Item launcherBand: launcherArc
+    readonly property Item cornerControls: corners
 
     // ---- Find backdrop -----------------------------------------------------
     // The result tiles are soft fills, so while Find is open the deck behind
