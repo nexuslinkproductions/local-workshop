@@ -59,9 +59,17 @@ Item {
     LocalAiFeed { id: localFeed; active: root.shown }
     // Mac place listing for the Explorer (read-only ssh, no timer; see MacFolderFeed.qml)
     MacFolderFeed { id: macFolder }
-    // Smart counts, poster frames, text previews and folder hashes for the Explorer.
-    // Nothing runs until the explorer asks (see feeds/ExplorerFeeds.qml).
+    // Smart counts, listings, metadata, poster frames, text previews and folder
+    // hashes for the Explorer. Nothing runs until the explorer asks (see
+    // feeds/ExplorerFeeds.qml).
     ExplorerFeeds { id: explorerFeeds }
+    // File operations for the Explorer: copy, move, rename, new folder, trash,
+    // undo. The script enforces the safety rules (protected paths, no overwrite,
+    // freedesktop trash, append-only journal); see feeds/fileops.sh.
+    FileOps {
+        id: findOps
+        runner: FileOpsShell { }
+    }
     FindFeed {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
@@ -123,6 +131,7 @@ Item {
         findLaunch: function (argv) { Quickshell.execDetached(argv) }
         findMacFeed: macFolder
         findFeeds: explorerFeeds
+        findFileOps: findOps
 
         // s10 bottom corner controls: the deck is pure QtQuick, the shell
         // command runner is injected here.
