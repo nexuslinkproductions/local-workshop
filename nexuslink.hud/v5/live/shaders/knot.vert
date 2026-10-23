@@ -120,6 +120,14 @@ const float CREST_W = 0.06;
 // 120 deg apart (3-fold), tail SPARK_TAIL of the loop behind each head.
 const float SPARK_S = 24.0;
 const float SPARK_TAIL = 0.08;
+// FIX-KNOT4 local activity: the travelling fronts (g), the local events (ev) and
+// the curl micro-currents (dD) are scaled by LOCAL_ACT / LOCAL_REF. LOCAL_REF is
+// the round 4 level the shader shipped with, so LOCAL_ACT = LOCAL_REF reproduces
+// it. Breath, morph, crests and sparks are not local activity and are not scaled.
+const float LOCAL_ACT = 0.10;
+const float LOCAL_REF = 0.40;
+const float DENS_K = 1.0;         // FIX-KNOT4 density breath share, 1.0 = round 4 (see thr)
+const float BR_LIGHT = 1.0;       // FIX-KNOT4 share of the breath in brightness and radius (diagnostic)
 
 // CALM (P4): sway, brightness and breathing
 const float SWAY_DEG = 0.0;       // pitch and roll amplitude, was 1.6 deg (no sway)
@@ -364,6 +372,7 @@ void main() {
     g *= clamp(mix(1.0, env, 0.6), 0.5, 1.5);
     // two fronts meeting must not double the bulge (and its speed)
     g = g * inversesqrt(1.0 + (g / 1.5) * (g / 1.5));
+    g *= LOCAL_ACT / LOCAL_REF;   // FIX-KNOT4 local activity
     // tube radius in knot units (ribbon 20, ring 5.5), for the thickness terms
     float rr = cls < 0.5 ? 20.0 : 5.5;
 
@@ -377,7 +386,7 @@ void main() {
     // centroid span over t 0..33 s. The front swell went 0.022 -> 0.028 R to
     // keep the R3 mean local displacement above 2.0 px.
     vec3 vel = curlA(Pm / 35.0, t);
-    vec3 dD = vel * (R * 0.002 * env);
+    vec3 dD = vel * (R * 0.002 * env * (LOCAL_ACT / LOCAL_REF));   // FIX-KNOT4 local activity
     float dl0 = length(dD);
     float dlim = R * 0.025;
     // R4: saturate the curl with tanh, not the exponential cap used before.
@@ -406,6 +415,7 @@ void main() {
                 * (1.0 - smoothstep(0.6 * L, L, age));   // gone before the slot restarts
         ev = max(ev, r);
     }
+    ev *= LOCAL_ACT / LOCAL_REF;         // FIX-KNOT4 local activity
     float evK = cls < 0.5 ? 1.0 : 0.5;   // the ring moves at half amplitude
 
     // ---- sum the local terms, soft limited at 4 percent of R ------------
@@ -427,8 +437,8 @@ void main() {
 
     // ---- brightness and size from the same local terms ------------------
     float crest = max(g, 0.0);
-    float bfac = (1.0 + 0.08 * lb) * (1.0 + 0.40 * g) * (1.0 + 0.30 * ev * evK);
-    float rfac = (1.0 + 0.05 * lb) * (1.0 + 0.18 * crest) * (1.0 + 0.20 * ev * evK);
+    float bfac = (1.0 + 0.08 * BR_LIGHT * lb) * (1.0 + 0.40 * g) * (1.0 + 0.30 * ev * evK);
+    float rfac = (1.0 + 0.05 * BR_LIGHT * lb) * (1.0 + 0.18 * crest) * (1.0 + 0.20 * ev * evK);
     bfac = clamp(bfac, 0.60, 1.90);
     rfac = clamp(rfac, 0.75, 1.50);
     bfac = 1.0 + (bfac - 1.0) * 0.45;
@@ -453,7 +463,9 @@ void main() {
 
     // density breath: a point is present while the threshold is above its q
     // round 5: breath softened, no visible twinkle and no gaps
-    float thr = 0.95 + 0.05 * br0;
+    // FIX-KNOT4: DENS_K 1.0 was the round 4 density breath (thr 0.95 .. 1.0); it toggled
+    // about 5 percent of dots in and out with the breath and swung the lit area 1.0 .. 1.25
+    float thr = 1.0 - 0.05 * DENS_K * (1.0 - br0);
     float vis = smoothstep(q - 0.03, q + 0.03, thr);
 
     // ---- F: three acid sparks (FIX-KNOT3), ribbon only, 120 deg apart ----
