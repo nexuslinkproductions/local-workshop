@@ -163,8 +163,14 @@ def knock_weights(P, cls, idx, CL, yaw_deg=0.0, pitch_deg=0.0):
 
 
 # ------------------------------------------------------------------ morph forms
+# FIX-KNOT5: form 1 has no lean. The 20 deg lean (b4.TILT) tilts the 3-fold axis away from
+# the view, so the lit triquetra is never 3-fold symmetric in the frame. Revert: FORM1_TILT_DEG = b4.TILT_DEG.
+FORM1_TILT_DEG = 0.0
+
+
 def lift_centrelines(C0, C1, phi, cross):
-    """Form 1 centre lines exactly as build_points4.main (u from the centre line arc)."""
+    """Form 1 centre lines as build_points4.main (u from the centre line arc), without the lean."""
+    tilt = np.radians(-FORM1_TILT_DEG)
     a0, L0 = b2.cum_arc(C0)
     a1, L1 = b2.cum_arc(C1)
     u0c, u1c = a0 / L0, a1 / L1
@@ -173,10 +179,10 @@ def lift_centrelines(C0, C1, phi, cross):
     N0c = C0.copy()
     N0c[:, :2] *= (1.0 - b4.TIP_PULL * w0)[:, None]
     N0c[:, 2] += b4.Z_LIFT * np.sin(2 * np.pi * 3 * u0c + phi)
-    N0c = b4.rot_x(N0c, b4.TILT)
+    N0c = b4.rot_x(N0c, tilt)
     N1c = C1.copy()
     N1c[:, 2] += b4.Z_RING * np.sin(2 * np.pi * 1 * u1c + phi + 0.7)
-    N1c = b4.rot_x(N1c, b4.TILT)
+    N1c = b4.rot_x(N1c, tilt)
     return N0c, N1c
 
 

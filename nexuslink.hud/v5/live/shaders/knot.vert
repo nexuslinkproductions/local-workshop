@@ -126,8 +126,8 @@ const float SPARK_TAIL = 0.08;
 // it. Breath, morph, crests and sparks are not local activity and are not scaled.
 const float LOCAL_ACT = 0.10;
 const float LOCAL_REF = 0.40;
-const float DENS_K = 1.0;         // FIX-KNOT4 density breath share, 1.0 = round 4 (see thr)
-const float BR_LIGHT = 1.0;       // FIX-KNOT4 share of the breath in brightness and radius (diagnostic)
+const float DENS_K = 0.0;         // FIX-KNOT5 density breath share: 0 = off (was 1.0, round 4, swung lit area 1.0 .. 1.25)
+const float BR_LIGHT = 0.0;       // FIX-KNOT5 breath share in brightness and radius: 0 = off (was 1.0); one scale breath only
 
 // CALM (P4): sway, brightness and breathing
 const float SWAY_DEG = 0.0;       // pitch and roll amplitude, was 1.6 deg (no sway)
@@ -510,7 +510,7 @@ void main() {
     float h2 = fract(sin(pid * 39.3468 + 2.1) * 24634.6345);
     // K3c: exponent 0.9 -> CORE_P (steeper edge alpha, outer edge 10-90 tighter)
     float aCore = (A_FLOOR + (1.0 - A_FLOOR) * pow(core, CORE_P)) * (0.9 + 0.1 * h2) * (cls < 0.5 ? 1.0 : 1.25);
-    float alpha = aCore * (0.55 + 0.45 * dd) * (0.95 + 0.05 * br0) * (1.0 - occl2)
+    float alpha = aCore * (0.55 + 0.45 * dd) * (1.0 - occl2)
                 * vis * GAIN * mix(0.80, 1.55, clamp((bfac - 0.60) / 1.10, 0.0, 1.0));
     alpha *= mix(1.0, crowd, 0.9);
     // FIX-KNOT2 hold life: brightness only, a crest travelling along the strand

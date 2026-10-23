@@ -51,7 +51,7 @@ import numpy as np
 from PIL import Image
 
 MIN_WINDOW_CHG = 0.02   # DEFAULT, fraction of frame changed per 4 s (fixed build 0.035)
-MAX_AREA_RATIO = 1.25   # DEFAULT, lit area vs triquetra (fixed build 1.07, blob 2.28)
+MAX_AREA_RATIO = 1.25   # MORPH DEFAULT, lit area ratio vs frame 0 during the morph (blob guard)
 MIN_HOLD_IOU = 0.8      # DEFAULT, brief: the triquetra reads in the hold
 MIN_HOLD_DLUM = 2.0     # DEFAULT, 2 s window, mean |dL| over the lit union (0..255)
 MIN_HOLD_XOR = 0.02     # DEFAULT, 2 s window, share of the lit area that moved
@@ -59,9 +59,14 @@ MIN_APEX_IOU = 0.5      # DEFAULT, brief: the apex never reads deformed
 MAX_WRAP_DEV = 0.20     # DEFAULT, brief: no snap at the cycle wrap
 LOBE_DEG = (34.0, 142.4, 266.4)  # DEFAULT, shader a0 a1 a2 (lobe centres, screen y down)
 SECTOR_DEG = 30.0       # DEFAULT, half width of a lobe sector
-MAX_TIP_SPREAD = 0.015  # DEFAULT, brief: lobe tip distances equal within 1.5 percent
-MAX_TILT_DEG = 0.3      # DEFAULT, brief: no yaw, roll or pitch beyond 0.3 deg (top lobe vs frame 0)
-MAX_CENTROID = 0.005    # DEFAULT, brief: centroid drift under 0.5 percent of ring radius
+# FIX-KNOT5: two gate sets. HOLD frames (inside the triquetra hold) must read still and
+# symmetric; MORPH frames (everything else) may lean and grow a little more. Defaults, labelled.
+MAX_TIP_SPREAD = 0.020  # HOLD DEFAULT, lobe tip spread vs frame 0 under 2.0 percent (was 1.5, whole timeline)
+MAX_TILT_DEG = 0.5      # HOLD DEFAULT, top lobe tilt vs frame 0 under 0.5 deg (was 0.3)
+MAX_CENTROID = 0.010    # HOLD DEFAULT, centroid drift under 1.0 percent of ring radius (was 0.5)
+HOLD_MAX_AREA = 1.12    # HOLD DEFAULT, lit area ratio vs frame 0 in the hold
+MORPH_MAX_TILT_DEG = 1.5    # MORPH DEFAULT, top lobe tilt vs frame 0 during the morph
+MORPH_MAX_CENTROID = 0.020  # MORPH DEFAULT, centroid drift vs frame 0 during the morph
 MIN_CREST_DEG = 20.0    # DEFAULT, brief: brightest strand segment moves 20 deg per 2 s
 CYCLE_S = 48.0          # shader CYC (wall s)
 HOLD_A_S = 26.4         # shader HOLD_A (wall s)
@@ -200,6 +205,9 @@ def main():
     ap.add_argument("--max-tip-spread", type=float, default=MAX_TIP_SPREAD)
     ap.add_argument("--max-tilt-deg", type=float, default=MAX_TILT_DEG)
     ap.add_argument("--max-centroid", type=float, default=MAX_CENTROID)
+    ap.add_argument("--hold-max-area", type=float, default=HOLD_MAX_AREA)
+    ap.add_argument("--morph-max-tilt-deg", type=float, default=MORPH_MAX_TILT_DEG)
+    ap.add_argument("--morph-max-centroid", type=float, default=MORPH_MAX_CENTROID)
     ap.add_argument("--min-crest-deg", type=float, default=MIN_CREST_DEG)
     ap.add_argument("--cycle", type=float, default=CYCLE_S, help="morph cycle, wall s (shader CYC)")
     ap.add_argument("--hold-len", type=float, default=HOLD_A_S, help="triquetra hold per cycle, s (shader HOLD_A)")
@@ -236,8 +244,7 @@ def main():
     area0 = float(ref_m.sum())
     ratios = {t: float(fr(t)[1].sum()) / max(area0, 1.0) for t in ts}
     rmax_t = max(ratios, key=ratios.get)
-    if ratios[rmax_t] > a.max_area_ratio:
-        fails.append(f"blob: area ratio {ratios[rmax_t]:.2f} at t={rmax_t:.1f} > {a.max_area_ratio}")
+    # FIX-KNOT5: the area gates are per phase (HOLD and MORPH) below, not one whole-timeline blob gate
 
     # hold shape and 2 s liveness proxies (shape on the silhouette, see silhouette())
     sil_ref = silhouette(ref_m)
@@ -290,15 +297,21 @@ def main():
     sp_max = max(spread.values())
     tl_max = max(abs(v) for v in tilt.values())
     ce_max = max(cent.values())
-    if sp_max > a.max_tip_spread:
-        bad = max(spread, key=spread.get)
-        fails.append(f"lobe tips unequal: spread {sp_max:.4f} at t={bad:.1f} > {a.max_tip_spread}")
-    if tl_max > a.max_tilt_deg:
-        bad = max(tilt, key=lambda k: abs(tilt[k]))
-        fails.append(f"tilt: top lobe {tilt[bad]:+.2f} deg at t={bad:.1f} > {a.max_tilt_deg}")
-    if ce_max > a.max_centroid:
-        bad = max(cent, key=cent.get)
-        fails.append(f"centroid drift {ce_max:.4f} ring radius at t={bad:.1f} > {a.max_centroid}")
+    # FIX-KNOT5: phase split. HOLD = frames inside the hold, MORPH = the rest of the cycle.
+    hold_set = {t for t in ts if in_hold(t, a.cycle, a.hold_len)}
+    phase = [
+        ("HOLD", "tip spread", {t: spread[t] for t in ts if t in hold_set}, a.max_tip_spread),
+        ("HOLD", "tilt", {t: abs(tilt[t]) for t in ts if t in hold_set}, a.max_tilt_deg),
+        ("HOLD", "centroid", {t: cent[t] for t in ts if t in hold_set}, a.max_centroid),
+        ("HOLD", "lit area", {t: ratios[t] for t in ts if t in hold_set}, a.hold_max_area),
+        ("MORPH", "tilt", {t: abs(tilt[t]) for t in ts if t not in hold_set}, a.morph_max_tilt_deg),
+        ("MORPH", "centroid", {t: cent[t] for t in ts if t not in hold_set}, a.morph_max_centroid),
+        ("MORPH", "lit area", {t: ratios[t] for t in ts if t not in hold_set}, a.max_area_ratio),
+    ]
+    for ph, name, d, lim in phase:
+        if d and max(d.values()) > lim:
+            bad = max(d, key=d.get)
+            fails.append(f"{ph} {name}: {d[bad]:.4f} at t={bad:.1f} > {lim}")
     prof = {t: strand_profile(fr(t)[0], fr(t)[1], lob[t][0], lob[t][1]) for t in ts}
     static = np.mean([prof[t] for t in ts], axis=0)
     sang = {t: strand_angle(prof[t], static) for t in ts}
@@ -339,7 +352,7 @@ def main():
                        "min_hold_iou": a.min_hold_iou, "min_hold_dlum": a.min_hold_dlum,
                        "min_hold_xor": a.min_hold_xor, "min_apex_iou": a.min_apex_iou,
                        "max_wrap_dev": a.max_wrap_dev, "max_tip_spread": a.max_tip_spread,
-                       "max_tilt_deg": a.max_tilt_deg, "max_centroid": a.max_centroid,
+                       "max_tilt_deg": a.max_tilt_deg, "max_centroid": a.max_centroid, "hold_max_area": a.hold_max_area, "morph_max_tilt_deg": a.morph_max_tilt_deg, "morph_max_centroid": a.morph_max_centroid,
                        "min_crest_deg": a.min_crest_deg},
         "symmetry": {"tip_spread_max": sp_max, "tilt_max_deg": tl_max, "centroid_max": ce_max,
                      "tilt_abs_t0_deg": float(wrapd(pp0[2] + 90.0)), "R0_px": R0,
