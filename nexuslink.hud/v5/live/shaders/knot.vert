@@ -104,18 +104,26 @@ const float LEG = 10.8;           // one leg, s (2 LEG + HOLD_A = CYC, no hold o
 // FIX-KNOT: form 2 was held for 5.6 s and bloomed to 1.8 to 2.3x the triquetra
 // lit area (a blob, frozen). The morph now goes triquetra to form 1 only and
 // never holds on it; form 2 stays in the texture for a later, calmer bake.
-const float STAGGER = 0.20;       // per point stagger, share of the leg
+const float STAGGER = 0.0;        // FIX-KNOT3: 0.20 made lobes morph out of step (tips and tilt moved per lobe); the morph is now one global blend
 // FIX-KNOT2: blend cap at the apex (partial morph). Value from the apex sweep in
 // knot-continuity.py: apex silhouette IoU 0.45 at cap 0.45, 0.518 at 0.35; 0.30 leaves margin.
 const float MORPH_CAP = 0.30;
 // FIX-KNOT2 hold life: a brightness-only crest travels along each strand, one
 // loop per HOLD_CREST_S wall s (17 s, inside the 14 to 20 s brief window), always on.
-const float HOLD_CREST_S = 17.0;
-const float HOLD_CREST_AMP = 0.30;
+// FIX-KNOT3 energy flow (brightness only): two crests 180 deg apart, one loop per
+// CREST_S wall s (9 s), peak 1.6x base (CREST_AMP 0.6), half width CREST_W in loop units
+// (sigma 0.06, FWHM about 12 to 14 percent of the loop). Applied after the alpha cap.
+const float CREST_S = 9.0;
+const float CREST_AMP = 0.60;
+const float CREST_W = 0.06;
+// FIX-KNOT3 acid sparks: three heads on the ribbon, one loop per SPARK_S wall s,
+// 120 deg apart (3-fold), tail SPARK_TAIL of the loop behind each head.
+const float SPARK_S = 24.0;
+const float SPARK_TAIL = 0.08;
 
 // CALM (P4): sway, brightness and breathing
 const float SWAY_DEG = 0.0;       // pitch and roll amplitude, was 1.6 deg (no sway)
-const float DIM = 0.85;           // 15 percent dimmer than the calm stopgap
+const float DIM = 0.815;          // FIX-KNOT3: 0.85 scaled by 1/1.043 so the frame mean matches e93e33f with the crest on (was 15 percent dimmer than the calm stopgap)
 const float BREATH_PULSE_S = 5.5; // global scale pulse period, wall s, was 7 (0.55 clock: 12.7 s)
 
 vec4 texAt(float i) {
@@ -337,14 +345,9 @@ void main() {
     // ---- B: three lobes, each on its own clock (9 / 11 / 13 s) ----------
     // slow frequency modulation per lobe clock, plus a small deterministic
     // per point phase offset so a lobe does not pulse as one solid block
-    float fm0 = 0.06 * sin(TAU * tw / 31.0) + 0.00;
-    float fm1 = 0.06 * sin(TAU * tw / 38.0 + 2.0) + 0.00;
-    float fm2 = 0.06 * sin(TAU * tw / 45.0 + 4.0) + 0.00;
-    float pp = 0.035 * (fract(sin(pid * 12.9898) * 43758.5453) - 0.5);
-
-    float bl = (w0 * breathAt(tw, 0.00 + fm0 + pp, 5.0)
-              + w1 * breathAt(tw, 0.37 + fm1 + pp, 5.5)
-              + w2 * breathAt(tw, 0.71 + fm2 + pp, 6.0)) / wsum;
+    // FIX-KNOT3 symmetry: ONE synchronous breath for the whole knot (5.5 s),
+    // no lobe clock, no FM, no per point phase. A per lobe clock read as crooked growth.
+    float bl = breathAt(tw, 0.0, BREATH_PULSE_S);
     float lb = 2.0 * bl - 1.0;
 
     // ---- C: peristaltic fronts along the strand (u) ---------------------
@@ -411,12 +414,10 @@ void main() {
     float ringK = cls < 0.5 ? 1.0 : 0.5;
     // FIX-KNOT drift floor: an always-on slow swell per dot (23 s wall, own
     // phase per dot), so no hold is ever still. Not gated by env or morph.
-    float drift = sin(TAU * tw / 23.0 + TAU * fract(sin(pid * 127.1 + 0.3) * 43758.5453));
     vec3 dloc = vec3(Pm.x, Pm.y, 0.0) * (0.010 * lb)
               + Nm * (rr * 0.32 * lb)
               + Nm * (R * 0.028 * g * ringK + R * 0.016 * ev * evK)
               + dirW * (R * 0.014 * g + R * 0.012 * ev * evK)
-              + Nm * (R * 0.012 * drift)
               + dD;
     float lim = R * 0.04;
     float dl = length(dloc);
@@ -455,27 +456,21 @@ void main() {
     float thr = 0.95 + 0.05 * br0;
     float vis = smoothstep(q - 0.03, q + 0.03, thr);
 
-    // ---- F: five acid sparks gliding along the strands (u) --------------
+    // ---- F: three acid sparks (FIX-KNOT3), ribbon only, 120 deg apart ----
+    // A head is a tight cluster of neighbouring dots (0.004 loop); the tail is
+    // carrier dots only, SPARK_TAIL of the loop behind the head, soft falloff.
     float spark = 0.0;
-    // round 5: 7x the particles, so only 5 percent carry a spark (was 33 percent)
     float carrier = fract(sin(pid * 78.233 + 1.7) * 43758.5453) < 0.05 ? 1.0 : 0.05;
-    for (int i = 0; i < 5; i++) {
-        float ck = i < 3 ? 0.0 : 1.0;
-        if (abs(cls - ck) > 0.5) continue;
-        float lap = i == 0 ? 14.0 : (i == 1 ? 19.0 : (i == 2 ? 26.0
-                  : (i == 3 ? 18.0 : 31.0)));
-        float dir = i == 1 ? -1.0 : 1.0;
-        float o = i == 0 ? 0.05 : (i == 1 ? 0.42 : (i == 2 ? 0.77
-                : (i == 3 ? 0.28 : 0.66)));
-        float sh = fract(dir * t / lap + o);
-        float ds = fract(su - sh + 0.5) - 0.5;   // signed, in loop units
-        float head = exp(-(ds / 0.002) * (ds / 0.002));
-        float behind = -ds * dir;                // > 0 behind the head
-        // tail only behind the head, ahead of it behind is <= 0 and must give 0
-        float tail = behind > 0.0 ? exp(-behind / 0.012) : 0.0;
-        // the head is a small cluster of carrier dots, not a solid band
-        head *= carrier;
-        spark = max(spark, max(head, 0.55 * tail * carrier));
+    if (cls < 0.5) {
+        for (int i = 0; i < 3; i++) {
+            float sh = fract(tw / SPARK_S + float(i) / 3.0);
+            float ds = fract(su - sh + 0.5) - 0.5;   // signed loop units, 0 at the head
+            float behind = -ds;                      // > 0 behind the head
+            float head = exp(-(ds / 0.004) * (ds / 0.004));
+            float tail = (behind > 0.0 && behind < SPARK_TAIL)
+                       ? pow(1.0 - behind / SPARK_TAIL, 2.0) : 0.0;
+            spark = max(spark, max(head, 0.7 * tail * carrier));
+        }
     }
 
     vec3 cAzure = vec3(86.0, 150.0, 238.0) / 255.0;
@@ -508,11 +503,13 @@ void main() {
     alpha *= mix(1.0, crowd, 0.9);
     // FIX-KNOT2 hold life: brightness only, a crest travelling along the strand
     // (no position change). Always on, so the hold is never still.
-    float crestF = fract(su - tw / HOLD_CREST_S + 0.5) - 0.5;
-    alpha *= 1.0 + HOLD_CREST_AMP * exp(-(crestF / 0.12) * (crestF / 0.12));
+    // FIX-KNOT3: two crests half a loop apart, moving one loop per CREST_S
+    float cdc = fract(2.0 * (su - tw / CREST_S) + 0.5) - 0.5;   // signed, half loops
+    float crestSum = exp(-((0.5 * cdc) / CREST_W) * ((0.5 * cdc) / CREST_W));
     // cap per dot so overlapping dots cannot add up to a clipped white patch;
     // the ring (cls 1) is a thin sparse circle, kept at 70 percent of the ribbon
     alpha = min(alpha, ALPHA_CAP) * DIM * (cls < 0.5 ? 1.0 : 0.70);
+    alpha *= 1.0 + CREST_AMP * crestSum;   // crest peak 1.6x, after the cap so it reaches the dots
     alpha = mix(alpha, 1.0, spark * 0.85 * (0.4 + 0.6 * f));
     if (vis < 0.01) alpha = 0.0;
 

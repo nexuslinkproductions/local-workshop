@@ -23,6 +23,17 @@ Lit mask = luminance > 20. Gates:
                Gate: min over the hold >= MIN_HOLD_DLUM and >= MIN_HOLD_XOR.
   apex         lit-mask IoU vs t = 0 for frames within 1 s of the morph apex
                (tau = HOLD_A + LEG). Gate: min >= MIN_APEX_IOU (0.5).
+  symmetry     (FIX-KNOT3, every frame) per frame lobe tips: the lit pixel
+               radius at the 99th percentile inside a 30 deg sector around each
+               lobe centre (34.0, 142.4, 266.4 deg, screen y down, the shader a0 a1 a2).
+               spread = (max - min) / mean of the three tip radii.
+               tilt = change of the top-lobe axis (266.4 deg lobe) vs frame 0.
+               centroid = lit centroid offset vs frame 0 / ring radius (frame 0 mean tip).
+               Gates: spread <= MAX_TIP_SPREAD, |tilt| <= MAX_TILT_DEG, centroid <= MAX_CENTROID.
+  energy       (FIX-KNOT3, hold) angle of the brightest strand segment: the 10 deg
+               binned mean luminance of lit pixels around the centroid, peak of the
+               bin profile minus its median. Gate: |move| over each 2 s hold window
+               >= MIN_CREST_DEG.
   wrap         at each cycle wrap w, the mean |dL| step between w-0.5 and w
                and between w and w+0.5 vs the average of the steps before
                (w-1 to w-0.5) and after (w to w+0.5). Gate: deviation
@@ -46,6 +57,12 @@ MIN_HOLD_DLUM = 2.0     # DEFAULT, 2 s window, mean |dL| over the lit union (0..
 MIN_HOLD_XOR = 0.02     # DEFAULT, 2 s window, share of the lit area that moved
 MIN_APEX_IOU = 0.5      # DEFAULT, brief: the apex never reads deformed
 MAX_WRAP_DEV = 0.20     # DEFAULT, brief: no snap at the cycle wrap
+LOBE_DEG = (34.0, 142.4, 266.4)  # DEFAULT, shader a0 a1 a2 (lobe centres, screen y down)
+SECTOR_DEG = 30.0       # DEFAULT, half width of a lobe sector
+MAX_TIP_SPREAD = 0.015  # DEFAULT, brief: lobe tip distances equal within 1.5 percent
+MAX_TILT_DEG = 0.3      # DEFAULT, brief: no yaw, roll or pitch beyond 0.3 deg (top lobe vs frame 0)
+MAX_CENTROID = 0.005    # DEFAULT, brief: centroid drift under 0.5 percent of ring radius
+MIN_CREST_DEG = 20.0    # DEFAULT, brief: brightest strand segment moves 20 deg per 2 s
 CYCLE_S = 48.0          # shader CYC (wall s)
 HOLD_A_S = 26.4         # shader HOLD_A (wall s)
 LEG_S = 10.8            # shader LEG (wall s)
@@ -96,6 +113,44 @@ def iou(m, ref):
     return float((m & ref).sum()) / max(float((m | ref).sum()), 1.0)
 
 
+def wrapd(x):
+    return (x + 180.0) % 360.0 - 180.0
+
+
+def lobes(m):
+    """(cx, cy, tip radii[3], tip angles deg[3]) of a lit mask, see symmetry."""
+    ys, xs = np.nonzero(m)
+    cx, cy = float(xs.mean()), float(ys.mean())
+    dx, dy = xs - cx, ys - cy
+    r = np.hypot(dx, dy)
+    a = np.degrees(np.arctan2(dy, dx))
+    rr, pp = [], []
+    for lo in LOBE_DEG:
+        sel = np.abs(wrapd(a - lo)) < SECTOR_DEG
+        rs, asel = r[sel], a[sel]
+        thr = float(np.percentile(rs, 99))
+        top = np.radians(asel[rs >= thr])
+        rr.append(thr)
+        pp.append(float(np.degrees(np.arctan2(np.sin(top).mean(), np.cos(top).mean()))))
+    return cx, cy, np.array(rr), np.array(pp)
+
+
+def strand_profile(lum, m, cx, cy, nb=36):
+    """Mean luminance of lit pixels per 10 deg bin around the centroid."""
+    ys, xs = np.nonzero(m)
+    a = np.degrees(np.arctan2(ys - cy, xs - cx)) % 360.0
+    b = (a // (360.0 / nb)).astype(int) % nb
+    sums = np.bincount(b, weights=lum[ys, xs], minlength=nb)
+    cnt = np.bincount(b, minlength=nb)
+    return sums / np.maximum(cnt, 1)
+
+
+def strand_angle(prof, static, nb=36):
+    """Angle (deg) of the brightest strand segment: peak of the profile minus the
+    time mean profile (the static lobe brightness cancels, the moving crest stays)."""
+    return float(np.argmax(prof - static) * (360.0 / nb) + 180.0 / nb)
+
+
 def in_hold(t, cycle, hold_len, pad=1.0):
     return (t % cycle) < hold_len - pad
 
@@ -142,6 +197,10 @@ def main():
     ap.add_argument("--min-hold-xor", type=float, default=MIN_HOLD_XOR)
     ap.add_argument("--min-apex-iou", type=float, default=MIN_APEX_IOU)
     ap.add_argument("--max-wrap-dev", type=float, default=MAX_WRAP_DEV)
+    ap.add_argument("--max-tip-spread", type=float, default=MAX_TIP_SPREAD)
+    ap.add_argument("--max-tilt-deg", type=float, default=MAX_TILT_DEG)
+    ap.add_argument("--max-centroid", type=float, default=MAX_CENTROID)
+    ap.add_argument("--min-crest-deg", type=float, default=MIN_CREST_DEG)
     ap.add_argument("--cycle", type=float, default=CYCLE_S, help="morph cycle, wall s (shader CYC)")
     ap.add_argument("--hold-len", type=float, default=HOLD_A_S, help="triquetra hold per cycle, s (shader HOLD_A)")
     ap.add_argument("--leg", type=float, default=LEG_S, help="morph leg, s (shader LEG)")
@@ -213,6 +272,42 @@ def main():
     if not apex_ts:
         notes.append("no apex frames: frames missing")
 
+    # symmetry (every frame) and energy flow (hold), FIX-KNOT3
+    lob = {}
+    for t in ts:
+        cx, cy, rr, pp = lobes(fr(t)[1])
+        lob[t] = (cx, cy, rr, pp)
+    cx0, cy0, rr0, pp0 = lob[ts[0]]
+    R0 = float(rr0.mean())
+    # tip spread: change of each lobe tip vs frame 0, the spread of those ratios.
+    # The rest triquetra is not equal-tipped (about 4 percent in the base build), so
+    # equality is judged on the change, the rest asymmetry is reported only.
+    rat = {t: lob[t][2] / rr0 for t in ts}
+    spread = {t: float(rat[t].max() - rat[t].min()) for t in ts}
+    rest_asym = float((rr0.max() - rr0.min()) / rr0.mean())
+    tilt = {t: float(wrapd(lob[t][3][2] - pp0[2])) for t in ts}
+    cent = {t: float(np.hypot(lob[t][0] - cx0, lob[t][1] - cy0) / R0) for t in ts}
+    sp_max = max(spread.values())
+    tl_max = max(abs(v) for v in tilt.values())
+    ce_max = max(cent.values())
+    if sp_max > a.max_tip_spread:
+        bad = max(spread, key=spread.get)
+        fails.append(f"lobe tips unequal: spread {sp_max:.4f} at t={bad:.1f} > {a.max_tip_spread}")
+    if tl_max > a.max_tilt_deg:
+        bad = max(tilt, key=lambda k: abs(tilt[k]))
+        fails.append(f"tilt: top lobe {tilt[bad]:+.2f} deg at t={bad:.1f} > {a.max_tilt_deg}")
+    if ce_max > a.max_centroid:
+        bad = max(cent, key=cent.get)
+        fails.append(f"centroid drift {ce_max:.4f} ring radius at t={bad:.1f} > {a.max_centroid}")
+    prof = {t: strand_profile(fr(t)[0], fr(t)[1], lob[t][0], lob[t][1]) for t in ts}
+    static = np.mean([prof[t] for t in ts], axis=0)
+    sang = {t: strand_angle(prof[t], static) for t in ts}
+    mv = [(t, abs(wrapd(sang[t + 2.0] - sang[t]))) for t in hold_ts if has(t + 2.0) and in_hold(t + 2.0, a.cycle, a.hold_len)]
+    mv_min = min(v for _, v in mv) if mv else None
+    if mv and mv_min < a.min_crest_deg:
+        bad = min(mv, key=lambda x: x[1])[0]
+        fails.append(f"energy: strand peak moved {mv_min:.1f} deg in 2 s at t={bad:.1f} < {a.min_crest_deg}")
+
     # wrap: local step smoothness across each cycle wrap
     wraps = []
     for k in range(1, int(ts[-1] // a.cycle) + 1):
@@ -243,7 +338,13 @@ def main():
         "thresholds": {"min_window_chg": a.min_window_chg, "max_area_ratio": a.max_area_ratio,
                        "min_hold_iou": a.min_hold_iou, "min_hold_dlum": a.min_hold_dlum,
                        "min_hold_xor": a.min_hold_xor, "min_apex_iou": a.min_apex_iou,
-                       "max_wrap_dev": a.max_wrap_dev},
+                       "max_wrap_dev": a.max_wrap_dev, "max_tip_spread": a.max_tip_spread,
+                       "max_tilt_deg": a.max_tilt_deg, "max_centroid": a.max_centroid,
+                       "min_crest_deg": a.min_crest_deg},
+        "symmetry": {"tip_spread_max": sp_max, "tilt_max_deg": tl_max, "centroid_max": ce_max,
+                     "tilt_abs_t0_deg": float(wrapd(pp0[2] + 90.0)), "R0_px": R0,
+                     "rest_tip_asym": rest_asym, "tilt_abs_max_deg": float(max(abs(wrapd(lob[t][3][2] + 90.0)) for t in ts))},
+        "energy": {"strand_move_min_deg": mv_min, "strand_move_median_deg": float(np.median([v for _, v in mv])) if mv else None},
         "notes": notes, "fails": fails, "verdict": "FAIL" if fails else "PASS",
     }
     if a.out:
