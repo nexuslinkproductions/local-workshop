@@ -47,6 +47,8 @@ Item {
     property string findHome: ""
     property var findLaunch: function (argv) { }
     property var findMacFeed: null
+    property var findFeeds: null
+    property var findFileOps: null
 
     // ---- view state ------------------------------------------------------
     // "" rest, "crew" or "storage" expanded panel. Find opens through findOpen.
@@ -57,6 +59,8 @@ Item {
     signal findQueryEdited(string q)
     signal findFilterPicked(string f)
     signal findHitActivated(var hit)
+    // any explorer interaction (key, click, wheel) restarts the 30 s idle guard
+    signal findActivity()
     signal launchRequested(var app)
 
     // ---- layout (px, DP-2) -----------------------------------------------
@@ -312,6 +316,8 @@ Item {
         home: root.findHome
         launch: root.findLaunch
         macFeed: root.findMacFeed
+        feeds: root.findFeeds
+        fileOps: root.findFileOps
         opacity: (root.view === "") ? 1 : Tokens.focusDim
         Behavior on opacity { NumberAnimation { duration: Motion.focusInMillis; easing.type: Easing.OutCubic } }
         onOpenRequested: root.findOpen = true
@@ -319,6 +325,7 @@ Item {
         onFilterPicked: f => root.findFilterPicked(f)
         onHitActivated: hit => root.findHitActivated(hit)
         onCloseRequested: root.findOpen = false
+        onActivity: root.findActivity()
     }
 
     // ---- dismiss layer and expanded panels --------------------------------

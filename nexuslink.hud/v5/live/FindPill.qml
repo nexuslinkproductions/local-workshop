@@ -31,6 +31,9 @@ Item {
     property string home: ""
     property var launch: function (argv) { }
     property var macFeed: null
+    // Explorer seams: the process feeds and the FileOps worker (host wired).
+    property var feeds: null
+    property var fileOps: null
 
     // ---- outputs --------------------------------------------------------
     // Writable so scenes and the deck can place the selection.
@@ -44,6 +47,9 @@ Item {
     signal filterPicked(string f)
     signal hitActivated(var hit)
     signal closeRequested()
+    // Any explorer interaction: DeckV5 restarts its 30 s inactivity guard on this.
+    signal activity()
+    property int activityN: 0
 
     // ---- geometry (deck coordinates) ------------------------------------
     readonly property int restX: 1960
@@ -1062,9 +1068,12 @@ Item {
     // ---- explorer (loaded only while open: no models, no reads when closed)
     Loader {
         id: explorerLoader
-        z: 20
-        x: 520
-        y: 400
+        // Above the pill (z 30) and the chip row (z 25): the panel covers them
+        // while it is open, and the typed key still reaches the input's focus.
+        z: 40
+        // s11 mockup panel 1840 x 1137, centred: (2560-1840)/2, (1440-1137)/2
+        x: 360
+        y: 151
         active: root.open && root.explorerOpen
         source: Qt.resolvedUrl("FileExplorer.qml")
         onLoaded: root.selected = 0
@@ -1073,6 +1082,13 @@ Item {
                 item.home = Qt.binding(function () { return root.home })
                 item.launch = Qt.binding(function () { return root.launch })
                 item.macFeed = Qt.binding(function () { return root.macFeed })
+                item.feeds = Qt.binding(function () { return root.feeds })
+                item.fileOps = Qt.binding(function () { return root.fileOps })
+                item.searchResults = Qt.binding(function () { return root.results })
+                item.activity.connect(function () {
+                    root.activityN++
+                    root.activity()
+                })
                 item.filterText = Qt.binding(function () { return root.query })
                 item.tick = Qt.binding(function () { return root.tick })
                 item.currentPicked.connect(function (i) { root.selected = i })

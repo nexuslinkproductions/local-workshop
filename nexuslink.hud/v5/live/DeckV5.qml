@@ -59,11 +59,14 @@ Item {
     LocalAiFeed { id: localFeed; active: root.shown }
     // Mac place listing for the Explorer (read-only ssh, no timer; see MacFolderFeed.qml)
     MacFolderFeed { id: macFolder }
+    // Smart counts, poster frames, text previews and folder hashes for the Explorer.
+    // Nothing runs until the explorer asks (see feeds/ExplorerFeeds.qml).
+    ExplorerFeeds { id: explorerFeeds }
     FindFeed {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
         // feed returns early on every keystroke and nothing is ever searched
-        active: root.shown && !deckView.findExplorer
+        active: root.shown
         query: deckView.findQuery
         filter: deckView.findFilter
     }
@@ -114,6 +117,7 @@ Item {
         findHome: Quickshell.env("HOME")
         findLaunch: function (argv) { Quickshell.execDetached(argv) }
         findMacFeed: macFolder
+        findFeeds: explorerFeeds
 
         onFindQueryEdited: q => {
             deckView.findQuery = q
@@ -186,6 +190,8 @@ Item {
         function onFindQueryChanged() { findIdle.restart() }
         function onFindFilterChanged() { findIdle.restart() }
         function onFindSelectedChanged() { findIdle.restart() }
+        // explorer keys, clicks and wheel scroll are signs of life too
+        function onFindActivity() { findIdle.restart() }
     }
 
     // Typing needs the keyboard: the host surface is WlrKeyboardFocus.None and is
