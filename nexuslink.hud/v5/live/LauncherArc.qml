@@ -130,12 +130,9 @@ Item {
     readonly property bool hovered: area.containsMouse || hoverIndexOverride >= 0
     property int hoveredIndex: -1
     readonly property int hoverIndex: hoverIndexOverride >= 0 ? hoverIndexOverride : hoveredIndex
-    // Animated centre of the bell, 160 ms OutCubic.
-    property real hoverX: hoverIndex >= 0 ? slotX(hoverIndex) : -10000
-
-    Behavior on hoverX {
-        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
-    }
+    // Bell centre snaps to the hovered slot. It used to glide in from the parked
+    // -10000 value (160 ms), so no tile grew for about 120 ms after a hover.
+    readonly property real hoverX: hoverIndex >= 0 ? slotX(hoverIndex) : -10000
 
     function tileScale(i) {
         if (!hovered || hoverIndex < 0) return slotScale(i)
@@ -171,8 +168,10 @@ Item {
             y: root.arcY(index) - 32 + root.driftY(index)
             scale: root.tileScale(index)
             Behavior on scale {
+                // Hover in: 200 ms OutBack, 5.5 percent overshoot, 95 percent of the
+                // way at about 78 ms (was 347 ms: 136 ms). Out stays 444 ms.
                 NumberAnimation {
-                    duration: root.hovered ? 347 : 444
+                    duration: root.hovered ? 200 : 444
                     easing.type: root.hovered ? Easing.OutBack : Easing.InOutQuad
                     easing.overshoot: 1.22
                 }
