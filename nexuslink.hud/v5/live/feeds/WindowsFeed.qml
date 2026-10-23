@@ -155,6 +155,8 @@ Item {
     Component.onCompleted: {
         if (fixtureMode && fixtureWindows === null)
             loadFixture()
+        else
+            root.syncLive()
     }
 
     // ---- live: Hyprland toplevels -----------------------------------------
@@ -191,5 +193,4 @@ Item {
         target: Hyprland.toplevels
         function onValuesChanged() { root.syncLive() }
     }
-    Component.onCompleted: root.syncLive()
 }
