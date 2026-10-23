@@ -102,17 +102,6 @@ Item {
         easing.bezierCurve: root.inCurve
         running: root.visible
     }
-    NumberAnimation {
-        id: panelOut
-        objectName: "crewPanelOut"
-        target: root
-        property: "openProgress"
-        from: 1.0
-        to: 0.0
-        duration: root.panelOutMillis
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: root.outCurve
-    }
 
     // ---- geometry --------------------------------------------------------
     readonly property int padX: 24
@@ -167,8 +156,7 @@ Item {
 
     // Blocked bots: only when the feed carries the flag. Board blocked cards
     // are a different scope, so they only colour the capacity bar.
-    readonly property int botBlocked: root.countState("blocked")
-    readonly property int capBlocked: Math.min(root.boardBlocked, root.readyCount)
+    readonly property int capBlocked: Math.min(root.boardBlocked, Math.max(0, root.memberCount - root.runningCount))
 
     readonly property string sig: {
         var s = String(root.stale) + "/" + root.nowSec.toFixed(0)
@@ -384,7 +372,8 @@ Item {
                     taskName = m.name
                 }
                 if (m.name === root.hoverId) {
-                    taskText = m.task
+                    // the tooltip carries the task for the hovered token
+                    taskText = ""
                     taskName = m.name
                 }
             }
@@ -401,17 +390,19 @@ Item {
     function buildCapacity(s) {
         var out = []
         var running = root.runningCount
-        var ready = root.readyCount
         var blocked = root.capBlocked
-        var rest = Math.max(0, root.memberCount - running - ready)
         var i
         for (i = 0; i < running; i++)
-            out.push({ "i": i, "seg": "running", "color": Tokens.acid, "alpha": 1.0 })
+            out.push({ "i": out.length, "seg": "running", "color": Tokens.acid, "alpha": 1.0 })
         for (i = 0; i < blocked; i++)
             out.push({ "i": out.length, "seg": "blocked", "color": Tokens.amber, "alpha": 0.95 })
-        for (i = 0; i < Math.max(0, ready - blocked); i++)
+        // ready and rest fill whatever the member count leaves. Blocked dots are
+        // board cards, so they take seats from the tail, never from a bot.
+        var left = Math.max(0, root.memberCount - out.length)
+        var ready = Math.min(root.readyCount, left)
+        for (i = 0; i < ready; i++)
             out.push({ "i": out.length, "seg": "ready", "color": Tokens.ice, "alpha": 0.85 })
-        for (i = 0; i < rest; i++)
+        for (i = 0; i < left - ready; i++)
             out.push({ "i": out.length, "seg": "rest", "color": Tokens.ice, "alpha": 0.22 })
         return out
     }
