@@ -47,9 +47,9 @@ Item {
     // Two rings per ripple, read by the tests.
     readonly property int rippleRingCount: 2
     // Qt warns "Unable to assign [undefined] to QQmlEasing::Type" when a
-    // Behavior's inner animation names Easing.BezierCurve inline. Reading the
+    // Behavior's inner animation names Easing.BezierSpline inline. Reading the
     // enum from a property is clean and identical.
-    readonly property int bezierType: Easing.BezierCurve
+    readonly property int bezierType: Easing.BezierSpline
 
     implicitWidth: 64
     implicitHeight: 64
@@ -188,7 +188,7 @@ Item {
             from: 0
             to: 1
             duration: 700
-            easing.type: Easing.BezierCurve
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
         }
     }
@@ -201,7 +201,7 @@ Item {
             from: 0
             to: 1
             duration: 700
-            easing.type: Easing.BezierCurve
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
         }
     }
@@ -221,7 +221,7 @@ Item {
             property: "pressVis"
             to: 0.90
             duration: 90
-            easing.type: Easing.BezierCurve
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
         }
         NumberAnimation {

@@ -79,9 +79,9 @@ Item {
     readonly property int magOutMs: 480
     readonly property int magHoldMs: 140
     // Qt warns "Unable to assign [undefined] to QQmlEasing::Type" when a
-    // Behavior's inner animation names Easing.BezierCurve inline (it resolves,
+    // Behavior's inner animation names Easing.BezierSpline inline (it resolves,
     // but logs). Reading the enum from a property is clean and identical.
-    readonly property int bezierType: Easing.BezierCurve
+    readonly property int bezierType: Easing.BezierSpline
 
     width: 1380
     height: 120
@@ -235,7 +235,7 @@ Item {
         property: "hoverWeight"
         to: 1
         duration: root.magInMs
-        easing.type: Easing.BezierCurve
+        easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
     }
     NumberAnimation {
@@ -244,7 +244,7 @@ Item {
         property: "hoverWeight"
         to: 0
         duration: root.magOutMs
-        easing.type: Easing.BezierCurve
+        easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
         onFinished: {
             if (root.hovered)

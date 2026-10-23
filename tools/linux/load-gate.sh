@@ -20,7 +20,11 @@
 #      64 usage.
 set -u
 
-PAT='load failed|Cannot assign|Property value|is not a type|Binding loop|TypeError|ReferenceError|module .* is not installed'
+# 'Unable to assign [undefined] to <type>' is the shape a missing QML enum
+# takes (Easing.BezierCurve here, 2026-10-24): a warning with no load failure,
+# so a timing-only harness stays green. Match the assign family and the bare
+# 'undefined to' form so the class is caught.
+PAT='load failed|Cannot assign|Unable to assign|undefined to|Property value|is not a type|Binding loop|TypeError|ReferenceError|module .* is not installed'
 
 if [ "${1:-}" = "--live" ]; then
     WAIT=${2:-8}

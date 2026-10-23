@@ -232,8 +232,9 @@ Item {
     ]
 
     // ---- helpers -----------------------------------------------------------
-    readonly property var bezIn: [0.22, 1, 0.36, 1]
-    readonly property var bezOut: [0.4, 0, 0.2, 1]
+    // BezierSpline takes exactly 6 numbers (x1,y1,x2,y2 plus the 1,1 end).
+    readonly property var bezIn: [0.22, 1, 0.36, 1, 1, 1]
+    readonly property var bezOut: [0.4, 0, 0.2, 1, 1, 1]
 
     function sizeText(bytes) {
         var b = Number(bytes)
@@ -3335,7 +3336,7 @@ Item {
                         height: width
                         radius: width / 2
                         color: root.cAcid
-                        Behavior on width { NumberAnimation { duration: hold.pressed ? 600 : 200; easing.type: Easing.BezierSpline; easing.bezierCurve: hold.pressed ? [0.22, 1, 0.36, 1] : root.bezOut } }
+                        Behavior on width { NumberAnimation { duration: hold.pressed ? 600 : 200; easing.type: Easing.BezierSpline; easing.bezierCurve: hold.pressed ? [0.22, 1, 0.36, 1, 1, 1] : root.bezOut } }
                     }
                     MouseArea {
                         id: hold

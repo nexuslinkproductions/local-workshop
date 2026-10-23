@@ -55,8 +55,8 @@ Item {
             NumberAnimation {
                 // in 240 ms [0.22,1,0.36,1], out 420 ms [0.4,0,0.2,1]
                 duration: ctl.hovered ? 240 : 420
-                easing.type: Easing.Bezier
-                easing.bezierCurve: ctl.hovered ? [0.22, 1, 0.36, 1] : [0.4, 0, 0.2, 1]
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ctl.hovered ? [0.22, 1, 0.36, 1, 1, 1] : [0.4, 0, 0.2, 1, 1, 1]
             }
         }
 
@@ -88,8 +88,8 @@ Item {
             Behavior on opacity {
                 NumberAnimation {
                     duration: 180
-                    easing.type: Easing.Bezier
-                    easing.bezierCurve: [0.22, 1, 0.36, 1]
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1]
                 }
             }
         }
@@ -161,8 +161,8 @@ Item {
                 property: "scale"
                 to: 0.96
                 duration: 90
-                easing.type: Easing.Bezier
-                easing.bezierCurve: [0.4, 0, 0.7, 0.2]
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.4, 0, 0.7, 0.2, 1, 1]
             }
             SpringAnimation {
                 target: ctl
@@ -179,8 +179,8 @@ Item {
         SequentialAnimation {
             id: rippleAnim
             ParallelAnimation {
-                NumberAnimation { target: ripple; property: "scale"; from: 0.5; to: 1.9; duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: [0.4, 0, 0.2, 1] }
-                NumberAnimation { target: ripple; property: "opacity"; from: 0.5; to: 0; duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: [0.4, 0, 0.2, 1] }
+                NumberAnimation { target: ripple; property: "scale"; from: 0.5; to: 1.9; duration: 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1] }
+                NumberAnimation { target: ripple; property: "opacity"; from: 0.5; to: 0; duration: 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1] }
             }
         }
         onFired: {
@@ -196,8 +196,8 @@ Item {
             from: 0
             to: 1
             duration: 600
-            easing.type: Easing.Bezier
-            easing.bezierCurve: [0.4, 0, 0.2, 1]
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
             onFinished: ctl.fire()
         }
         NumberAnimation {
@@ -206,8 +206,8 @@ Item {
             property: "holdP"
             to: 0
             duration: 240
-            easing.type: Easing.Bezier
-            easing.bezierCurve: [0.4, 0, 0.2, 1]
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
         }
     }
 
