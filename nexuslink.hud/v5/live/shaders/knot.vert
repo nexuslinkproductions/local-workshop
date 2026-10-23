@@ -87,10 +87,13 @@ const float ALPHA_CAP = 0.80;     // per dot alpha ceiling, acid sparks excepted
 
 // round 5 sprite and alpha recipe (spec section 4); GAIN is the tuning knob
 const float GAIN = 1.10;          // TUNE: additive blend, the core overlaps about 3 deep (K3c: GAIN 0.90 gave edge 9.46, kept 1.10)
-const float RMIN = 0.30;          // px at knotPx 540, edge radius floor (K3c: 0.45 -> 0.30, edge 10-90)
 const float RMAX_RIBBON = 2.20;   // px at knotPx 540, core radius of the ribbon (K3c: 1.50 -> 2.20, widens the mid profile, FWHM)
 const float RMAX_RING = 1.5;      // px at knotPx 540, core radius of the ring
-const float A_FLOOR = 0.25;    // edge floor of the core weight a0 (spec 0.18; K3c 0.10 pushed FWHM below 11.8)
+// FIX-KNOT7: one edge envelope replaces the old alpha and radius floors. Both floors
+// (A_FLOOR 0.25, RMIN 0.30 px) kept every dot out to the band edge at a quarter alpha and
+// a hard 0.3 px disc, which is the spray-paint ring around the ribbon. The envelope is 1
+// across the core and 0 at the band edge, so the edge falloff is about 1 px and unspeckled.
+const float EDGE_LO = 0.55;      // envelope starts to fade at this lat (band edge is 1.0)
 const float W_CORE = 0.40;      // white in the core, wm = core^3 * W_CORE + 0.15 * dd (K3c: 0.50 -> 0.40)
 const float CORE_P = 0.9;       // core alpha exponent (K3c 1.6 narrowed FWHM, edge did not move)
 const float RAD_P = 3.0;        // radius falloff exponent (spec 3.0; K3c 4.5 dropped FWHM to 10.3)
@@ -509,7 +512,10 @@ void main() {
     // vis and GAIN; the bfac term and the crowd weight stay as before
     float h2 = fract(sin(pid * 39.3468 + 2.1) * 24634.6345);   // FIX-KNOT6: no per dot alpha scatter
     // K3c: exponent 0.9 -> CORE_P (steeper edge alpha, outer edge 10-90 tighter)
-    float aCore = (A_FLOOR + (1.0 - A_FLOOR) * pow(core, CORE_P)) * (cls < 0.5 ? 1.0 : 1.25);
+    // FIX-KNOT7: the A_FLOOR term is gone, the smooth edge envelope scales the whole alpha to
+    // zero at lat 1.0, so no dot is left lit at the band edge (no speckle, no hard ring)
+    float edge = 1.0 - smoothstep(EDGE_LO, 1.0, lat);
+    float aCore = pow(core, CORE_P) * edge * (cls < 0.5 ? 1.0 : 1.25);
     float alpha = aCore * (0.55 + 0.45 * dd) * (1.0 - occl2)
                 * vis * GAIN * mix(0.80, 1.55, clamp((bfac - 0.60) / 1.10, 0.0, 1.0));
     alpha *= mix(1.0, crowd, 0.9);
@@ -530,8 +536,10 @@ void main() {
     float h1 = fract(sin(pid * 12.9898) * 43758.5453);
     float sc = knotPx / 540.0;
     float rmax = cls < 0.5 ? RMAX_RIBBON : RMAX_RING;
-    float rpx = (RMIN + (rmax - RMIN) * pow(1.0 - lat, RAD_P) * (0.72 + 0.28 * h1)) * k * sc * rfac;
-    rpx = clamp(rpx, 0.45 * sc, 3.0 * sc);
+    // FIX-KNOT7: the radius follows the same envelope and has no floor of its own: an edge dot
+    // shrinks to nothing instead of staying a 1 px speck at a fixed 0.45 px radius
+    float rpx = (rmax * pow(1.0 - lat, RAD_P) * (0.72 + 0.28 * h1)) * edge * k * sc * rfac;
+    rpx = min(rpx, 3.0 * sc);
     float hh = rpx + 1.5;
 
     vec2 centre = vec2(uW, uH) * 0.5;
