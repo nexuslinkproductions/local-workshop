@@ -55,8 +55,10 @@ Item {
     //              NOT VERIFIED: the game was never started (no windows allowed).
     //              Heroic's own window (class Heroic) is deliberately not matched.
     readonly property var classRules: ({
-        "hermes": ["hermes", "com.nousresearch.hermes"],
-        "devin": ["devin"],
+        "hermes": ["hermes", "hermes*", "com.nousresearch.hermes"],
+        // Observed live 2026-10-23: the window class is devin-desktop and
+        // devin-desktop-next, not "Devin", so the exact rule never matched.
+        "devin": ["devin", "devin*"],
         "files": ["org.gnome.nautilus"],
         "terminal": ["foot"],
         "chromium": ["chromium", "chromium-browser"],
@@ -156,42 +158,38 @@ Item {
     }
 
     // ---- live: Hyprland toplevels -----------------------------------------
+    // Read the model directly instead of through an Instantiator: fewer
+    // objects, and no `objects` (a Qt 5 API that is undefined in Qt 6) to trip
+    // over. The Instantiator version threw "Cannot read property 'length'" once
+    // per second in the live journal on the first install (2026-10-23 23:09).
     function syncLive() {
         if (fixtureMode)
             return
         var out = []
-        var objs = entries.objects
-        for (var i = 0; i < objs.length; i++) {
-            var e = objs[i]
-            out.push({ cls: e.cls, title: e.title, focused: e.focused, urgent: e.urgent })
+        var model = Hyprland.toplevels
+        var vals = model ? model.values : null
+        for (var i = 0; vals && i < vals.length; i++) {
+            var t = vals[i]
+            if (!t)
+                continue
+            var ipc = t.lastIpcObject
+            var cls = ipc && ipc["class"] ? String(ipc["class"]) : ""
+            if (cls.length === 0 && t.wayland)
+                cls = String(t.wayland.appId)
+            out.push({
+                cls: cls,
+                title: String(t.title || ""),
+                focused: t.activated === true,
+                urgent: t.urgent === true
+            })
         }
+        if (out.length !== root.windows.length)
+            console.log("v5 windows feed: " + out.length + " toplevel(s)")
         root.windows = out
     }
-
-    Instantiator {
-        id: entries
-        active: !root.fixtureMode
-        model: Hyprland.toplevels
-        delegate: QtObject {
-            id: entry
-            required property var modelData
-            readonly property var top: modelData
-            readonly property string cls: {
-                var o = entry.top ? entry.top.lastIpcObject : null
-                var c = o && o["class"] ? String(o["class"]) : ""
-                if (c.length === 0 && entry.top && entry.top.wayland)
-                    c = String(entry.top.wayland.appId)
-                return c
-            }
-            readonly property string title: entry.top ? String(entry.top.title) : ""
-            readonly property bool focused: entry.top ? entry.top.activated === true : false
-            readonly property bool urgent: entry.top ? entry.top.urgent === true : false
-            onClsChanged: root.syncLive()
-            onTitleChanged: root.syncLive()
-            onFocusedChanged: root.syncLive()
-            onUrgentChanged: root.syncLive()
-        }
-        onObjectAdded: root.syncLive()
-        onObjectRemoved: Qt.callLater(root.syncLive)
+    Connections {
+        target: Hyprland.toplevels
+        function onValuesChanged() { root.syncLive() }
     }
+    Component.onCompleted: root.syncLive()
 }
