@@ -95,9 +95,9 @@ TestCase {
         mouseMove(win.contentItem, Math.round(c.x), Math.round(c.y))
         wait(0)
         verify(la.hoverIndex === idx, "hover flipped before timing starts")
-        // Bell peak at the hovered slot (LauncherArc tileScale: 1 + 0.9). Not read
-        // from tileScale(), which still sees the parked bell centre on this turn.
-        var target = la.slotScale(idx) * 1.9
+        // Bell peak at the hovered slot (LauncherArc: A = 0.30, so 1.30). Not
+        // read from tileScale(), which still sees the parked bell on this turn.
+        var target = la.slotScale(idx) * 1.30
         var goal = base + 0.95 * (target - base)
         var hit = -1
         while (Date.now() - t0 < 400 && hit < 0) {

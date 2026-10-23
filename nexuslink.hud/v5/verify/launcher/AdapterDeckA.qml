@@ -8,7 +8,8 @@ import "../../live"
 //   tiles()                              Items in visual order (left to right)
 //   idAt(i), heroIndex()                 app id at visual slot i, hero slot
 //   centreX, pitch, heroScale            the centre line, neighbour pitch, hero scale
-//   hoverMinScale, dropId                hover growth floor, the app a odd list drops
+//   hoverMinScale, dropId                hover growth floor (dock peak
+//                                        1.30 since round 6), the app a odd list drops
 // Deck A keeps today's geometry: DeckView places the band at x 1280 - width / 2,
 // pitch 116, 11 slots, hero at slot 5, scale 1.3.
 Item {
@@ -27,7 +28,7 @@ Item {
     readonly property real centreX: 1280
     readonly property real pitch: 116
     readonly property real heroScale: 1.3
-    readonly property real hoverMinScale: 1.5
+    readonly property real hoverMinScale: 1.2
     readonly property string dropId: "obs"
 
     DeckView {

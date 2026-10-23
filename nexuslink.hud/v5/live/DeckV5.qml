@@ -74,6 +74,10 @@ Item {
         id: launcher
         dryRun: false
     }
+    // Live window state for the launcher (running dot, focused icon, early end
+    // of the launch hop). Hyprland toplevels, no polling: the Instantiator in
+    // the feed follows Hyprland.toplevels directly.
+    WindowsFeed { id: windowsFeed }
 
     // ---- launcher model (assets/apps.json, read once) ----------------------
     property var apps: []
@@ -111,6 +115,7 @@ Item {
         localAi: localFeed.localAi
         disks: storageFeed.disks
         apps: root.apps
+        runningApps: windowsFeed
         findResults: findFeed.results
         findBusy: findFeed.busy
         findNote: findFeed.note

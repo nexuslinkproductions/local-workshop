@@ -159,6 +159,16 @@ TestCase {
         var a = 1
         var b = n - 2
 
+        // Rest centres, for the displacement check below. Since round 6 the
+        // dock model parts the row around the pointer, so tiles DO move on
+        // hover; what must still mirror is the displacement itself.
+        sut.hoverIndexOverride = -1
+        wait(420)
+        var rest = []
+        var t0 = sut.tiles()
+        for (var r = 0; r < n; r++)
+            rest.push(centre(t0[r], sut))
+
         sut.hoverIndexOverride = a
         wait(620)
         var leftScales = []
@@ -185,22 +195,24 @@ TestCase {
 
         var worstS = 0
         var worstMove = 0
-        var worstMirror = 0
+        var worstShift = 0
         for (var k = 0; k < n; k++) {
             var m = n - 1 - k
             worstS = Math.max(worstS, Math.abs(leftScales[k] - rightScales[m]))
-            worstMove = Math.max(worstMove,
-                                 Math.abs(leftCentres[k].x - rightCentres[k].x),
-                                 Math.abs(leftCentres[k].y - rightCentres[k].y))
-            worstMirror = Math.max(worstMirror,
-                Math.abs((rightCentres[k].x + rightCentres[m].x) - 2 * sut.centreX))
+            // The two hover states are mirror images, so the two displacements
+            // must be equal and opposite.
+            var dL = leftCentres[k].x - rest[k].x
+            var dR = rightCentres[m].x - rest[m].x
+            worstShift = Math.max(worstShift, Math.abs(dL + dR))
+            worstMove = Math.max(worstMove, Math.abs(dL) + Math.abs(dR))
         }
         row(f, "hover", "scale_mirror_err", worstS, 0, mirrorScaleTol,
             worstS <= mirrorScaleTol)
-        row(f, "hover", "hover_moves_tiles", worstMove, 0, tol,
-            worstMove <= tol)
-        row(f, "hover", "hover_mirror_x_err", worstMirror, 0, tol,
-            worstMirror <= tol)
+        row(f, "hover", "shift_mirror_err", worstShift, 0, 1.0,
+            worstShift <= 1.0)
+        // The dock model moves tiles on purpose (was "hover_moves_tiles" == 0).
+        row(f, "hover", "row_parts_px", worstMove, 0, 400,
+            worstMove > 1 && worstMove <= 400)
 
         sut.hoverIndexOverride = -1
         wait(500)

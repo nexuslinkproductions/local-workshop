@@ -34,6 +34,10 @@ Item {
     property var localAi: null
     property var disks: []
     property var apps: []
+    // Optional live window feed (object with stateFor(app) and windows).
+    // DeckV5 wires feeds/WindowsFeed.qml here; the pure harness leaves it null
+    // and the app model's own running/focused flags are used.
+    property var runningApps: null
     property string findQuery: ""
     property string findFilter: "all"
     property var findResults: []
@@ -249,6 +253,7 @@ Item {
             y: 1092.5 + 12.2
             tick: root.tick
             apps: root.apps
+            runningApps: root.runningApps
             onLaunchRequested: app => root.launchRequested(app)
         }
     }
