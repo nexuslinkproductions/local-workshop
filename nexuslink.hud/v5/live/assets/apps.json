@@ -13,9 +13,9 @@
     },
     {
       "id": "devin",
-      "name": "Devin",
-      "glyph": "devin",
-      "launch": { "mode": "command", "argv": ["/opt/devin-desktop/devin-desktop"] },
+      "name": "Devin Next",
+      "glyph": "devin-next",
+      "launch": { "mode": "command", "argv": ["/opt/devin-desktop-next/devin-desktop-next"] },
       "launches": 8,
       "running": false,
       "size": "tile"

@@ -1385,7 +1385,7 @@ Item {
                 rows.push({ act: true, g: Style.ico.robot, fl: "HERMES SESSION", fh: "TUI", argv: ["omarchy-launch-tui", "--app-id=org.nexus.hermes", "hermes"] });
                 rows.push({ act: true, g: Style.ico.pulse, fl: "SESSION LEDGER", fh: "WB", argv: jumpWb.argv });
                 // Launchable harnesses: row click -> gtk-launch <desktop id>
-                rows.push({ fl: "devin", fv: i2("↗ launch"), launch: "devin-desktop" });
+                rows.push({ fl: "devin", fv: i2("↗ launch"), launch: "devin-desktop-next" });
                 rows.push({ fl: "october", fv: i2("↗ launch"), launch: "october" });
                 break;
             }
