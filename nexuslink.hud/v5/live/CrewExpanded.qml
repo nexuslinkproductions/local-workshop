@@ -315,6 +315,18 @@ Item {
                 return ts[i]
         return null
     }
+    // 18 ms stagger per lane, derived from openProgress so no extra animation
+    // runs: elapsed = openProgress * panelInMillis, each lane starts its fade
+    // `lane * tokenStaggerMillis` later and finishes with the panel.
+    function laneFade(lane) {
+        var total = root.panelInMillis
+        var delay = Math.max(0, lane) * root.tokenStaggerMillis
+        if (delay >= total)
+            return Math.min(1, root.openProgress)
+        var elapsed = root.openProgress * total
+        var f = (elapsed - delay) / (total - delay)
+        return Math.max(0, Math.min(1, f))
+    }
     function tokenColor(state) {
         if (state === "running")
             return Tokens.acid
@@ -377,7 +389,7 @@ Item {
                 }
             }
             out.push({
-                "role": role, "label": Roles.LABEL[role], "count": n,
+                "role": role, "label": Roles.LABEL[role], "count": n, "lane": k,
                 "y": root.lanesY + k * root.laneH,
                 "task": taskText, "taskName": taskName
             })
@@ -547,7 +559,7 @@ Item {
     Row {
         id: capRow
         objectName: "crewCapacity"
-        x: 296
+        x: 236
         y: 34
         spacing: 4
 
@@ -629,7 +641,7 @@ Item {
                 y: 2
                 text: laneItem.modelData.label
                 color: Tokens.textLabel
-                opacity: (root.stale ? 0.6 : 1) * root.openProgress
+                opacity: (root.stale ? 0.6 : 1) * root.laneFade(laneItem.modelData.lane)
                 font.family: Tokens.fontFamily
                 font.weight: Tokens.weightBold
                 font.pixelSize: Tokens.sizeCaption
@@ -675,7 +687,7 @@ Item {
             y: tok.modelData.y
             width: tok.modelData.w
             height: 30
-            opacity: tok.modelData.alpha * root.openProgress
+            opacity: tok.modelData.alpha * root.laneFade(tok.modelData.lane)
 
             Text {
                 x: 0
@@ -860,6 +872,18 @@ Item {
                 }
             }
         }
+    }
+    Text {
+        x: root.ribbonX + root.ribbonW / 2 - width / 2
+        y: root.ribbonY + 12
+        text: qsTr("1H")
+        color: Tokens.textLabel
+        opacity: (root.stale ? 0.6 : 0.8) * root.openProgress
+        font.family: Tokens.fontFamily
+        font.weight: Tokens.weightBold
+        font.pixelSize: Tokens.sizeCaption
+        font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption
+        renderType: Text.NativeRendering
     }
     Text {
         x: root.ribbonX + root.ribbonW - width

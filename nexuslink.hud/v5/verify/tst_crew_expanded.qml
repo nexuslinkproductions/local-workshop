@@ -293,6 +293,23 @@ TestCase {
         verify(p.bezierAt(0.9) <= 1.0, "bezier peaks above 1")
     }
 
+    function test_lane_stagger_is_real() {
+        var p = win.panelRef
+        p.crew = test.liveFeed
+        compare(p.tokenStaggerMillis, 18, "stagger per lane")
+        p.openProgress = 0.5
+        var first = p.laneFade(0)
+        var last = p.laneFade(3)
+        verify(first > last, "lane 0 must lead lane 3: " + first + " vs " + last)
+        verify(first <= 1 && last >= 0, "fade stays in range")
+        // a full 18 ms per lane apart, against the 320 ms panel in
+        verify(Math.abs((0.5 * p.panelInMillis - 0) / (p.panelInMillis - 0) - first) < 0.001,
+               "lane 0 fade " + first)
+        p.openProgress = 1.0
+        compare(p.laneFade(0), 1.0)
+        compare(p.laneFade(3), 1.0)
+    }
+
     function test_text_floor_and_bounds() {
         var p = win.panelRef
         p.crew = test.liveFeed
