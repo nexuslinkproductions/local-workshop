@@ -8,11 +8,14 @@ import QtTest
 //   QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl DISPLAY=:0, under the render
 //   lock. Software frames are too coarse for the sweep and the hop.
 //
-// Asserts (defaults from the round 6 design):
+// Asserts (defaults from the round 7 design, round 6 numbers kept):
 //   peak 1.30 +/- 0.03, d=1 neighbour 1.15 +/- 0.04, d>=3 exactly 1.0,
 //   no tile overlap at peak, a pointer sweep is monotone and continuous
 //   (max frame-to-frame delta < 0.06), the press dips to 0.88..0.92 and
-//   returns, the launch hop is 6..8 px, and the hover ring fires once.
+//   returns, the launch hop is 9 px (+/- 1), the ripple fires once per entry
+//   with two rings, and leaving the row holds the magnified state for 140 ms
+//   before the return ramp starts (a re-entry inside that window never drops
+//   below 0.98 of peak).
 TestCase {
     id: test
     name: "LauncherMagnify"
@@ -212,15 +215,49 @@ TestCase {
                 seen++
         }
         console.log("MAGNIFY hop_min=" + lo.toFixed(2) + " frames_airborne=" + seen)
-        compare(lo <= -6 && lo >= -8, true, "launch hop 6..8 px, got " + lo.toFixed(2))
+        // Round 7: two hops of 9 px over 1100 ms.
+        compare(lo <= -8 && lo >= -10, true, "launch hop 9 px +/- 1, got " + lo.toFixed(2))
         wait(1200)
         compare(Math.abs(la.hopAt(idx)) < 0.01, true, "hop ends on its own")
+    }
+
+    // Hysteresis: the row must not collapse the instant the pointer leaves.
+    // 140 ms hold, then the 480 ms return ramp. Re-entering inside the hold
+    // never dips below 0.98 of the peak.
+    function test_hysteresis_hold_and_reentry() {
+        hoverTile(idx)
+        var t = la.tileAt(idx)
+        var peak = t.scale
+        var c = centreOf(idx)
+        var wPeak = la.hoverWeight
+        mouseMove(win.contentItem, 30, 1420)
+        wait(100)
+        var held = t.scale
+        var wHeld = la.hoverWeight
+        console.log("MAGNIFY hysteresis peak=" + peak.toFixed(3) + " held_100ms=" + held.toFixed(3)
+                    + " weight=" + wHeld.toFixed(3))
+        compare(held >= peak * 0.98, true,
+                "still within 2 percent of peak 100 ms after leaving, got " + held.toFixed(3))
+        compare(wHeld > 0.999, true, "hoverWeight holds at 1 during the hold, got " + wHeld.toFixed(3))
+        // re-enter inside the window
+        mouseMove(win.contentItem, Math.round(c.x), Math.round(c.y))
+        wait(60)
+        compare(t.scale >= peak * 0.98, true,
+                "re-entry inside the hold never drops below 0.98 of peak, got " + t.scale.toFixed(3))
+        // and the ramp does start once the hold is really over
+        mouseMove(win.contentItem, 30, 1420)
+        wait(260)
+        compare(la.hoverWeight < wPeak * 0.95, true,
+                "the return ramp runs after the hold, got " + la.hoverWeight.toFixed(3))
+        wait(600)
+        compare(Math.abs(la.hoverWeight) < 0.01, true, "and lands at rest on its own")
     }
 
     function test_ring_once_per_entry() {
         leaveBand()
         var t = la.tileAt(idx)
         var before = t.ringPulse
+        compare(t.rippleRingCount, 2, "the ripple is two rings")
         hoverTile(idx)
         compare(t.ringPulse, before + 1, "one ring on hover entry")
         // Holding inside the same tile does not re-ring.
@@ -234,5 +271,30 @@ TestCase {
         leaveBand()
         hoverTile(idx)
         compare(t.ringPulse, before + 2, "a new entry rings again")
+    }
+
+    // Both rings animate after one call, with the 80 ms stagger: the second
+    // ring is still at rest while the first is already expanding.
+    function test_ripple_two_rings_staggered() {
+        leaveBand()
+        var t = la.tileAt(idx)
+        var c = centreOf(idx)
+        mouseMove(win.contentItem, Math.round(c.x), Math.round(c.y))
+        wait(40)
+        var a40 = t.rippleProgressA
+        var b40 = t.rippleProgressB
+        wait(160)
+        var a200 = t.rippleProgressA
+        var b200 = t.rippleProgressB
+        console.log("MAGNIFY ripple a40=" + a40.toFixed(3) + " b40=" + b40.toFixed(3)
+                    + " a200=" + a200.toFixed(3) + " b200=" + b200.toFixed(3))
+        compare(a40 > 0.05 && a40 < 0.999, true, "first ring is expanding at 40 ms, got " + a40.toFixed(3))
+        compare(b40 > 0.999, true, "second ring waits for the stagger, got " + b40.toFixed(3))
+        compare(a200 > a40 && b200 > 0.05 && b200 < 0.999, true,
+                "both rings run by 200 ms, got " + a200.toFixed(3) + " / " + b200.toFixed(3))
+        compare(a200 > b200, true, "the first ring leads the second")
+        wait(900)
+        compare(t.rippleProgressA > 0.999 && t.rippleProgressB > 0.999, true,
+                "both rings end and free their items")
     }
 }

@@ -162,8 +162,10 @@ TestCase {
         // Rest centres, for the displacement check below. Since round 6 the
         // dock model parts the row around the pointer, so tiles DO move on
         // hover; what must still mirror is the displacement itself.
+        // Round 7: 140 ms hold plus a 480 ms return ramp, so the band needs
+        // 700 ms to be back at rest before the rest centres are read.
         sut.hoverIndexOverride = -1
-        wait(420)
+        wait(700)
         var rest = []
         var t0 = sut.tiles()
         for (var r = 0; r < n; r++)
@@ -215,7 +217,7 @@ TestCase {
             worstMove > 1 && worstMove <= 400)
 
         sut.hoverIndexOverride = -1
-        wait(500)
+        wait(700)
         compare(f.length, 0, "hover failed rows: " + f.join(", "))
     }
 

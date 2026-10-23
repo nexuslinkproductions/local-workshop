@@ -37,13 +37,16 @@ import "../kit"
 // Arc lift: 3 px per 0.1 of magnification on a tile (30 * (m-1)), 9 px on the
 // hovered one, so the peak reads as lifted off its neighbours.
 //
-// SMOOTHING: the effective pointer (pointerX) is a critically damped spring,
-// time constant 60 ms (spring 278, damping 1.0, mass 1), so a pointer sweep
-// across the row moves the bell without stepping. Entry snaps (no lag on the
-// first hover, the FIX-HOVER rule: first visible change within a frame) and
-// release eases the whole magnification back OutCubic over 220 ms. Nothing
-// moves while the pointer is away: the spring stops itself, hoverWeight rests
-// at 0, and the only idle motion is the running dot breath driven by `tick`.
+// SMOOTHING (round 7): the effective pointer (pointerX) is a critically damped
+// spring, time constant 90 ms, so a pointer sweep across the row moves the bell
+// without stepping. Entry snaps (no lag on the first hover, the FIX-HOVER rule:
+// first visible change within a frame) and then the magnification ramps on a
+// cubic bezier, 260 ms [0.22, 1.0, 0.36, 1.0, 1, 1]. Release is a 480 ms ramp
+// on [0.4, 0.0, 0.2, 1.0, 1, 1], and it only starts after the pointer has been
+// off the row for 140 ms (hysteresis: a brush past the edge never collapses the
+// row; re-entering inside that window cancels the return). Nothing moves while
+// the pointer is away: the spring stops itself, hoverWeight rests at 0, and the
+// only idle motion is the running dot breath driven by `tick`.
 Item {
     id: root
 
@@ -70,6 +73,15 @@ Item {
     readonly property real magA: 0.30
     readonly property real magR: 2.2
     readonly property real launchSeconds: 2.5
+    // Motion timing (defaults). Ramp in 260 ms, return 480 ms, both on cubic
+    // beziers; the return waits magHoldMs after the pointer leaves the row.
+    readonly property int magInMs: 260
+    readonly property int magOutMs: 480
+    readonly property int magHoldMs: 140
+    // Qt warns "Unable to assign [undefined] to QQmlEasing::Type" when a
+    // Behavior's inner animation names Easing.BezierCurve inline (it resolves,
+    // but logs). Reading the enum from a property is clean and identical.
+    readonly property int bezierType: Easing.BezierCurve
 
     width: 1380
     height: 120
@@ -202,27 +214,74 @@ Item {
     property real hoverAt: 0
     readonly property real hoverX: pointerX
 
-    // 0 at rest, 1 fully magnified. 90 ms OutCubic in, 220 ms OutCubic out.
-    // Driven by an explicit animation, not a Behavior: a Behavior's duration
-    // binding is read at start, before the hovered change lands, so an entry
-    // would run on the release duration (measured 145 ms instead of 60).
+    // 0 at rest, 1 fully magnified. In: 260 ms bezier [0.22,1.0,0.36,1.0,1,1].
+    // Out: 480 ms bezier [0.4,0.0,0.2,1.0,1,1]. Two explicit animations, not a
+    // Behavior: a Behavior's duration and easing bindings are read at start,
+    // before the hovered change lands (measured in round 6: entry ran on the
+    // release curve).
     property real hoverWeight: 0
+    // Magnification latch: true from hover entry until the return ramp lands.
+    // Everything that follows the magnification (scale, neighbour shift, arc
+    // lift) rides this flag plus hoverWeight, so leaving the row holds the
+    // magnified state for magHoldMs before anything moves back.
+    property bool magOn: false
+    // Tile whose breath continues through the hold (hoverIndex is -1 while the
+    // pointer is off the row).
+    property int breathIndex: -1
+
     NumberAnimation {
-        id: weightAnim
+        id: weightIn
         target: root
         property: "hoverWeight"
-        easing.type: Easing.OutCubic
+        to: 1
+        duration: root.magInMs
+        easing.type: Easing.BezierCurve
+        easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+    }
+    NumberAnimation {
+        id: weightOut
+        target: root
+        property: "hoverWeight"
+        to: 0
+        duration: root.magOutMs
+        easing.type: Easing.BezierCurve
+        easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
+        onFinished: {
+            if (root.hovered)
+                return
+            root.magOn = false
+            root.breathIndex = -1
+            root.hoverWeight = 0
+        }
+    }
+    // Hysteresis: the return ramp is armed on leave and disarmed on re-entry.
+    Timer {
+        id: leaveHold
+        interval: root.magHoldMs
+        repeat: false
+        onTriggered: {
+            weightIn.stop()
+            weightOut.restart()
+        }
     }
     function setHoverWeight(on) {
-        weightAnim.stop()
-        weightAnim.duration = on ? 90 : 220
-        weightAnim.to = on ? 1 : 0
-        weightAnim.start()
+        if (on) {
+            leaveHold.stop()
+            root.magOn = true
+            weightOut.stop()
+            weightIn.restart()
+        } else if (root.magOn) {
+            // Do not ramp yet: hold the magnified state, then start the return.
+            leaveHold.restart()
+        }
     }
     onHoveredChanged: root.setHoverWeight(hovered)
     onHoverIndexChanged: {
         root.hoverAt = root.tick
-        // One hairline ring per entry, on the tile the pointer just entered.
+        if (root.hoverIndex >= 0)
+            root.breathIndex = root.hoverIndex
+        // Two hairline ripple rings per entry, on the tile the pointer just
+        // entered.
         var t = root.tileAt(root.hoverIndex)
         if (t)
             t.ring()
@@ -234,7 +293,7 @@ Item {
     // damping: it is not retargetable in practice). Time constant 60 ms.
     // The 8 ms timer runs only while the pointer is moving or settling and
     // stops as soon as it is home, so nothing runs at rest.
-    readonly property real pointerTau: 0.060
+    readonly property real pointerTau: 0.090
     property real pointerTo: -10000
     property real pointerV: 0
 
@@ -282,20 +341,20 @@ Item {
     }
 
     function tileScale(i) {
-        if (!hovered || hoverWeight <= 0)
+        if (!magOn || hoverWeight <= 0)
             return slotScale(i)
         var m = 1 + hoverWeight * (magAt(pitchOf(i)) - 1)
         return slotScale(i) * m * (1 + 0.012 * breathAt(i))
     }
     function tileX(i) {
-        if (!hovered || hoverWeight <= 0)
+        if (!magOn || hoverWeight <= 0)
             return slotX(i)
         return slotX(i) + hoverWeight * shiftAt(pitchOf(i))
     }
     // Arc y without the launch hop: arc, idle drift, and the magnification lift
     // of 3 px per 0.1 of scale.
     function tileRestY(i) {
-        if (!hovered || hoverWeight <= 0)
+        if (!magOn || hoverWeight <= 0)
             return arcY(i) + driftY(i)
         var lift = 30 * hoverWeight * (magAt(pitchOf(i)) - 1)
         return arcY(i) + driftY(i) - lift
@@ -305,12 +364,14 @@ Item {
     }
 
     // Gentle breath on the hovered tile only, starting 0.3 s after the pointer
-    // arrives (the magnification has settled by then). Pure function of tick:
-    // no timer, nothing runs while the pointer is away.
+    // arrives (the magnification has settled by then). It rides breathIndex, so
+    // it continues through the release hold instead of stepping to zero when
+    // the pointer leaves. Pure function of tick: no timer, nothing runs while
+    // the pointer is away.
     function breathAt(i) {
         if (hoverIndexOverride >= 0)
             return 0
-        if (!hovered || hoverIndex !== i)
+        if (!magOn || breathIndex !== i)
             return 0
         var age = root.tick - root.hoverAt
         if (!(age > 0.30))
@@ -322,21 +383,21 @@ Item {
     property int launchIndex: -1
     property real launchAt: -1
     readonly property bool launching: launchIndex >= 0 && launchAt >= 0 && (tick - launchAt) < launchSeconds
-    // Dock hop: two hops of 7 px over 900 ms, each 450 ms, OutQuad up and
-    // InQuad down. Pure function of tick, so it stops on its own.
+    // Dock hop: two hops of 9 px over 1100 ms, each 550 ms, on the in-bezier up
+    // and the out-bezier down. Pure function of tick, so it stops on its own.
     function hopAt(i) {
         if (i !== root.launchIndex || root.launchAt < 0 || !root.launching)
             return 0
         var e = root.tick - root.launchAt
-        if (e < 0 || e >= 0.9)
+        if (e < 0 || e >= 1.1)
             return 0
-        var p = (e % 0.45) / 0.45
+        var p = (e % 0.55) / 0.55
         if (p < 0.5) {
             var u = p / 0.5
-            return -7 * (1 - (1 - u) * (1 - u))
+            return -9 * (1 - (1 - u) * (1 - u))
         }
         var v = (p - 0.5) / 0.5
-        return -7 * (1 - v * v)
+        return -9 * (1 - v * v)
     }
     function launchFadeAt(i) {
         if (i !== root.launchIndex || root.launchAt < 0)
@@ -405,19 +466,28 @@ Item {
             launching: root.launching && root.launchIndex === tile.index && !st.running
             launchFade: root.launchFadeAt(tile.index)
             breath: root.breathAt(tile.index)
+            hovered: root.hovered && root.hoverIndex === tile.index
             x: root.tileX(index) - 32
             y: root.tileY(index) - 32
             scale: root.tileScale(index) * pressVis
         }
     }
 
-    // Name of the hovered app, under its tile, uppercase label. Fades in at
-    // 120 ms (was 160) and follows the lifted tile.
+    // Name of the hovered app, under its tile, uppercase label. Fades in over
+    // 180 ms on the in-bezier and rises 6 px with the fade (the y binding reads
+    // its own opacity, so the rise rides the opacity animation and needs no
+    // second one).
     Text {
         id: hoverLabel
         visible: opacity > 0.01
         opacity: root.hovered && root.hoverIndex >= 0 && root.hoverIndex < root.count ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 180
+                easing.type: root.bezierType
+                easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+            }
+        }
         text: root.hoverIndex >= 0 && root.hoverIndex < root.count ? String(root.ordered[root.hoverIndex].name).toUpperCase() : ""
         color: Tokens.textLabel
         font.family: Tokens.fontFamily
@@ -425,7 +495,7 @@ Item {
         font.weight: 500
         font.letterSpacing: Tokens.trackLabel * Tokens.sizeLabel
         x: Math.max(4, Math.min(root.width - width - 4, root.slotX(root.hoverIndex) - width / 2))
-        y: root.tileRestY(root.hoverIndex) + 64
+        y: root.tileRestY(root.hoverIndex) + 64 + 6 * (1 - hoverLabel.opacity)
     }
 
     MouseArea {
