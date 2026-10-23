@@ -112,6 +112,11 @@ Item {
         id: findOps
         runner: FileOpsShell { }
     }
+    // P2 feeds (Agents kanban, MPRIS now playing, Today). Same gate as every
+    // other feed: they stop while a fullscreen game owns the output (root.live).
+    AgentsFeed { id: agentsFeed; active: root.live }
+    NowPlayingFeed { id: nowPlayingFeed; active: root.live }
+    TodayFeed { id: todayFeed; active: root.live }
     FindFeed {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
@@ -164,6 +169,9 @@ Item {
         link: linkFeed.link
         localAi: localFeed.localAi
         disks: storageFeed.disks
+        agents: agentsFeed.agents
+        nowPlaying: nowPlayingFeed.nowPlaying
+        today: todayFeed.today
         apps: root.apps
         runningApps: windowsFeed
         findResults: findFeed.results
