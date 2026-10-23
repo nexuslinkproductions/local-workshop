@@ -98,7 +98,14 @@ def build_rest(CL):
         f = (seg - np.floor(seg))[:, None]
         P = C[i0] * (1.0 - f) + C[i1] * f
         T = t[i0]
-        v = np.clip(rng.normal(0.0, SIGMA_V, Nc), -1.0, 1.0)
+        v = rng.normal(0.0, SIGMA_V, Nc)
+        # FIX-KNOT6: lateral band |v| <= 1.6 sigma. Out-of-band draws are redrawn from the same
+        # gaussian (truncated, not clipped to the edge), so the count and the core density stay.
+        V_BAND = 1.6 * SIGMA_V
+        out = np.abs(v) > V_BAND
+        while out.any():
+            v[out] = rng.normal(0.0, SIGMA_V, int(out.sum()))
+            out = np.abs(v) > V_BAND
         sv = np.sqrt(np.clip(1.0 - v * v, 0.0, None))
         Q = P + np.c_[-T[:, 1], T[:, 0], np.zeros(Nc)] * (v * R)[:, None]
         Q[:, 2] += sv * R * Z_OFF + rng.normal(0.0, Z_NOISE, Nc)
@@ -109,7 +116,7 @@ def build_rest(CL):
         parts["P"].append(Q)
         parts["N"].append(Nv)
         parts["u"].append(seg / n)
-        parts["lat"].append(np.abs(v))
+        parts["lat"].append(np.abs(v) / (1.6 * SIGMA_V))   # 0 centre, 1 band edge (FIX-KNOT6)
         parts["q"].append(q)
         parts["cls"].append(np.full(Nc, c, dtype=np.int64))
         parts["idx"].append(i0)

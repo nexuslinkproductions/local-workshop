@@ -507,9 +507,9 @@ void main() {
     // round 5 alpha (spec section 4): core weight a0 (dense bright core, soft
     // falloff to the edge), depth, the knockout cut (occl2 = knock * (1 - sm)),
     // vis and GAIN; the bfac term and the crowd weight stay as before
-    float h2 = fract(sin(pid * 39.3468 + 2.1) * 24634.6345);
+    float h2 = fract(sin(pid * 39.3468 + 2.1) * 24634.6345);   // FIX-KNOT6: no per dot alpha scatter
     // K3c: exponent 0.9 -> CORE_P (steeper edge alpha, outer edge 10-90 tighter)
-    float aCore = (A_FLOOR + (1.0 - A_FLOOR) * pow(core, CORE_P)) * (0.9 + 0.1 * h2) * (cls < 0.5 ? 1.0 : 1.25);
+    float aCore = (A_FLOOR + (1.0 - A_FLOOR) * pow(core, CORE_P)) * (cls < 0.5 ? 1.0 : 1.25);
     float alpha = aCore * (0.55 + 0.45 * dd) * (1.0 - occl2)
                 * vis * GAIN * mix(0.80, 1.55, clamp((bfac - 0.60) / 1.10, 0.0, 1.0));
     alpha *= mix(1.0, crowd, 0.9);
