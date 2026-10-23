@@ -359,19 +359,53 @@ Item {
 
     Loader {
         id: crewPanel
-        x: 1280 - 550
-        y: 720 - 380
-        width: 1100
-        height: 760
+        // Crew v2 at 70 percent: 644 x 434, left of the knot clear zone
+        x: 60
+        y: 240
         active: root.view === "crew" || opacity > 0.01
         opacity: root.view === "crew" ? 1 : 0
-        scale: root.view === "crew" ? 1 : 0.94
-        Behavior on opacity { NumberAnimation { duration: root.view === "crew" ? Motion.stageInMillis : Motion.stageOutMillis; easing.type: Easing.OutCubic } }
-        Behavior on scale {
+        // expand: 0.96 -> 1.045 (200 ms) -> 1.0 (120 ms), 320 ms total. Close:
+        // one 460 ms step back to 0.96, no overshoot. BezierSpline only.
+        property real crewScale: 0.96
+        scale: crewScale
+        Behavior on opacity { NumberAnimation { duration: root.view === "crew" ? 320 : 460; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1] } }
+        SequentialAnimation {
+            id: crewIn
             NumberAnimation {
-                duration: root.view === "crew" ? Motion.expandMillis : Motion.returnMillis
-                easing.type: root.view === "crew" ? Easing.OutBack : Easing.InOutQuad
-                easing.overshoot: 1.22
+                target: crewPanel
+                property: "crewScale"
+                to: crewPanel.item ? crewPanel.item.panelInPeak : 1.045
+                duration: crewPanel.item ? crewPanel.item.panelInRiseMillis : 200
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1]
+            }
+            NumberAnimation {
+                target: crewPanel
+                property: "crewScale"
+                to: 1.0
+                duration: 120
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+            }
+        }
+        SequentialAnimation {
+            id: crewOut
+            NumberAnimation {
+                target: crewPanel
+                property: "crewScale"
+                to: 0.96
+                duration: 460
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+            }
+        }
+        Connections {
+            target: root
+            function onViewChanged() {
+                if (root.view === "crew")
+                    crewIn.restart()
+                else
+                    crewOut.restart()
             }
         }
         sourceComponent: Component {
