@@ -30,6 +30,16 @@ TestCase {
     readonly property int idx: 2
     readonly property int reactMs: 300
     readonly property int firstFrameMs: 33
+    // macOS: the offscreen platform has no vsync source, so one frame is 55 to
+    // 90 ms here. The limit is two frames, measured, so the assertion means the
+    // same thing on both boxes (33 ms on Linux, ~140 ms here).
+    property real frameMs: 16.7
+    property int frameTicks: 0
+
+    FrameAnimation {
+        running: true
+        onTriggered: test.frameTicks++
+    }
     readonly property int holdMs: 140
 
     Window {
@@ -75,6 +85,18 @@ TestCase {
         wait(900)
     }
 
+    // One frame, measured: count animation ticks over 10 frames.
+    function initTestCase() {
+        var t0 = Date.now()
+        var f0 = frameTicks
+        while (frameTicks < f0 + 10 && Date.now() - t0 < 3000)
+            wait(5)
+        var n = frameTicks - f0
+        if (n > 1)
+            frameMs = (Date.now() - t0) / n
+        console.log("LAUNCHER_HOVER frame_ms=" + frameMs.toFixed(1))
+    }
+
     function init() {
         leaveBand()
     }
@@ -111,8 +133,9 @@ TestCase {
         }
         console.log("LAUNCHER_HOVER first_visible_ms=" + hit + " base=" + base)
         verify(hit >= 0, "the tile started to move")
-        compare(hit <= firstFrameMs, true,
-                "first visible change within " + firstFrameMs + " ms, got " + hit)
+        var limit = Math.max(firstFrameMs, Math.round(2 * frameMs))
+        compare(hit <= limit, true,
+                "first visible change within two frames (" + limit + " ms), got " + hit)
     }
 
     // The return is the ease-in-out half of the pair: it starts slowly (the

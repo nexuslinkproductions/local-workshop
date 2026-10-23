@@ -13,9 +13,14 @@ import QtTest
 //   6. chief, with no shell toggle, only emits
 //
 // Real synthetic pointer events into the composed deck. Timing (2, 3) needs the
-// GPU backend: QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl DISPLAY=:0 under the
-// render lock. Software frames make the 20 ms assertion fail for rendering
-// reasons only.
+// GPU backend: QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=metal (macOS) or
+// QSG_RHI_BACKEND=opengl DISPLAY=:0 (Linux) under the render lock. Software
+// frames make the animation assertions fail for rendering reasons only.
+//
+// macOS seam: the offscreen platform has no vsync source, so Qt's basic render
+// loop ticks animations at 55 to 90 ms here against 16.7 ms on Linux. "within
+// one frame" is therefore counted in frames through waitFrames(), never in
+// wall clock, so the same assertions hold on both.
 TestCase {
     id: test
     name: "CornerControls"
@@ -24,6 +29,21 @@ TestCase {
     height: 1440
 
     property var calls: []
+    property int frameTicks: 0
+
+    FrameAnimation {
+        running: true
+        onTriggered: test.frameTicks++
+    }
+
+    // Wait for n rendered frames (bounded: 2 s, so a stalled loop cannot hang).
+    function waitFrames(n) {
+        var target = frameTicks + n
+        var guard = Date.now() + 2000
+        while (frameTicks < target && Date.now() < guard)
+            wait(5)
+        return frameTicks >= target
+    }
 
     Window {
         id: win
@@ -80,12 +100,13 @@ TestCase {
         compare(ctl.glyphOpacity.toFixed(3), "0.800")
         mouseMove(ctl, 22, 22)
         compare(ctl.hovered, true, "hover state set on the event")
-        wait(20)
+        compare(waitFrames(1), true, "a frame arrived")
         compare(ctl.glyphOpacity > 0.80, true, "opacity rising after one frame: " + ctl.glyphOpacity)
         tryCompare(ctl, "glyphOpacity", 1.0, 400)
         // leave: out curve 420 ms
         mouseMove(win, 10, 10)
         wait(60)
+        waitFrames(1)
         compare(ctl.glyphOpacity < 0.999, true, "leaving fades out")
         tryCompare(ctl, "glyphOpacity", 0.8, 700)
         console.log("CORNERS hover ok, in 240 ms, out 420 ms")
