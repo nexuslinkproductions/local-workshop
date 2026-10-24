@@ -8,14 +8,18 @@ import "../live/feeds/AgentsBoth.js" as Both
 // Contract held by this file, driven with fixture strings exactly like the
 // script's output line (no network, no boards, no Quickshell):
 //   1. both hosts fresh: the box shows the host sums
-//   2. one host down: that host's state is error, the other stays fresh, the
-//      dead host's last good counts still add into the sums, the box is not
-//      dimmed and only the dead host's mark is
-//   3. both hosts quiet: both stale, the age token names the older one
+//   2. one host down: that host's state is error and its mark dims, the live host
+//      stays live, the dead host's last good counts still add into the sums, and
+//      the numeral plus the blocked/waiting line are still drawn
+//   3. both hosts quiet: both stale, marks at 45 percent, the age token names the
+//      older one
 //   4. garbage or a missing host: the whole feed is error, counts read as zero
-//   5. the widget renders the sums and the two host marks L and M
+//   5. both hosts down: the box takes the error face; one host down does not
+//   6. the widget draws the sums and the two host marks L and M
+//   7. a hostless (old single board) object still renders as before
 //
-// Run:  tools/mac/run-qml-tests.sh tst_agents
+// Run: the Mac harness lives on ws/v5-s10-machar, not on this base:
+//   tools/mac/run-qml-tests.sh tst_agents      (or qmltestrunner -input tst_agents.qml)
 TestCase {
     id: test
     name: "AgentsBoth"
@@ -92,9 +96,11 @@ TestCase {
         compare(a.byHost.linux.state, "fresh")
         compare(a.byHost.mac.state, "fresh")
         compare(a.byHost.mac.running, 4)
+        compare(a.lastEventTs, test.now - 30, "the newest board event of the two")
+        compare(a.ageS, 30)
     }
 
-    // ---- 2. one host down -------------------------------------------------
+    // ---- 2. one host down: the other host keeps the box -------------------
     function test_02_mac_down_linux_live() {
         var a = load({ "running": 2, "blocked": 1, "waiting": 1 },
                      { "ok": false, "reason": "ssh mac failed",
@@ -111,11 +117,18 @@ TestCase {
 
         widget.agents = a
         wait(50)
+        compare(widget.isError, false, "one live host is not the error face")
         compare(widget.dimmed, 1.0, "one live host keeps the box bright")
         compare(widget.hostOpacity("mac"), 0.45, "the dead host dims to 45 percent")
         compare(widget.hostOpacity("linux"), 1.0)
-        compare(widget.hostLabel, "L 2  M 3")
         compare(widget.staleNote, "M stale 1h")
+
+        var t = textsOf(widget)
+        verify(t.indexOf("5") >= 0, "the running sum is still drawn, got " + t)
+        verify(t.indexOf("1 blocked,") >= 0, "blocked line still drawn, got " + t)
+        verify(t.indexOf("2 waiting") >= 0, "waiting still drawn, got " + t)
+        verify(t.indexOf("L 2") >= 0, "the live host's mark, got " + t)
+        verify(t.indexOf("M 3") >= 0, "the dead host's last good count, got " + t)
     }
 
     // ---- 3. both hosts quiet ----------------------------------------------
@@ -130,8 +143,8 @@ TestCase {
 
         widget.agents = a
         wait(50)
-        compare(widget.dimmed, 1.0, "stale boards still answered")
-        compare(widget.hostOpacity("linux"), 1.0, "a quiet board is not a dead one")
+        compare(widget.isError, false, "a quiet board is not a dead one")
+        compare(widget.hostOpacity("linux"), 0.45, "a stale mark steps back")
         compare(widget.staleNote, "M stale 3d", "the age token names the older host")
     }
 
@@ -147,8 +160,20 @@ TestCase {
         compare(b.status, "error", "a missing host is not silently skipped")
     }
 
-    // ---- 5. the widget draws the sums and both marks ----------------------
-    function test_05_widget_text() {
+    // ---- 5. the error face is for both hosts down, not one -----------------
+    function test_05_error_face_needs_both_down() {
+        widget.agents = load({ "ok": false, "reason": "local board unreadable" },
+                             { "ok": false, "reason": "ssh mac failed" })
+        wait(50)
+        var t = textsOf(widget)
+        verify(t.indexOf("--") >= 0, "count replaced by -- when both are down, got " + t)
+        verify(t.indexOf("source error") >= 0, "source error line, got " + t)
+        compare(widget.dotCount, 0, "no dots on error")
+        compare(widget.dimmed, 0.45, "both hosts down: the box steps back")
+    }
+
+    // ---- 6. the widget draws the sums and both marks ----------------------
+    function test_06_widget_text() {
         widget.agents = load({ "running": 2, "blocked": 1, "waiting": 1 },
                              { "running": 4, "ready": 1, "blocked": 5, "waiting": 2 })
         wait(50)
@@ -162,15 +187,14 @@ TestCase {
         compare(widget.staleNote, "", "no age token while both hosts are fresh")
     }
 
-    // ---- 6. a failing feed still draws, as an error -----------------------
-    function test_06_error_face() {
-        widget.agents = ({ "status": "error", "running": 0, "blocked": 0, "waiting": 0,
-                           "ageS": -1, "byHost": {}, "hosts": [] })
+    // ---- 7. the old single board object still renders ----------------------
+    function test_07_hostless_object_still_renders() {
+        widget.agents = ({ "status": "fresh", "running": 3, "blocked": 2, "waiting": 4, "ageS": 0 })
         wait(50)
+        compare(widget.isError, false)
+        compare(widget.anyHost, false, "no per host data")
         var t = textsOf(widget)
-        verify(t.indexOf("--") >= 0, "count replaced by -- on error, got " + t)
-        verify(t.indexOf("source error") >= 0, "source error line, got " + t)
-        compare(widget.dotCount, 0, "no dots on error")
-        compare(widget.dimmed, 0.45, "both hosts down: the box steps back")
+        verify(t.indexOf("3") >= 0, "the old shape still shows its count, got " + t)
+        verify(t.indexOf("2 blocked,") >= 0, "and its status line, got " + t)
     }
 }

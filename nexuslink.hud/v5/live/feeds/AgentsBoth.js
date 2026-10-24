@@ -76,7 +76,8 @@ function inflate(raw, nowS, staleAfterS) {
     var hosts = []
     var sums = { "running": 0, "ready": 0, "blocked": 0, "waiting": 0 }
     var status = "fresh"
-    var ageS = 0
+    var ageS = -1
+    var lastTs = 0
     for (var i = 0; i < HOSTS.length; i++) {
         var key = HOSTS[i]
         var h = o.byHost[key]
@@ -102,9 +103,9 @@ function inflate(raw, nowS, staleAfterS) {
         status = worst(status, st)
         if (age > ageS)
             ageS = age
+        if (byHost[key].lastEventTs > lastTs)
+            lastTs = byHost[key].lastEventTs    // the newest board event of the two
     }
-    if (hosts.length === 0)
-        return errorState("feed output names no host", nowS)
 
     return {
         "status": status, "reason": "",
@@ -112,7 +113,7 @@ function inflate(raw, nowS, staleAfterS) {
         "blocked": sums.blocked, "waiting": sums.waiting,
         "byHost": byHost, "hosts": hosts,
         "blockedWindowDays": num(o.blockedWindowDays),
-        "ageS": ageS, "lastEventTs": 0,
+        "ageS": ageS, "lastEventTs": lastTs,
         "fetchedAt": num(o.fetchedAt), "checkedTs": nowS
     }
 }

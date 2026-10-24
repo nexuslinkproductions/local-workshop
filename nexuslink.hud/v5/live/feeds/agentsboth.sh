@@ -5,19 +5,25 @@
 # the local board is this box. One board alone reads as idle. This reads both.
 #
 #   local board   one sqlite3 read of $AGENTS_LINUX_DB, else the vari8 board,
-#                 else ~/.hermes/kanban.db
-#   Mac board     ONE ssh call per refresh (same pattern as feeds/maclink.sh),
+#                 else ~/.hermes/kanban.db, bounded by timeout 5 where timeout
+#                 exists
+#   Mac board     ONE ssh attempt per refresh (same pattern as feeds/maclink.sh),
 #                 ssh -o ConnectTimeout=4, whole call under timeout 12, result
-#                 cached for AGENTS_MAC_REFRESH_S (default 30) so a 30 s feed
-#                 poll and a second caller cannot stack ssh sessions (flock).
+#                 cached for AGENTS_MAC_REFRESH_S (default 30) and reused, so the
+#                 feed's 30 s poll costs one ssh per 30 s and not one per poll.
+#                 flock -w 5 keeps concurrent callers down to one refresh on
+#                 Linux; flock is Linux-only, so a Mac test box runs unlocked and
+#                 a failed attempt (which writes no cache) is retried by the next
+#                 caller instead of being remembered.
 #
-# Load: sqlite3, bash, ssh. No jq, no python, no curl. Nothing is written on
-# either host: the read connection sets PRAGMA query_only=1, which SQLite
-# enforces (a write fails with "attempt to write a readonly database"). Plain
-# open rather than -readonly on purpose: -readonly returns CANTOPEN
-# intermittently while a writer checkpoints a WAL board (measured 2026-10-24,
-# 1 of 5 reads), and a count feed that blinks is worse than one extra visible
-# read handle.
+# Load: sqlite3, bash, ssh. No jq, no python, no curl. No row, table or index is
+# written on either host: the read connection sets PRAGMA query_only=1, which
+# SQLite enforces (a write fails with "attempt to write a readonly database").
+# A read does still create -wal/-shm next to a cold WAL board, as any SQLite
+# reader does; nothing of the board's content changes. Plain open rather than
+# -readonly on purpose: -readonly returns CANTOPEN intermittently while a writer
+# checkpoints a WAL board (measured 2026-10-24, 1 of 5 reads), and a count feed
+# that blinks is worse than one extra visible read handle.
 #
 # Blocked window: a blocked card counts only if it was touched in the last
 # AGENTS_BLOCKED_DAYS days (default 7), where "touched" is the newest row in
@@ -73,7 +79,7 @@ local_db() {
 
 read_board() {  # $1 db path -> "status|count" lines on stdout; nonzero when unreadable
     [ -f "$1" ] || return 1
-    sqlite3 -cmd ".timeout 3000" -cmd "PRAGMA query_only=1" "$1" "$SQL" 2>/dev/null
+    bounded 5 sqlite3 -cmd ".timeout 3000" -cmd "PRAGMA query_only=1" "$1" "$SQL" 2>/dev/null
 }
 
 # lines -> one JSON object; nonzero when no count line arrived
@@ -153,8 +159,17 @@ exec sqlite3 -cmd '.timeout 3000' -cmd 'PRAGMA query_only=1' "\$D" $(printf '%q'
 EOF
 )
 
-mac_fresh() {  # cached and young enough
-    [ -f "$MAC_CACHE" ] && [ $(( $(date +%s) - $(stat -c %Y "$MAC_CACHE" 2>/dev/null || stat -f %m "$MAC_CACHE" 2>/dev/null || echo 0) )) -lt "$REFRESH" ]
+mac_cache_counts() {  # the cached counts object, on stdout; nonzero when the cache does not parse
+    [ -s "$MAC_CACHE" ] || return 1
+    local c
+    c=$(sed -n 's/.*"counts":\({.*}\).*/\1/p' "$MAC_CACHE")
+    case "$c" in \{*\}) printf '%s' "$c" ;; *) return 1 ;; esac
+}
+
+mac_fresh() {  # cached, young enough, and readable
+    [ -f "$MAC_CACHE" ] || return 1
+    mac_cache_counts >/dev/null || return 1
+    [ $(( $(date +%s) - $(stat -c %Y "$MAC_CACHE" 2>/dev/null || stat -f %m "$MAC_CACHE" 2>/dev/null || echo 0) )) -lt "$REFRESH" ]
 }
 
 lock() {  # serialise refreshes where flock exists (Linux). Tests on macOS, no flock: no lock.
@@ -194,15 +209,20 @@ else
 fi
 
 # ---- Mac result: live sample, or the last good one marked not ok ---------
-M_JSON="null"; M_TS=0
-[ -s "$MAC_CACHE" ] && { M_TS=$(sed -n 's/.*"ts":\([0-9]*\).*/\1/p' "$MAC_CACHE"); M_JSON=$(sed -n 's/.*"counts":\({.*}\).*/\1/p' "$MAC_CACHE"); }
-[ -n "${M_JSON:-}" ] || M_JSON="null"
-case "$M_JSON" in \{*) : ;; *) M_JSON='{"running":0,"ready":0,"blocked":0,"waiting":0,"lastEventTs":0}' ;; esac
+# A cache that does not parse is not data: it is reported as not ok with zero
+# counts, and mac_fresh already forced a refresh attempt above.
+M_JSON=""; M_TS=0
+if M_JSON=$(mac_cache_counts); then
+    M_TS=$(sed -n 's/.*"ts":\([0-9]*\).*/\1/p' "$MAC_CACHE")
+else
+    M_JSON='{"running":0,"ready":0,"blocked":0,"waiting":0,"lastEventTs":0}'
+    M_TS=0
+fi
 
 if mac_fresh; then
     MAC=$(host_json true "$M_TS" "$M_JSON" "")
 else
-    MAC=$(host_json false "$M_TS" "$M_JSON" "ssh $MAC_HOST failed")
+    MAC=$(host_json false "$M_TS" "$M_JSON" "ssh ${MAC_HOST//[^A-Za-z0-9._-]/} failed")
 fi
 
 printf '{"fetchedAt":%s,"blockedWindowDays":%s,"byHost":{"linux":%s,"mac":%s}}\n' \
