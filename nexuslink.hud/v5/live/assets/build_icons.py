@@ -303,11 +303,12 @@ def accents():
 
 
 # Corner control hues (CornerControls.qml passes the same strings).
+# icons-r2: cool family, power is the one warm complement.
 CORNERS = {
-    "chief": "#c8f31d",
-    "all-apps": "#8fd8e8",
-    "capture": "#60a5fa",
-    "ocr": "#8fd8e8",
+    "chief": "#35d6e8",
+    "all-apps": "#8fa8ff",
+    "capture": "#5aa9ff",
+    "ocr": "#3fd0c9",
     "power": "#ffb454",
 }
 # Rest tone: saturation x 0.55, the same rule as AccentMath.muted() in QML.

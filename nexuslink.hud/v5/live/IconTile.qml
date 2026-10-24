@@ -240,15 +240,17 @@ Item {
         pressAnim.restart()
     }
 
-    // Running / launching / focused dot: 4 px, in the app's own accent (amber
-    // stays the urgency signal), under the glyph. The opacity breathes 0.55 to
+    // Running / launching / focused dot: 4 px, ACID #c8f31d at rest and in
+    // every app state (one colour for "running" across the whole deck, so it
+    // reads as the deck's status lamp and never as an app accent). Attention
+    // (a stale or failing app) still overrides to amber. The opacity breathes 0.55 to
     // 1.0 over 3.2 s from the deck tick (no timer of its own); focused is solid.
     Rectangle {
         visible: tile.running || tile.launching
         width: 4
         height: 4
         radius: 2
-        color: tile.attention ? Tokens.amber : tile.accent
+        color: tile.attention ? Tokens.amber : Tokens.acid
         x: 30
         y: 58
         opacity: {

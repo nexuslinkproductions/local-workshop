@@ -62,17 +62,17 @@ Item {
             { id: "c4d5e6", parent: null, model: "model-b", tools: 4, tokens: 9120, idle_s: 7200, title: "Mac fleet digest", activity: "" }
         ]
         apps: [
-            { id: "hermes", name: "Hermes", glyph: "hermes", launches: 3, running: true, size: "tile" },
-            { id: "devin", name: "Devin", glyph: "devin", launches: 8, running: false, size: "tile" },
-            { id: "files", name: "Files", glyph: "files", launches: 2, running: false, size: "tile" },
-            { id: "terminal", name: "Terminal", glyph: "terminal", launches: 0, running: false, size: "tile" },
-            { id: "chromium", name: "Chromium", glyph: "chrome", launches: 0, running: false, size: "tile" },
-            { id: "discord", name: "Discord", glyph: "discord", launches: 3, running: false, size: "tile" },
-            { id: "x", name: "X", glyph: "x", launches: 0, running: false, size: "tile" },
-            { id: "youtube", name: "YouTube", glyph: "youtube", launches: 0, running: false, size: "tile" },
-            { id: "whatsapp", name: "WhatsApp", glyph: "whatsapp", launches: 0, running: false, size: "tile" },
-            { id: "obs", name: "OBS Studio", glyph: "obs", launches: 1, running: false, size: "tile" },
-            { id: "arc-raiders", name: "ARC Raiders", glyph: "arc-raiders", launches: 0, running: true, size: "feature" }
+            { id: "hermes", name: "Hermes", glyph: "hermes", accent: "#5aa9ff", launches: 3, running: true, size: "tile" },
+            { id: "devin", name: "Devin", glyph: "devin", accent: "#3d86e8", tone: "baked", launches: 8, running: false, size: "tile" },
+            { id: "files", name: "Files", glyph: "files", accent: "#3fd0c9", launches: 2, running: false, size: "tile" },
+            { id: "terminal", name: "Terminal", glyph: "terminal", accent: "#8fa8ff", launches: 0, running: false, size: "tile" },
+            { id: "chromium", name: "Chromium", glyph: "chrome", accent: "#35d6e8", launches: 0, running: false, size: "tile" },
+            { id: "discord", name: "Discord", glyph: "discord", accent: "#5aa9ff", launches: 3, running: false, size: "tile" },
+            { id: "x", name: "X", glyph: "x", accent: "#8fa8ff", launches: 0, running: false, size: "tile" },
+            { id: "youtube", name: "YouTube", glyph: "youtube", accent: "#ffb454", launches: 0, running: false, size: "tile" },
+            { id: "whatsapp", name: "WhatsApp", glyph: "whatsapp", accent: "#35d6e8", launches: 0, running: false, size: "tile" },
+            { id: "obs", name: "OBS Studio", glyph: "obs", accent: "#5aa9ff", launches: 1, running: false, size: "tile" },
+            { id: "arc-raiders", name: "ARC Raiders", glyph: "arc-raiders", accent: "#8fa8ff", launches: 0, running: true, size: "feature" }
         ]
     }
 }

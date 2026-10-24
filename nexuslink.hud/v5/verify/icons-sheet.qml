@@ -31,42 +31,55 @@ Item {
     // apps.json order and values (assets/apps.json), inlined so the sheet is
     // one self contained file.
     readonly property var launcher: [
-        { label: "Hermes", glyph: "hermes", accent: "#60a5fa", tone: "two", launches: 3 },
+        { label: "Hermes", glyph: "hermes", accent: "#5aa9ff", tone: "two", launches: 3 },
         { label: "Devin Next", glyph: "devin-next", accent: "#3d86e8", tone: "baked", launches: 8 },
-        { label: "Files", glyph: "files", accent: "#c8f31d", tone: "two", launches: 2 },
-        { label: "Terminal", glyph: "terminal", accent: "#ffb454", tone: "two", launches: 0 },
-        { label: "Chromium", glyph: "chrome", accent: "#6496e6", tone: "baked", launches: 0 },
-        { label: "Discord", glyph: "discord", accent: "#7680e7", tone: "two", launches: 3 },
-        { label: "X", glyph: "x", accent: "#00c8f0", tone: "two", launches: 0 },
-        { label: "YouTube", glyph: "youtube", accent: "#e83132", tone: "two", launches: 0 },
-        { label: "WhatsApp", glyph: "whatsapp", accent: "#4ac97b", tone: "two", launches: 0 },
-        { label: "OBS Studio", glyph: "obs", accent: "#9b8cff", tone: "two", launches: 1 },
-        { label: "ARC Raiders", glyph: "arc-raiders", accent: "#ff8a4c", tone: "two", launches: 0 }
+        { label: "Files", glyph: "files", accent: "#3fd0c9", tone: "two", launches: 2 },
+        { label: "Terminal", glyph: "terminal", accent: "#8fa8ff", tone: "two", launches: 0 },
+        { label: "Chromium", glyph: "chrome", accent: "#35d6e8", tone: "baked", launches: 0 },
+        { label: "Discord", glyph: "discord", accent: "#5aa9ff", tone: "two", launches: 3 },
+        { label: "X", glyph: "x", accent: "#8fa8ff", tone: "two", launches: 0 },
+        { label: "YouTube", glyph: "youtube", accent: "#ffb454", tone: "two", launches: 0 },
+        { label: "WhatsApp", glyph: "whatsapp", accent: "#35d6e8", tone: "two", launches: 0 },
+        { label: "OBS Studio", glyph: "obs", accent: "#5aa9ff", tone: "two", launches: 1 },
+        { label: "ARC Raiders", glyph: "arc-raiders", accent: "#8fa8ff", tone: "two", launches: 0 }
     ]
     readonly property var corners: [
-        { label: "Chief", glyph: "chief", accent: "#c8f31d" },
-        { label: "All apps", glyph: "all-apps", accent: "#8fd8e8" },
-        { label: "Capture", glyph: "capture", accent: "#60a5fa" },
-        { label: "OCR", glyph: "ocr", accent: "#8fd8e8" },
+        { label: "Chief", glyph: "chief", accent: "#35d6e8" },
+        { label: "All apps", glyph: "all-apps", accent: "#8fa8ff" },
+        { label: "Capture", glyph: "capture", accent: "#5aa9ff" },
+        { label: "OCR", glyph: "ocr", accent: "#3fd0c9" },
         { label: "Power", glyph: "power", accent: "#ffb454" }
     ]
     readonly property var stateNames: ["REST", "HOVER", "RUNNING"]
 
     // ---- room background ---------------------------------------------------
-    // The crop is the HUD project's s10 still (six levels up from verify/). A
-    // missing file just leaves the deck field colour, it never fails the render.
+    // The crop is the HUD project's s10 still. The depth differs per layout (a
+    // Mac worktree sits two levels deeper than a Linux worktree), so the first
+    // candidate that loads wins; a missing file just leaves the deck field
+    // colour, it never fails the render.
     Image {
+        id: room
         anchors.fill: parent
-        source: Qt.resolvedUrl("../../../../../../hud-candidates/comp-r1/s10/s10-rest.png")
+        property int idx: 0
+        readonly property var candidates: [
+            "../../../../../../hud-candidates/comp-r1/s10/s10-rest.png",
+            "../../../../../NEXUS_AI_CENTER/04_PROJECTS/HUD/hud-candidates/comp-r1/s10/s10-rest.png",
+            "../../../../../../04_PROJECTS/HUD/hud-candidates/comp-r1/s10/s10-rest.png"
+        ]
+        source: Qt.resolvedUrl(candidates[Math.min(idx, candidates.length - 1)])
         fillMode: Image.PreserveAspectCrop
         visible: status === Image.Ready
+        onStatusChanged: {
+            if (status === Image.Error && idx < candidates.length - 1)
+                idx++
+        }
     }
     Rectangle { anchors.fill: parent; color: "#06080a"; opacity: 0.74 }
 
     Text {
         x: sheet.marginL
         y: 26
-        text: "ICONS-R1   two tone app glyphs   rest / hover / running   400 percent (256 px) and 100 percent (64 px)"
+        text: "ICONS-R2   two tone app glyphs, cool palette   rest / hover / running   400 percent (256 px) and 100 percent (64 px)"
         color: "#eaf4f8"
         font.family: Tokens.fontFamily
         font.pixelSize: 24

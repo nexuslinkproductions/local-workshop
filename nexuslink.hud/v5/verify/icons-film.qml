@@ -26,8 +26,8 @@ Item {
     Rectangle { anchors.fill: parent; color: "#06080a"; opacity: 0.76 }
 
     readonly property var entries: [
-        { label: "HERMES   #60a5fa", glyph: "hermes", accent: "#60a5fa", tone: "two" },
-        { label: "YOUTUBE   #e83132", glyph: "youtube", accent: "#e83132", tone: "two" }
+        { label: "HERMES   #5aa9ff", glyph: "hermes", accent: "#5aa9ff", tone: "two" },
+        { label: "YOUTUBE   #ffb454", glyph: "youtube", accent: "#ffb454", tone: "two" }
     ]
     // Ring progress per frame: 0, 0.25, 0.5, 0.75, 1.
     readonly property var frames: [0, 0.25, 0.5, 0.75, 1]

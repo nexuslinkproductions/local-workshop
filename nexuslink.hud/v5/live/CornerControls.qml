@@ -35,8 +35,9 @@ Item {
 
         property string glyph: ""
         property string label: ""
-        // ONE accent hue per control, HUD set: chief acid, all-apps ice,
-        // capture azure, OCR ice, power amber. The glyph is two tone (ink
+        // ONE accent hue per control, HUD cool set: chief cyan, all-apps
+        // ice-violet, capture azure, OCR teal, power amber (the one warm
+        // complement). The glyph is two tone (ink
         // structure plus this hue) and the press ripple and the hold ring take
         // the same hue, so a corner control never emits a colour its glyph
         // does not carry.
@@ -226,7 +227,7 @@ Item {
         x: 96
         y: 1290
         glyph: "chief"
-        accent: "#c8f31d"
+        accent: "#35d6e8"
         label: "Chief"
         visible: root.shown
         onFired: root.chiefRequested()
@@ -237,7 +238,7 @@ Item {
         x: 172
         y: 1290
         glyph: "all-apps"
-        accent: "#8fd8e8"
+        accent: "#8fa8ff"
         label: "All apps"
         visible: root.shown
         onFired: root.run(["omarchy-menu", "toggle", "apps"])
@@ -249,7 +250,7 @@ Item {
         x: 2268
         y: 1288
         glyph: "capture"
-        accent: "#60a5fa"
+        accent: "#5aa9ff"
         label: "Capture"
         visible: root.shown
         onFired: root.run(["omarchy-capture-screenshot"])
@@ -260,7 +261,7 @@ Item {
         x: 2344
         y: 1288
         glyph: "ocr"
-        accent: "#8fd8e8"
+        accent: "#3fd0c9"
         label: "OCR"
         visible: root.shown
         onFired: root.run(["omarchy-capture-text"])
