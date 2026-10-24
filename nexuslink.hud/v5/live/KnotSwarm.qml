@@ -1,32 +1,39 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// KnotSwarm: the knot as a continuous fine particle strand (round 5, spec
-// KNOT-SPEC-R5 section 4). Portable component: it imports QtQuick only, reads
-// its data through Qt.resolvedUrl (copy the whole folder anywhere), and has no
-// Timer, no Canvas, no per frame JS, no kit or Tokens, no Quickshell.
+// KnotSwarm: the knot as the logo's own sampled dust (M1 "mark-sampled dust",
+// LEVELLED, picked by Marcel from hud-candidates/knot-r4/sheet.jpg top middle).
+//
+// The mark is ground truth: every dot is sampled inside the strokes of the
+// 4096 px raster of the untouched logo, on a jittered hex lattice, with size
+// and luma from the signed distance field. Nothing here shapes the mark, only
+// how it is lit can change. The lever that writes the asset is
+// tools/knot-m1/build_points_m1.py; the two motion terms are at the top of
+// shaders/knot.vert.
+//
+// Portable component: imports QtQuick only, reads its data through
+// Qt.resolvedUrl (copy the whole folder anywhere), no Timer, no Canvas, no per
+// frame JS, no kit or Tokens, no Quickshell.
 //
 // Interface (keep these names, DeckView and verify/knot.qml use them):
 //   t            real, seconds, written by the deck at 24 to 30 Hz (the only clock)
-//   running      bool, false hides the effect and costs nothing (default true)
-//   knotPx       real, knot width in px at the 540 reference (default 540)
-//   width        real, item size, the knot is centred in it (default 700)
+//   running      bool, false hides the effect and costs nothing (default true).
+//                DeckView feeds it root.live, so a fullscreen game (kit
+//                GameMode, pause_heavy) stops the knot and hides it.
+//   knotPx       real, height of the mark in px (default 540)
+//   width        real, item size, the mark is centred in it (default 700)
 //   height       real, item size (default 700)
-//   pointsSource url, the point texture (default shaders/knot-points5.png:
-//                2048 x 178 RGB, 11 texels per point, 33000 points, nearest,
-//                no mipmap; the shader constants TEX_ROWS and N must match)
-//   pointCount   int, read only, 33000
-//
-// Deck B mapping (PORTING-RULES section 3): kit/Knot.qml wraps kit/Swarm.qml.
-// The port swaps its inner Swarm for KnotSwarm: Knot.size -> knotPx (the knot
-// is knotPx px across), Knot.animate -> running, and the deck tick -> t.
-// Knot.accent, focusLevel, activity, assembling, assembleProgress and speed
-// have no counterpart in KnotSwarm and are not read here.
+//   pointsSource url, the point asset (default shaders/knot-m1.png: 2048 x 106
+//                RGB, 4 texels per dot, 54068 dots, nearest, no mipmap; the
+//                counts below and knot-m1.meta.json must agree)
+//   pointCount   int, read only, 54068
 //
 // Mesh: one GridMesh of 2 x sliceSize columns per slice. A single GridMesh of
-// all 33000 points would need 132002 vertices, above the 65535 limit of the
-// 16 bit index buffer, so the points are drawn in slices of at most 16000
-// (a Repeater of ShaderEffect items, each with uOffset = first point).
+// all 54068 dots would need 108138 vertices, above the 65535 limit of the 16
+// bit index buffer, so the dots are drawn in slices of at most 16000 (a
+// Repeater of ShaderEffect items, each with uOffset = first dot of the slice).
+// That is four draw calls of one program: Qt Quick's ShaderEffect has no
+// instancing, so this is the fewest a mesh path can do.
 Item {
     id: root
 
@@ -34,29 +41,26 @@ Item {
     property real t: 0
     // when false the shader is hidden and costs nothing
     property bool running: true
-    // width of the knot in pixels (the mark is 540 px across at knotPx 540)
+    // height of the mark in pixels
     property real knotPx: 540
-    // point texture, see the header. A scene may swap the whole point set here.
-    property url pointsSource: Qt.resolvedUrl("shaders/knot-points5.png")
+    // point data, see the header. A scene may swap the whole point set here.
+    property url pointsSource: Qt.resolvedUrl("shaders/knot-m1.png")
 
-    // CALM (P4): the acid sparks follow the strand dimming (shaders/knot.vert DIM 0.85)
-    readonly property real sparkDim: 0.85
-
-    readonly property int pointCount: 33000
-    // texture layout, keep in sync with TEXEL_STRIDE / TEX_ROWS / TEX_WIDTH at
-    // the top of shaders/knot.vert
-    readonly property int texelStride: 11
-    readonly property int texRows: 178
+    readonly property int pointCount: 54068
+    // texture layout, keep in sync with the constants at the top of
+    // shaders/knot.vert and with shaders/knot-m1.meta.json
+    readonly property int texelStride: 4
+    readonly property int texRows: 106
     readonly property int texWidth: 2048
 
-    // slices of at most 16000 points each (vertex limit of one GridMesh)
+    // slices of at most 16000 dots each (vertex limit of one GridMesh)
     readonly property int sliceCount: Math.ceil(pointCount / 16000)
     readonly property int sliceSize: Math.ceil(pointCount / sliceCount)
 
     width: 700
     height: 700
 
-    // point data, one point per 11 texels, see shaders/knot.vert for the fields
+    // point data, one dot per 4 texels, see shaders/knot.vert for the fields
     Image {
         id: points
         width: root.texWidth
@@ -102,7 +106,7 @@ Item {
             }
 
             property Item src: pointTexture
-            // points in this slice, and the index of its first point
+            // dots in this slice, and the index of its first dot
             property real uN: root.sliceSize
             property real uOffset: index * root.sliceSize
             property real uWidth: root.texWidth
@@ -111,10 +115,6 @@ Item {
             property real knotPx: root.knotPx
             property real uW: root.width
             property real uH: root.height
-            // K3c: explicit zeros, the spark-disc mode must be off for the strands.
-            // Unset uniforms read stale memory (the strands turned into spark discs).
-            property vector4d uSparkCol: Qt.vector4d(0, 0, 0, 0)
-            property vector4d uSparkGeom: Qt.vector4d(0, 0, 0, 0)
         }
     }
 }

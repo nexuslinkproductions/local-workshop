@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import QtCore
 import "../live"
 
 // tst_explorer.qml - the s11 Find explorer, offscreen, no compositor, no windows.
@@ -24,7 +25,11 @@ TestCase {
     readonly property string homeFixture: Qt.resolvedUrl("fixtures/explorer-home").toString().replace("file://", "")
     readonly property string macFixtureUrl: Qt.resolvedUrl("fixtures/explorer-mac.txt").toString()
     property var launched: []
-    property string stillDir: "/home/nexuslink/.hermes/cache/scratch/explorer2-stills"
+    // Stills land in the platform temp dir, created by tools/mac/run-qml-tests.sh.
+    // The Linux box used a fixed scratch path; this one is portable and still
+    // writes nothing into the plugin tree.
+    property string stillDir: StandardPaths.writableLocation(StandardPaths.TempLocation)
+                              .replace("file://", "") + "/explorer2-stills"
 
     Window {
         id: win
