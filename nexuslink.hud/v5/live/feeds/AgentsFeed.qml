@@ -5,7 +5,8 @@ import "AgentsBoth.js" as Both
 
 // Agents feed: running / ready / blocked / waiting task counts from BOTH Hermes
 // Kanban boards, this box and the Mac. Read only on both sides: the script opens
-// each board with PRAGMA query_only and writes nothing.
+// each board with PRAGMA query_only, which SQLite enforces against writes (a read
+// still creates -wal/-shm beside a cold WAL board, as any SQLite reader does).
 //
 // Source: feeds/agentsboth.sh, one JSON line per run. It reads the local board
 // and refreshes the Mac board with ONE ssh call at most every AGENTS_MAC_REFRESH_S
@@ -72,8 +73,13 @@ Item {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
+                // The script always prints one line and exits 0. Silence means it
+                // could not run at all, so it must not leave the last good face
+                // standing as if it were live.
                 if (String(text).trim().length > 0)
                     root.finish(text)
+                else
+                    root._agents = Both.errorState("no feed output", Math.floor(Date.now() / 1000))
             }
         }
     }

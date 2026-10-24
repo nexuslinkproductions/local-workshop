@@ -26,12 +26,18 @@ sets active true. Outputs are read-only properties shaped as listed below.
 - Source: `feeds/agentsboth.sh`, ONE JSON line per run. Local board via one
   `sqlite3 -cmd "PRAGMA query_only=1"` read of `$AGENTS_LINUX_DB`, else
   `~/.hermes/kanban/boards/vari8/kanban.db`, else `~/.hermes/kanban.db`.
-- Mac board: ONE `ssh -T -o BatchMode=yes -o ConnectTimeout=4 mac bash -s` per refresh,
-  same query over stdin (no quoting round trip), cached 30 s in `<cache>/agentsboth-mac.json`,
-  `flock -w 5` on agentsboth-ssh.lock, `timeout 12` around ssh. Nothing written on either
-  host: `PRAGMA query_only=1` makes a write fail, and it is used instead of `-readonly`
-  because `-readonly` returns CANTOPEN 1 time in 5 while a writer checkpoints a WAL board
-  (measured on this Mac, 2026-10-24). One retry on the local read for the same reason.
+- Mac board: ONE `ssh -T -o BatchMode=yes -o ConnectTimeout=4 mac bash -s` attempt per
+  refresh, same query over stdin (no quoting round trip), cached 30 s in
+  `<cache>/agentsboth-mac.json`, `flock -w 5` on agentsboth-ssh.lock, `timeout 12` around
+  ssh. A failed attempt writes no cache, so the next caller retries instead of remembering
+  the failure; the feed's 30 s Timer is what bounds the retries. flock is Linux-only, so a
+  macOS test box runs unlocked. No row, table or index is written on either host:
+  `PRAGMA query_only=1` makes a write fail, and it is used instead of `-readonly` because
+  `-readonly` returns CANTOPEN 1 time in 5 while a writer checkpoints a WAL board (measured
+  on this Mac, 2026-10-24). A read still creates `-wal`/`-shm` beside a cold WAL board, as
+  any SQLite reader does. One retry on the local read for the same CANTOPEN reason.
+- Cache trust: a cache that does not parse is not data. It forces a refresh and is reported
+  as `ok:false` with zero counts rather than served as a fresh zero.
 - Shape: `{fetchedAt, blockedWindowDays, byHost:{linux:{ok,reason,fetchedAt,running,ready,
   blocked,waiting,lastEventTs}, mac:{...}}}`. `feeds/AgentsBoth.js` turns it into
   `agents.{status,running,ready,blocked,waiting,byHost,hosts}` where every host carries

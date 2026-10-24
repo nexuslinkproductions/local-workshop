@@ -15,14 +15,15 @@ import "../kit"
 // agents.blockedWindowDays). Old blocked cards do not own the number.
 //
 // Freshness is per host (agents.byHost.<host>.state):
-//   fresh  its dot keeps the cyan
-//   stale  its dot goes amber and that host's mark dims to 45 percent
-//   error  its dot goes amber, the mark dims to 45 percent, and the age since
-//          the last good sample shows once, for the worst host: "M stale 2h"
-// A failing host never greys out the other one: the numeral and the status line
-// stay at full strength while any host is live, and only fall to 45 percent
-// when both hosts are down. All counts come from the feed; nothing here invents
-// a number.
+//   fresh  its dot keeps the cyan, its mark full strength
+//   stale  the board went quiet: amber dot, mark at 45 percent, age token
+//   error  the host did not answer: amber dot, mark at 45 percent, and the age
+//          since that host's last good sample
+// One age token only, for the worst host that is not fresh: "M stale 2h".
+// A failing host never greys out the other one: while any host is live the
+// numeral, the dots and the status line stay at full strength and only the dead
+// host's own mark steps back. The whole box goes to the error face ("--",
+// "source error", 45 percent) only when no host is live at all.
 WidgetBase {
     id: root
 
@@ -38,8 +39,6 @@ WidgetBase {
     readonly property int maxDots: 12
 
     readonly property string freshness: root.agents && root.agents.status ? String(root.agents.status) : "error"
-    readonly property bool isStale: root.freshness === "stale"
-    readonly property bool isError: root.freshness !== "fresh" && root.freshness !== "stale"
 
     function count(v) {
         var n = Number(v)
@@ -48,7 +47,7 @@ WidgetBase {
     readonly property int running: root.count(root.agents ? root.agents.running : 0)
     readonly property int blocked: root.count(root.agents ? root.agents.blocked : 0)
     readonly property int waiting: root.count(root.agents ? root.agents.waiting : 0)
-    readonly property int dotCount: Math.min(root.running, root.maxDots)
+    readonly property int dotCount: root.isError ? 0 : Math.min(root.running, root.maxDots)
 
     // ---- per host ----------------------------------------------------------
     function hostKeys() {
@@ -74,9 +73,6 @@ WidgetBase {
         var o = root.host(h)
         return root.count(o ? o.running : 0)
     }
-    readonly property string hostLabel: root.hosts.map(function (h) {
-        return root.letter(h) + " " + root.hostRunning(h)
-    }).join("  ")
 
     function hostState(h) {
         var o = root.host(h)
@@ -86,21 +82,28 @@ WidgetBase {
         var s = root.hostState(h)
         return s === "fresh" || s === "stale"
     }
-    // 45 percent for a host that is not answering, full for one that is.
+    // 45 percent for a host that is not fresh, full for one that answered and
+    // whose board moved. Only that host's mark steps back.
     function hostOpacity(h) {
-        return root.hostState(h) === "error" ? 0.45 : 1.0
+        return root.hostState(h) === "fresh" ? 1.0 : 0.45
     }
     function hostColor(h, okColor) {
         return root.hostState(h) === "fresh" ? okColor : Tokens.amber
     }
-    // both hosts down: the whole box steps back. One host down: only its mark.
+    // One host down: the marks say it, the sums stay. Both down: the box steps
+    // back and the numeral becomes "--". A feed with no host at all (the old
+    // single board shape, or a broken read) keeps the plain error face.
+    readonly property bool anyHost: root.hosts.length > 0
     readonly property bool anyLive: {
         for (var i = 0; i < root.hosts.length; i++)
             if (root.hostLive(root.hosts[i]))
                 return true
         return false
     }
-    readonly property real dimmed: root.anyLive ? 1.0 : 0.45
+    readonly property bool isError: root.anyHost
+        ? !root.anyLive
+        : (root.freshness !== "fresh" && root.freshness !== "stale")
+    readonly property real dimmed: root.isError ? 0.45 : 1.0
 
     function agoText(s) {
         if (!(s >= 0))
@@ -128,7 +131,10 @@ WidgetBase {
                 worst = h
             }
         }
-        return worst === "" ? "" : root.letter(worst) + " stale " + root.agoText(worstAge)
+        if (worst === "")
+            return ""
+        // no age to give (the host never answered) reads as a bare "M stale"
+        return root.letter(worst) + " stale" + (worstAge >= 0 ? " " + root.agoText(worstAge) : "")
     }
 
     // ---- left column ------------------------------------------------------
@@ -170,7 +176,7 @@ WidgetBase {
 
     // ---- right column: one dot per running task ----------------------------
     Repeater {
-        model: root.isError ? 0 : root.dotCount
+        model: root.dotCount
 
         delegate: Rectangle {
             required property int index
@@ -185,11 +191,13 @@ WidgetBase {
     }
 
     // ---- status line: host sums -------------------------------------------
-    // ponytail: measured 2026-10-24, this line fits 346 px up to two digit sums
-    // ("15 blocked, 12 waiting" ends at 357). Same geometry on d7c2727, so the
-    // sum did not create it; the 7 day blocked window is what keeps both sums
-    // small. If a board ever carries 3 digit recent counts, shorten the words
-    // here (or drop the two separator dots) instead of widening the box.
+    // The line starts at rightX like the dots above it, and slides left only as
+    // far as it must to stay inside the box (x is clamped at width - 4). With
+    // the real board sums ("15 blocked, 12 waiting", 176 px) it sits at 166 and
+    // ends at 342; with single digit sums it stays put at 173. Three digit sums
+    // would slide further and, past about 320 px of text, still run over: that
+    // geometry is inherited from d7c2727, and the 7 day blocked window is what
+    // keeps the counts out of that range.
     Text {
         id: errorLine
         x: root.rightX
@@ -204,9 +212,9 @@ WidgetBase {
 
     Row {
         id: statusLine
-        x: root.rightX
+        x: Math.min(root.rightX, root.width - 4 - width)
         y: 83
-        spacing: 5
+        spacing: 3
         visible: !root.isError
         opacity: root.dimmed
 
