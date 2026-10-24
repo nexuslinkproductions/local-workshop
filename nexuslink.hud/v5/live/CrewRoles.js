@@ -53,6 +53,11 @@ var MAP = {
 }
 
 function roleOf(name) {
-    var r = MAP[String(name || "").toLowerCase()]
-    return r === undefined ? "utility" : r
+    var k = String(name || "").toLowerCase()
+    // hasOwnProperty, not a bare lookup: "constructor", "toString" and the rest
+    // of Object.prototype are not roles and must fall back to utility
+    if (!Object.prototype.hasOwnProperty.call(MAP, k))
+        return "utility"
+    var r = MAP[k]
+    return (typeof r === "string" && r !== "") ? r : "utility"
 }
