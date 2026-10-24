@@ -153,7 +153,13 @@ QtObject {
     readonly property int focusBlurMax: 12
     readonly property int focusBlur: 10
     readonly property real focusScale: 0.965        // s1 crew-focus and motion-r1 focusEnv
-    // Ambient swarm tick (plan constraint 3: one GPU pass, 24 to 30 Hz).
-    readonly property int swarmTickHzMin: 24
+    // Ambient tick (plan constraint 3: one GPU pass, 24 to 30 Hz).
+    // ONE named constant. DeckView's ticker is its only clock, and the knot is
+    // re-rendered only when this tick moves (DeckView.qml, knotCache), so the
+    // ambient cost is a function of this number and not of the output's
+    // refresh rate. 24 is the low end of the approved band.
+    readonly property int ambientHz: 24
+    // kept for the design notes and the harness references: the band is 24..30
+    readonly property int swarmTickHzMin: ambientHz
     readonly property int swarmTickHz: 30
 }

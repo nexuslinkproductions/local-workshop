@@ -4,12 +4,14 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 import "ScreenRoles.js" as ScreenRoles
 import "GpuCards.js" as GpuCards
 // game mode (kit singleton): one reader turns the Linux detector's flag into
 // GameMode.paused, and this file is where the surface and the shader obey it.
 import "../v5/kit"
+import "coverage.js" as Coverage
 
 // HudV4.qml — lane H integration root for the NexusHud.V4 module.
 //
@@ -681,13 +683,65 @@ Item {
             readonly property var v5Deck: (bleedOwner && deckLoader.item)
                                            ? deckLoader.item.deckItem : null
 
+            // ---- occlusion: the ambient stops when nothing of it is visible --
+            // The HUD is a background layer, so a window that covers the output
+            // hides the whole deck and every frame it renders is wasted. One
+            // window covering coverShare of this output on its ACTIVE workspace
+            // unmaps the surface, which is the same zero cost as game mode pause
+            // (measured 2026-10-24: this window's render thread 34.6 to 0
+            // percent). Event driven: Hyprland.rawEvent fires on every
+            // compositor event and only nudges the bindings below to re-read the
+            // state. There is no timer.
+            property int coverTick: 0
+            Connections {
+                target: Hyprland
+                function onRawEvent(event) { win.coverTick++ }
+            }
+            readonly property var hyprMonitor: {
+                win.coverTick
+                var ms = Hyprland.monitors ? Hyprland.monitors : []
+                for (var i = 0; i < ms.length; ++i)
+                    if (String(ms[i].name) === win.screenName)
+                        return ms[i]
+                return null
+            }
+            // Mapped, visible clients on this output's active workspace, in
+            // global layout pixels (hyprctl's space, the same as modelData.x/y).
+            readonly property var coverWindows: {
+                win.coverTick
+                var out = []
+                var ws = (win.hyprMonitor && win.hyprMonitor.activeWorkspace)
+                         ? win.hyprMonitor.activeWorkspace.id : -1
+                var ts = Hyprland.toplevels ? Hyprland.toplevels : []
+                for (var i = 0; i < ts.length; ++i) {
+                    var o = ts[i].lastIpcObject
+                    if (!o || o.mapped !== true || o.hidden === true)
+                        continue
+                    if (ws >= 0 && o.workspace && o.workspace.id !== ws)
+                        continue
+                    if (!o.at || !o.size)
+                        continue
+                    out.push({ x: Number(o.at[0]), y: Number(o.at[1]),
+                               w: Number(o.size[0]), h: Number(o.size[1]) })
+                }
+                return out
+            }
+            // No Hyprland (harness, offscreen probe): monitors is empty, the
+            // workspace filter is off and no toplevel is covering, so the deck
+            // stays visible. The failure mode is the current behaviour.
+            readonly property bool ambientVisible: !Coverage.isCovered(
+                Number(modelData.x), Number(modelData.y),
+                Number(modelData.width), Number(modelData.height), win.coverWindows)
+
             anchors { top: true; bottom: true; left: true; right: true }
             color: "transparent"
             // Game mode: while a fullscreen client owns the output the layer
             // surface is unmapped, so Hyprland stops sending frame callbacks and
             // the HUD costs no GPU. Nothing is destroyed, so the resume is the
             // same scene it was; DeckV5 stops the feeds and the tick in parallel.
-            visible: !GameMode.paused
+            // Same lever for occlusion: a window covering the output hides the
+            // deck, so the surface unmaps (win.ambientVisible).
+            visible: !GameMode.paused && win.ambientVisible
             // Auto reserves the bar's exclusive zone (the window lands at y=26,
             // h=1414 on DP-2); Ignore makes the surface the whole output. Only
             // the v5 flag turns it on, so v4 geometry is unchanged.

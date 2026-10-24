@@ -128,13 +128,25 @@ Item {
     FontLoader { source: Qt.resolvedUrl("../fonts/Satoshi-Black.ttf") }
 
     // ---- the single tick -------------------------------------------------
+    // Tokens.ambientHz is the one number. It is not only the clock the shaders
+    // read: the knot is captured through knotCache below, and scheduleUpdate()
+    // is called from this timer, so the knot's geometry is re-rendered at the
+    // ambient rate no matter how often the compositor asks this surface for a
+    // frame. Before that, every display frame re-uploaded the knot's 216280
+    // mesh vertices (QSGBatchRenderer re-uploads every batch per frame) and the
+    // render thread burned 34 to 42 percent of a core at 144 Hz (measured
+    // 2026-10-24).
     Timer {
         id: ticker
         property double t0: Date.now()
-        interval: Math.round(1000 / Tokens.swarmTickHzMin)
+        interval: Math.round(1000 / Tokens.ambientHz)
         repeat: true
         running: root.live && root.autoTick
-        onTriggered: root.tick = (Date.now() - t0) / 1000
+        onTriggered: {
+            root.tick = (Date.now() - t0) / 1000
+            if (knotCache.visible)
+                knotCache.scheduleUpdate()
+        }
     }
 
     // ---- field (never dimmed) --------------------------------------------
@@ -190,6 +202,30 @@ Item {
             knotPx: Tokens.knotDiameter
             t: root.tick
             running: root.live
+        }
+
+        // Knot capture: the mesh is static (every dot's motion is in the vertex
+        // shader), so the only thing that changes per tick is `t`. Capturing it
+        // in a non-live ShaderEffectSource and re-rendering on the tick keeps
+        // the 216280 mesh vertices off every other frame. Pixel parity with the
+        // direct path is the gate (tools/linux/v5-shot.sh stills at the same t,
+        // mean luma within 1 percent).
+        ShaderEffectSource {
+            id: knotCache
+            x: knotSwarm.x
+            y: knotSwarm.y
+            width: knotSwarm.width
+            height: knotSwarm.height
+            sourceItem: knotSwarm
+            hideSource: true
+            live: false
+            recursive: false
+            smooth: false
+            visible: root.live
+            // The capture is only refreshed on a tick, so the first visible
+            // frame after a resume must not be an empty texture.
+            onVisibleChanged: if (visible) scheduleUpdate()
+            Component.onCompleted: scheduleUpdate()
         }
 
         // s10 clock box: line-box top 64.9, centre x 1287.1 (s10-spacing.json).
