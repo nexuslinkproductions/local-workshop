@@ -35,6 +35,12 @@ Item {
 
         property string glyph: ""
         property string label: ""
+        // ONE accent hue per control, HUD set: chief acid, all-apps ice,
+        // capture azure, OCR ice, power amber. The glyph is two tone (ink
+        // structure plus this hue) and the press ripple and the hold ring take
+        // the same hue, so a corner control never emits a colour its glyph
+        // does not carry.
+        property string accent: "#eaf4f8"
         // hold to confirm instead of one click (destructive actions)
         property bool hold: false
         // 0 to 1, fills while the pointer holds
@@ -44,6 +50,9 @@ Item {
         property real hoverT: (area.containsMouse && ctl.enabled) ? 1 : 0
         readonly property bool hovered: area.containsMouse
         readonly property real glyphOpacity: 0.8 + 0.2 * ctl.hoverT
+        // State ramp for the two tone glyph: hover, or the hold fill on power,
+        // so the destructive control shows its amber while it arms.
+        readonly property real level: Math.min(1, Math.max(ctl.hoverT, ctl.holdP))
 
         signal fired()
 
@@ -60,16 +69,16 @@ Item {
             }
         }
 
-        Image {
+        // Two tone glyph: ink structure plus the control's accent hue. Its own
+        // structOpacity is 0.80 at rest and 1.0 at level 1, which is exactly
+        // glyphOpacity above, so the test handle and the look stay in step.
+        ToneGlyph {
             id: img
             anchors.fill: parent
-            source: ctl.glyph.length > 0 ? Qt.resolvedUrl("assets/icons/" + ctl.glyph + ".svg") : ""
-            sourceSize.width: 176
-            sourceSize.height: 176
-            fillMode: Image.PreserveAspectFit
-            smooth: true
-            asynchronous: false
-            opacity: ctl.glyphOpacity
+            glyph: ctl.glyph
+            accent: ctl.accent
+            level: ctl.level
+            sourcePx: 176
         }
 
         // One 16 px label, fades in 180 ms, never a box.
@@ -94,7 +103,7 @@ Item {
             }
         }
 
-        // Soft hairline ripple on press: no fill, no glow.
+        // Soft hairline ripple on press: no fill, no glow, the control's hue.
         Rectangle {
             id: ripple
             anchors.centerIn: parent
@@ -102,7 +111,7 @@ Item {
             height: 44
             radius: 22
             color: "transparent"
-            border.color: Tokens.ice
+            border.color: ctl.accent
             border.width: 1
             opacity: 0
             scale: 0.5
@@ -116,7 +125,7 @@ Item {
             anchors.centerIn: parent
             visible: ctl.holdP > 0.001
             ShapePath {
-                strokeColor: Tokens.ice
+                strokeColor: ctl.accent
                 strokeWidth: 2
                 fillColor: "transparent"
                 capStyle: ShapePath.FlatCap
@@ -217,6 +226,7 @@ Item {
         x: 96
         y: 1290
         glyph: "chief"
+        accent: "#c8f31d"
         label: "Chief"
         visible: root.shown
         onFired: root.chiefRequested()
@@ -227,6 +237,7 @@ Item {
         x: 172
         y: 1290
         glyph: "all-apps"
+        accent: "#8fd8e8"
         label: "All apps"
         visible: root.shown
         onFired: root.run(["omarchy-menu", "toggle", "apps"])
@@ -238,6 +249,7 @@ Item {
         x: 2268
         y: 1288
         glyph: "capture"
+        accent: "#60a5fa"
         label: "Capture"
         visible: root.shown
         onFired: root.run(["omarchy-capture-screenshot"])
@@ -248,6 +260,7 @@ Item {
         x: 2344
         y: 1288
         glyph: "ocr"
+        accent: "#8fd8e8"
         label: "OCR"
         visible: root.shown
         onFired: root.run(["omarchy-capture-text"])
@@ -259,6 +272,7 @@ Item {
         x: 2420
         y: 1288
         glyph: "power"
+        accent: "#ffb454"
         label: "Power"
         hold: true
         visible: root.shown

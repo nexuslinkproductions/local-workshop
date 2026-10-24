@@ -3,10 +3,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import "../kit"
+import "AccentMath.js" as Accent
 
 // IconTile.qml - one launcher glyph, 64 px box, no outline and no box.
-// Solid ink glyph from assets/icons/<glyph>.svg, a running dot, and an optional
-// ring of tiny dots for a real launch count (one dot per launch, capped at 12).
+// Two tone glyph from ToneGlyph.qml (ink structure plus the app's own accent
+// hue), a running dot, and an optional ring of tiny ink dots for a real launch
+// count (one dot per launch, capped at 12).
 //
 // State in (all driven by LauncherArc, this file holds no timers):
 //   running, focused, attention  window state (live feed or the app model)
@@ -17,17 +19,17 @@ import "../kit"
 //                                tick; 0 whenever the tile is not the hovered one)
 //   pressVis                     1 at rest, 0.90 at the press dip
 // Microanimations (round 7, every one on a bezier, none linear):
-//   brightness() at rest the glyph is deliberately quiet: 0.80 opacity with an
-//            ice wash (colorize 15 percent of #cfe4ff, 10 percent desaturated),
-//            rising to full on hover, focus or running over 220 ms on the in
-//            bezier [0.22,1.0,0.36,1.0,1,1]. The wash is one MultiEffect on the
-//            glyph's own layer: static at rest, so it caches; only the 220 ms
-//            state change re-renders it. No per frame JS.
+//   level()  the state ramp, 0 at rest to 1 on hover, focus or running over
+//            220 ms on the in bezier [0.22,1.0,0.36,1.0,1,1]. ToneGlyph turns it
+//            into: accent at 55 percent saturation and structure at 0.80 with
+//            the ice wash at rest, full accent and structure at 1.0 active. The
+//            two glyph layers are static at rest, so their MultiEffects cache;
+//            only the 220 ms state change re-renders them. No per frame JS.
 //   ring()   a coloured ripple per entry: two concentric hairline rings (1 px at
 //            any scale), expanding 18 and 34 percent with an 80 ms stagger,
-//            fading over 700 ms on the in bezier, azure #5aa9ff at 60 percent
-//            with an ice edge, plus a soft wash inside the first ring at 5.5
-//            percent. No glow, no boxes.
+//            fading over 700 ms on the in bezier, in the app's OWN accent at 60
+//            percent with an ice edge, plus a soft wash inside the first ring at
+//            5.5 percent. No glow, no boxes.
 //   dip()    press: 0.90 in 90 ms, back with a 4 percent overshoot in 320 ms.
 Item {
     id: tile
@@ -57,27 +59,34 @@ Item {
     height: 64
 
     readonly property string glyph: app && app.glyph ? String(app.glyph) : ""
+    readonly property string accentHex: app && app.accent ? String(app.accent) : ""
+    readonly property bool baked: !!(app && app.tone === "baked")
     readonly property int ringCount: Math.max(0, Math.min(launches, 12))
-    // Brightness target: 0.80 at rest, 1.0 while hovered, focused or running.
-    // Animated on its own property so the breath multiply below does not fight
-    // the Behavior.
-    property real brightness: (tile.focused || tile.running || tile.hovered) ? 1.0 : 0.80
-    // Ice wash on the glyph at rest, removed over the same 220 ms.
-    property real tint: (tile.focused || tile.running || tile.hovered) ? 0.0 : 0.15
+    // SVG raster size. 128 is sharp at 64 px; the icon sheet sets 512 for its
+    // 400 percent row so the stills are not upscaled bitmaps.
+    property int sourcePx: 128
+    // The pulse ring and the running dot use the loud end of the app accent,
+    // never the muted rest tone.
+    readonly property color accent: Accent.alpha(toneGlyph.accentHex, 1)
+    // One state ramp for both glyph layers: 0 at rest, 1 on hover, focus or
+    // running. Animated on its own property so the breath multiply below does
+    // not fight the Behavior.
+    readonly property bool activeState: tile.focused || tile.running || tile.hovered
+    property real level: tile.activeState ? 1.0 : 0.0
+    // Structure opacity at rest, 1.0 active, times the hover breath.
     readonly property real glyphOpacity: Math.max(0, Math.min(1,
-        tile.brightness * (1 + 0.04 * tile.breath)))
+        (0.80 + 0.20 * tile.level) * (1 + 0.04 * tile.breath)))
     // Ripple progress of the two rings, read by the tests.
-    readonly property real rippleProgressA: ripple.p0
-    readonly property real rippleProgressB: ripple.p1
+    readonly property real rippleProgressA: ringP0
+    readonly property real rippleProgressB: ringP1
+    // Test and sheet hook: pin the ripple to a fixed progress (0..1) so the
+    // filmstrip frames are deterministic. -1 runs the real animation.
+    property real rippleAt: -1
+    readonly property real ringP0: rippleAt >= 0 ? rippleAt : ripple.p0
+    readonly property real ringP1: rippleAt >= 0
+        ? Math.max(0, Math.min(1, rippleAt - 80 / 700)) : ripple.p1
 
-    Behavior on brightness {
-        NumberAnimation {
-            duration: 220
-            easing.type: tile.bezierType
-            easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
-        }
-    }
-    Behavior on tint {
+    Behavior on level {
         NumberAnimation {
             duration: 220
             easing.type: tile.bezierType
@@ -100,30 +109,21 @@ Item {
         }
     }
 
-    Image {
-        id: glyphImage
+    ToneGlyph {
+        id: toneGlyph
         anchors.fill: parent
-        source: tile.glyph.length > 0 ? Qt.resolvedUrl("assets/icons/" + tile.glyph + ".svg") : ""
-        sourceSize.width: 128
-        sourceSize.height: 128
-        fillMode: Image.PreserveAspectFit
-        smooth: true
-        asynchronous: false
-        visible: status === Image.Ready
+        glyph: tile.glyph
+        accent: tile.accentHex
+        baked: tile.baked
+        level: tile.level
+        sourcePx: tile.sourcePx
         opacity: tile.glyphOpacity
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            colorization: tile.tint
-            colorizationColor: "#cfe4ff"
-            saturation: -0.10
-            autoPaddingEnabled: false
-        }
     }
 
     // Neutral fallback: a missing glyph (empty name, or an asset that does not
     // load) draws one soft ink dot, never a box and never a binding error.
     Rectangle {
-        visible: !glyphImage.visible
+        visible: !toneGlyph.ready
         width: 18
         height: 18
         radius: 9
@@ -133,9 +133,11 @@ Item {
     }
 
     // ---- hover / press ripple ------------------------------------------------
-    // Two hairline rings, colours azure with an ice edge. One pixel at any scale
-    // (border widths divide by the tile scale). progress 0 -> 1 per ring, the
-    // second ring starting 80 ms after the first.
+    // Two hairline rings in the app's accent with an ice edge. One pixel at any
+    // scale and a 1 px hairline (Qt paints nothing below a 0.5 local width, and the
+    // deck magnifies to 1.3 at most, so the floor only matters for 2x stills).
+    // progress 0 -> 1 per ring,
+    // the second ring starting 80 ms after the first.
     Item {
         id: ripple
         anchors.centerIn: parent
@@ -143,37 +145,37 @@ Item {
         height: 64
         property real p0: 1
         property real p1: 1
-        visible: p0 < 0.999 || p1 < 0.999
+        visible: tile.ringP0 < 0.999 || tile.ringP1 < 0.999
 
         // Soft fill inside the first ring only, 5.5 percent, fades with it.
         Rectangle {
             anchors.centerIn: parent
-            width: 64 * (1 + 0.18 * ripple.p0)
+            width: 64 * (1 + 0.18 * tile.ringP0)
             height: width
             radius: width / 2
-            color: Qt.rgba(0.353, 0.663, 1.0, 0.055 * (1 - ripple.p0))
-            visible: ripple.p0 < 0.999
+            color: Accent.alpha(toneGlyph.accentHex, 0.055 * (1 - tile.ringP0))
+            visible: tile.ringP0 < 0.999
         }
 
         Repeater {
             model: tile.rippleRingCount
             delegate: Rectangle {
                 required property int index
-                readonly property real p: index === 0 ? ripple.p0 : ripple.p1
+                readonly property real p: index === 0 ? tile.ringP0 : tile.ringP1
                 anchors.centerIn: parent
                 width: 64 * (1 + (index === 0 ? 0.18 : 0.34) * p)
                 height: width
                 radius: width / 2
                 color: "transparent"
                 visible: p < 0.999
-                border.width: 1 / Math.max(0.01, tile.scale)
-                border.color: Qt.rgba(0.353, 0.663, 1.0, 0.6 * (1 - p))
-                // Ice edge: a colder hairline just outside the azure one.
+                border.width: Math.max(0.5, 1 / Math.max(0.01, tile.scale))
+                border.color: Accent.alpha(toneGlyph.accentHex, 0.6 * (1 - p))
+                // Ice edge: a colder hairline just outside the accent one.
                 Rectangle {
                     anchors.fill: parent
                     radius: parent.radius
                     color: "transparent"
-                    border.width: 1 / Math.max(0.01, tile.scale)
+                    border.width: Math.max(0.5, 1 / Math.max(0.01, tile.scale))
                     border.color: Qt.rgba(0.561, 0.847, 0.910, 0.35 * (1 - parent.p))
                 }
             }
@@ -238,15 +240,15 @@ Item {
         pressAnim.restart()
     }
 
-    // Running / launching / focused dot: 4 px acid, under the glyph. The
-    // opacity breathes 0.55 to 1.0 over 3.2 s from the deck tick (no timer of
-    // its own); focused is solid, attention is amber.
+    // Running / launching / focused dot: 4 px, in the app's own accent (amber
+    // stays the urgency signal), under the glyph. The opacity breathes 0.55 to
+    // 1.0 over 3.2 s from the deck tick (no timer of its own); focused is solid.
     Rectangle {
         visible: tile.running || tile.launching
         width: 4
         height: 4
         radius: 2
-        color: tile.attention ? Tokens.amber : Tokens.acid
+        color: tile.attention ? Tokens.amber : tile.accent
         x: 30
         y: 58
         opacity: {
