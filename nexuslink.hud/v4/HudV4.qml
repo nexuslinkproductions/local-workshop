@@ -693,13 +693,22 @@ Item {
             // compositor event and only nudges the bindings below to re-read the
             // state. There is no timer.
             property int coverTick: 0
-            Connections {
-                target: Hyprland
-                function onRawEvent(event) { win.coverTick++ }
+            // Both models are ObjectModels: read .values (the established
+            // pattern in feeds/WindowsFeed.qml), and let valuesChanged nudge the
+            // bindings. Hyprland.rawEvent is not a signal on this build (probed:
+            // 0 deliveries in 4 s while both valuesChanged fired), so the two
+            // model connections are the whole trigger.
+            property Connections toplevelWatch: Connections {
+                target: Hyprland.toplevels
+                function onValuesChanged() { win.coverTick++ }
+            }
+            property Connections workspaceWatch: Connections {
+                target: Hyprland.workspaces
+                function onValuesChanged() { win.coverTick++ }
             }
             readonly property var hyprMonitor: {
                 win.coverTick
-                var ms = Hyprland.monitors ? Hyprland.monitors : []
+                var ms = (Hyprland.monitors && Hyprland.monitors.values) ? Hyprland.monitors.values : []
                 for (var i = 0; i < ms.length; ++i)
                     if (String(ms[i].name) === win.screenName)
                         return ms[i]
@@ -712,7 +721,7 @@ Item {
                 var out = []
                 var ws = (win.hyprMonitor && win.hyprMonitor.activeWorkspace)
                          ? win.hyprMonitor.activeWorkspace.id : -1
-                var ts = Hyprland.toplevels ? Hyprland.toplevels : []
+                var ts = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
                 for (var i = 0; i < ts.length; ++i) {
                     var o = ts[i].lastIpcObject
                     if (!o || o.mapped !== true || o.hidden === true)
