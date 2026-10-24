@@ -1,109 +1,64 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "AgentsBoth.js" as Both
 
-// Agents feed: running / blocked / waiting task counts from the Hermes Kanban
-// board (SQLite). Read only: sqlite3 -readonly, one query per run, nothing is
-// written. Polls every 30 s while active (never faster), skips a run while one
-// is in flight, and is bounded by timeout(1).
+// Agents feed: running / ready / blocked / waiting task counts from BOTH Hermes
+// Kanban boards, this box and the Mac. Read only on both sides: the script opens
+// each board with PRAGMA query_only and writes nothing.
 //
-// Source: the board database, default the vari8 board. The default board
-// (~/.hermes/kanban.db) holds 0 tasks, so it is not used.
+// Source: feeds/agentsboth.sh, one JSON line per run. It reads the local board
+// and refreshes the Mac board with ONE ssh call at most every AGENTS_MAC_REFRESH_S
+// seconds (default 30) from a cache, so this 30 s poll never stacks ssh sessions.
+// This file owns no network and no board: it starts the script and turns the
+// answer into state (feeds/AgentsBoth.js, pure, tested by verify/tst_agents.qml).
+//
+// Poll: one Timer, 30 s while the deck is shown. While game mode pause_heavy is
+// up the deck stops the other feeds; this one keeps a slow 15 min beat so the
+// number is not 3 hours old when the game closes. No second Timer.
 //
 // Count mapping (Kanban status column values, hermes_cli/kanban_workflow.py):
-//   running                              -> running
-//   blocked                              -> blocked
-//   todo, ready, scheduled, triage       -> waiting
-//   done, review, archived               -> not counted
+//   running                            -> running
+//   ready                              -> ready (also part of waiting)
+//   todo, ready, scheduled, triage     -> waiting
+//   blocked, touched in the last 7 days -> blocked
+//   done, review, archived             -> not counted
+// The 7 day window is the script's AGENTS_BLOCKED_DAYS (default 7) and is
+// reported back as agents.blockedWindowDays. Without it the old blocked cards
+// (129 on the Linux board on 2026-10-24) own the number.
 //
-// Freshness (agents.status):
-//   "fresh"  the newest task event is at most staleAfterS old
-//   "stale"  the newest event is older than staleAfterS (ageS set), or the
-//            board has no events at all (ageS -1)
-//   "error"  the query failed, the file is missing, or the output did not
-//            parse; counts are zero and must not be read as data
+// Per host state (agents.byHost.<host>.state), produced by AgentsBoth.inflate:
+//   "fresh"  that host answered and its newest board event is at most
+//            staleAfterS old
+//   "stale"  that host answered but its board went quiet (ageS set)
+//   "error"  that host did not answer; counts are its last good sample and
+//            ageS is how old that sample is (-1 when there never was one)
+// agents.status is the worst of the two, agents.running/ready/blocked/waiting
+// are the host sums. A failed host never zeroes the other host's numbers.
 Item {
     id: root
     property bool active: false
+    // game mode pause_heavy: the deck still wants this number, slowly.
+    property bool paused: false
 
-    // Board database. Quickshell.env("HOME") keeps this per user.
-    property string dbPath: (Quickshell.env("HOME") || "/home/nexuslink")
-        + "/.hermes/kanban/boards/vari8/kanban.db"
-    // Seconds since the newest task event before the board reads as stale.
+    property int periodMs: 30000
+    property int pausedPeriodMs: 900000
+    // Seconds since a host's newest board event before it reads as stale.
     property int staleAfterS: 900
-    readonly property string sql: "SELECT status, COUNT(*) FROM tasks GROUP BY status; "
-        + "SELECT 'last_event', COALESCE(MAX(created_at), 0) FROM task_events;"
 
     readonly property var agents: _agents
-    property var _agents: root.errorState("not read yet")
+    property var _agents: Both.errorState("not read yet", Math.floor(Date.now() / 1000))
 
     visible: false
     width: 0
     height: 0
 
-    function errorState(reason) {
-        return {
-            "status": "error", "reason": reason,
-            "running": 0, "blocked": 0, "waiting": 0,
-            "ageS": -1, "lastEventTs": 0, "checkedTs": Math.floor(Date.now() / 1000)
-        }
-    }
-
-    // raw: sqlite3 list-mode output, "status|count" lines plus one
-    // "last_event|<unix seconds>" line. Null when the output does not parse.
-    function parse(raw) {
-        var counts = { "running": 0, "blocked": 0, "waiting": 0 }
-        var lastTs = null
-        var lines = String(raw).split("\n")
-        for (var i = 0; i < lines.length; i++) {
-            var t = lines[i].trim()
-            if (t.length === 0)
-                continue
-            var f = t.split("|")
-            if (f.length !== 2)
-                return null
-            var n = Number(f[1])
-            if (!isFinite(n) || n < 0)
-                return null
-            if (f[0] === "last_event") {
-                lastTs = n
-                continue
-            }
-            if (f[0] === "running")
-                counts.running += n
-            else if (f[0] === "blocked")
-                counts.blocked += n
-            else if (f[0] === "todo" || f[0] === "ready" || f[0] === "scheduled" || f[0] === "triage")
-                counts.waiting += n
-        }
-        if (lastTs === null)
-            return null
-        return { "counts": counts, "lastTs": lastTs }
-    }
-
     function finish(raw) {
-        var p = root.parse(raw)
-        if (!p) {
-            root._agents = root.errorState("unreadable board output")
-            return
-        }
-        var nowS = Math.floor(Date.now() / 1000)
-        var age = p.lastTs > 0 ? Math.max(0, nowS - p.lastTs) : -1
-        var fresh = p.lastTs > 0 && age <= root.staleAfterS
-        root._agents = {
-            "status": fresh ? "fresh" : "stale",
-            "reason": "",
-            "running": p.counts.running,
-            "blocked": p.counts.blocked,
-            "waiting": p.counts.waiting,
-            "ageS": age,
-            "lastEventTs": p.lastTs,
-            "checkedTs": nowS
-        }
+        root._agents = Both.inflate(raw, Math.floor(Date.now() / 1000), root.staleAfterS)
     }
 
     Timer {
-        interval: 30000
+        interval: root.paused ? root.pausedPeriodMs : root.periodMs
         repeat: true
         triggeredOnStart: true
         running: root.active
@@ -112,12 +67,14 @@ Item {
 
     Process {
         id: proc
-        command: ["timeout", "5", "sqlite3", "-readonly", "-cmd", ".timeout 3000",
-                  root.dbPath, root.sql]
+        command: ["bash", Qt.resolvedUrl("agentsboth.sh").toString().replace(/^file:\/\//, "")]
         running: false
         stdout: StdioCollector {
             waitForEnd: true
-            onStreamFinished: root.finish(text)
+            onStreamFinished: {
+                if (String(text).trim().length > 0)
+                    root.finish(text)
+            }
         }
     }
 }

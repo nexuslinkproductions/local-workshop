@@ -22,6 +22,33 @@ sets active true. Outputs are read-only properties shaped as listed below.
   the script mirrors the v4 fixture shape (fixtures/link.json).
 - Known: `tailscale ping mac` fails (alias is ssh-only), hence the status lookup.
 
+## AgentsFeed.agents + feeds/agentsboth.sh (two boards)
+- Source: `feeds/agentsboth.sh`, ONE JSON line per run. Local board via one
+  `sqlite3 -cmd "PRAGMA query_only=1"` read of `$AGENTS_LINUX_DB`, else
+  `~/.hermes/kanban/boards/vari8/kanban.db`, else `~/.hermes/kanban.db`.
+- Mac board: ONE `ssh -T -o BatchMode=yes -o ConnectTimeout=4 mac bash -s` per refresh,
+  same query over stdin (no quoting round trip), cached 30 s in `<cache>/agentsboth-mac.json`,
+  `flock -w 5` on agentsboth-ssh.lock, `timeout 12` around ssh. Nothing written on either
+  host: `PRAGMA query_only=1` makes a write fail, and it is used instead of `-readonly`
+  because `-readonly` returns CANTOPEN 1 time in 5 while a writer checkpoints a WAL board
+  (measured on this Mac, 2026-10-24). One retry on the local read for the same reason.
+- Shape: `{fetchedAt, blockedWindowDays, byHost:{linux:{ok,reason,fetchedAt,running,ready,
+  blocked,waiting,lastEventTs}, mac:{...}}}`. `feeds/AgentsBoth.js` turns it into
+  `agents.{status,running,ready,blocked,waiting,byHost,hosts}` where every host carries
+  `state` fresh/stale/error and `ageS`. status is the worst host; the sums include a dead
+  host's last good counts, so a 30 s ssh loss does not delete the Mac's running work.
+- Blocked window: a blocked card counts only when touched in the last `AGENTS_BLOCKED_DAYS`
+  (7), where touched = newest `task_events` row for the card, else `created_at`.
+- Interval: ONE Timer, 30 s while shown. Game mode pause_heavy keeps a slow 15 min beat
+  (`paused` input, 900000 ms) instead of stopping, so the number is current on exit.
+- Cost: 30 to 40 ms wall, 20 to 30 ms CPU per refresh (two process spawns, one of which is
+  the cached ssh check). No ssh inside the 30 s window.
+- Measured here 2026-10-24 13:20 CEST on the Mac board (`~/.hermes/kanban.db`): running 4,
+  ready 1, blocked 15 (15 of 15 inside the window), waiting 12. The Linux board was not
+  reachable from the Mac (sshd closed on omarchylink), so its numbers stay unverified here;
+  the window and the dead-host path are proven by `agentsboth.sh --self-check` (a fixture
+  board with 1 recent and 3 old blocked cards, plus an unreachable far side).
+
 ## StorageFeed.disks
 - Source: `df -PT -B1 -x tmpfs -x devtmpfs -x efivarfs -x squashfs -x overlay`.
 - One run on activation, then every 60 s while active. Command runs once per activation

@@ -1,12 +1,28 @@
 {
   "_fixture": true,
-  "_label": "FIXTURE - s10 mockup values for the render only. Not live data. The live source is the Kanban board read by feeds/AgentsFeed.qml.",
+  "_label": "FIXTURE - s10 mockup values for the render only. Not live data. The live source is feeds/AgentsFeed.qml, which runs feeds/agentsboth.sh: this box and the Mac.",
   "status": "fresh",
   "reason": "",
   "running": 6,
+  "ready": 1,
   "blocked": 1,
   "waiting": 2,
+  "blockedWindowDays": 7,
   "ageS": 0,
   "lastEventTs": 0,
-  "checkedTs": 0
+  "fetchedAt": 0,
+  "checkedTs": 0,
+  "hosts": ["linux", "mac"],
+  "byHost": {
+    "linux": {
+      "state": "fresh", "ok": true, "reason": "",
+      "running": 2, "ready": 0, "blocked": 1, "waiting": 1,
+      "ageS": 0, "fetchedAt": 0, "lastEventTs": 0
+    },
+    "mac": {
+      "state": "fresh", "ok": true, "reason": "",
+      "running": 4, "ready": 1, "blocked": 0, "waiting": 1,
+      "ageS": 0, "fetchedAt": 0, "lastEventTs": 0
+    }
+  }
 }
