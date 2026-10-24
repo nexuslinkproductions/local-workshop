@@ -14,7 +14,9 @@ set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/../live/feeds/fileops.sh"
-REAL_HOME="$(getent passwd "$(id -un)" | cut -d: -f6)"
+REAL_HOME="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)"
+# macOS has no getent: fall back to the login shell's HOME.
+[ -n "$REAL_HOME" ] || REAL_HOME="$HOME"
 SCRATCH="$REAL_HOME/.hermes/cache/scratch"
 ROOT="$SCRATCH/fileops-test/run-$$"
 VERBOSE=0

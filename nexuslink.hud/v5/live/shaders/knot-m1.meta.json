@@ -1,0 +1,32 @@
+{
+ "method": "m1",
+ "variant": "levelled",
+ "lev_deg": 1.36,
+ "dots": 54068,
+ "texel_stride": 4,
+ "tex_width": 2048,
+ "tex_rows": 106,
+ "canvas": 1200,
+ "mark_h": 1000.0,
+ "halfw_px": 22.94,
+ "mask_px": 777080,
+ "centroid": {
+  "x": 600.038,
+  "y": 600.057
+ },
+ "bbox": {
+  "x0": 115.352,
+  "x1": 1086.203,
+  "y0": 39.419,
+  "y1": 1037.213
+ },
+ "radius_px": [
+  1.064,
+  1.38
+ ],
+ "lattice_px": 2.0,
+ "core": "#cfe4ff",
+ "falloff": "#8fd8e8",
+ "bg": "#04070f",
+ "sha256_png": "ee9c696e682641de3e8750dfa1c4367e6d4f5c1b6f5879b5a841ee3868568ae1"
+}

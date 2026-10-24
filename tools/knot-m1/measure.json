@@ -1,0 +1,50 @@
+{
+ "frames": 336,
+ "dots": 54068,
+ "tex": {
+  "width": 2048,
+  "rows": 106,
+  "stride": 4
+ },
+ "iou": {
+  "0.00": 0.9729,
+  "2.75": 0.9729,
+  "5.50": 0.9729,
+  "9.00": 0.9374
+ },
+ "iou_min": 0.9374,
+ "mask_px": 193938,
+ "centroid_drift_pct": 0.039,
+ "specks_max": 0,
+ "breath_size_pct": 0.48,
+ "bbox_h_px": [
+  996,
+  1004
+ ],
+ "bbox_w_px": [
+  969,
+  977
+ ],
+ "frame_delta_blk_pct": 0.98,
+ "frame_delta_raw_pct": 7.45,
+ "sat_gt_045_px": 3241,
+ "hue_out_190_235_px": 0,
+ "peak_luma": 255.0,
+ "brightest_dwell_s": 3.42,
+ "frame_step_s": 0.041666666666666664,
+ "render_px": 1200,
+ "peak_centroid_px": [
+  599.53,
+  599.79
+ ],
+ "checks": {
+  "iou t0 >= 0.97": true,
+  "iou crest 2.75 >= 0.97": true,
+  "specks < 20": true,
+  "hue out of 190..235 == 0": true,
+  "breath size <= 1 pct": true,
+  "centroid drift < 0.5 pct": true,
+  "frame delta 8x8 <= 6 pct": true
+ },
+ "pass": true
+}

@@ -74,7 +74,9 @@ TestCase {
         wait(400)
         var c = centre(deck.crewWidget)
         mouseClick(win.contentItem, c.x, c.y)
-        wait(120)
+        // macOS offscreen swaps frames more slowly than Linux: poll for the
+        // state instead of assuming the click has been through a frame in 120 ms.
+        tryVerify(function () { return deck.view === "crew" }, 800)
         compare(deck.view, "crew")
     }
 
@@ -150,7 +152,7 @@ TestCase {
         deck.view = "mac"
         wait(500)
         mouseClick(win.contentItem, 100, 1300)
-        wait(120)
+        tryVerify(function () { return deck.view === "" }, 800)
         compare(deck.view, "")
     }
 

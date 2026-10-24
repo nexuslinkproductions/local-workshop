@@ -1,0 +1,530 @@
+{
+ "generated": "2026-10-24T14:17:25+0200",
+ "host": {
+  "machine": "arm64",
+  "macos": "26.4.1",
+  "node": "Mac"
+ },
+ "qt": "Qml Runtime 6.12.0",
+ "display": {
+  "resolution": "3456 x 2234 Retina",
+  "asleep": "Yes"
+ },
+ "pacing": {
+  "note": "frameSwapped interval of the empty-ish floor config; both knots sit on this cap at copies 1, so the primary numbers measure the display link, not the pass",
+  "floor_fps": 119.7,
+  "floor_mean_ms": 8.357
+ },
+ "scene": {
+  "frame": "2560 x 1440 (window is the deck frame; QT_SCALE_FACTOR 0.5 makes it exactly 2560 x 1440 px at devicePixelRatio 1, because cocoa will not map a 1440 pt tall window on this 1728 x 1117 display)",
+  "knot_item": "700 x 700 at 930, 200 (deck: centre 1280, 550), knotPx 540",
+  "frames_per_run": 300,
+  "backend": "cocoa + rhi/Metal",
+  "old_component_rev": "d7c2727"
+ },
+ "ratios": {
+  "x1": {
+   "copies": 1,
+   "scale_factor": 0.5,
+   "new_mean_ms": 8.373,
+   "old_mean_ms": 8.342,
+   "new_p50_ms": 9.0,
+   "old_p50_ms": 9.0,
+   "new_p95_ms": 13,
+   "old_p95_ms": 13,
+   "new_dots": 54068,
+   "old_dots": 33000,
+   "new_over_old_mean": 1.004,
+   "new_over_old_p95": 1.0,
+   "new_run_spread_ms": 0.013,
+   "old_run_spread_ms": 0.003,
+   "difference_ms": -0.031,
+   "difference_over_worst_spread": -2.4
+  },
+  "x64": {
+   "copies": 64,
+   "scale_factor": 0.5,
+   "new_mean_ms": 9.282,
+   "old_mean_ms": 9.77,
+   "new_p50_ms": 9.0,
+   "old_p50_ms": 10.0,
+   "new_p95_ms": 10,
+   "old_p95_ms": 13,
+   "new_dots": 3460352,
+   "old_dots": 2112000,
+   "new_over_old_mean": 0.95,
+   "new_over_old_p95": 0.769,
+   "new_run_spread_ms": 0.077,
+   "old_run_spread_ms": 0.12,
+   "difference_ms": 0.488,
+   "difference_over_worst_spread": 4.1,
+   "floor_mean_ms": 8.357,
+   "marginal_us_per_mark_new": 14.5,
+   "marginal_us_per_mark_old": 22.1
+  },
+  "x256": {
+   "copies": 256,
+   "scale_factor": 0.5,
+   "new_mean_ms": 17.29,
+   "old_mean_ms": 19.588,
+   "new_p50_ms": 17.0,
+   "old_p50_ms": 20.0,
+   "new_p95_ms": 19,
+   "old_p95_ms": 21,
+   "new_dots": 13841408,
+   "old_dots": 8448000,
+   "new_over_old_mean": 0.883,
+   "new_over_old_p95": 0.905,
+   "new_run_spread_ms": 0.006,
+   "old_run_spread_ms": 0.083,
+   "difference_ms": 2.298,
+   "difference_over_worst_spread": 27.7,
+   "floor_mean_ms": 8.357,
+   "marginal_us_per_mark_new": 34.9,
+   "marginal_us_per_mark_old": 43.9
+  },
+  "x256_dpr2": {
+   "copies": 256,
+   "scale_factor": 1.0,
+   "new_mean_ms": 17.507,
+   "old_mean_ms": 19.537,
+   "new_p50_ms": 18.0,
+   "old_p50_ms": 19.5,
+   "new_p95_ms": 18,
+   "old_p95_ms": 21,
+   "new_dots": 13841408,
+   "old_dots": 8448000,
+   "new_over_old_mean": 0.896,
+   "new_over_old_p95": 0.857,
+   "new_run_spread_ms": 0.0,
+   "old_run_spread_ms": 0.0,
+   "difference_ms": 2.03,
+   "difference_over_worst_spread": null,
+   "floor_mean_ms": 8.357,
+   "marginal_us_per_mark_new": 35.7,
+   "marginal_us_per_mark_old": 43.7
+  }
+ },
+ "configs": [
+  {
+   "mode": "new",
+   "copies": 1,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 54068,
+   "slices_per_instance": 4,
+   "draw_calls": 4,
+   "dots_drawn": 54068,
+   "runs": [
+    {
+     "tag": "p1-new",
+     "elapsed_ms": 2510,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 13,
+     "mean_ms": 8.367,
+     "fps": 119.5,
+     "min_ms": 0,
+     "max_ms": 17
+    },
+    {
+     "tag": "p6-new",
+     "elapsed_ms": 2514,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 13,
+     "mean_ms": 8.38,
+     "fps": 119.3,
+     "min_ms": 0,
+     "max_ms": 17
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 9.0,
+    "p95_ms": 13,
+    "mean_ms": 8.373,
+    "fps": 119.4,
+    "min_ms": 0,
+    "max_ms": 17
+   }
+  },
+  {
+   "mode": "old",
+   "copies": 1,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 33000,
+   "slices_per_instance": 3,
+   "draw_calls": 3,
+   "dots_drawn": 33000,
+   "runs": [
+    {
+     "tag": "p2-old",
+     "elapsed_ms": 2503,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 13,
+     "mean_ms": 8.343,
+     "fps": 119.9,
+     "min_ms": 0,
+     "max_ms": 16
+    },
+    {
+     "tag": "p5-old",
+     "elapsed_ms": 2502,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 13,
+     "mean_ms": 8.34,
+     "fps": 119.9,
+     "min_ms": 0,
+     "max_ms": 17
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 9.0,
+    "p95_ms": 13,
+    "mean_ms": 8.342,
+    "fps": 119.9,
+    "min_ms": 0,
+    "max_ms": 17
+   }
+  },
+  {
+   "mode": "floor",
+   "copies": 1,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 54068,
+   "slices_per_instance": 4,
+   "draw_calls": 0,
+   "dots_drawn": 0,
+   "runs": [
+    {
+     "tag": "p3-floor",
+     "elapsed_ms": 2508,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 13,
+     "mean_ms": 8.36,
+     "fps": 119.6,
+     "min_ms": 0,
+     "max_ms": 17
+    },
+    {
+     "tag": "p4-floor",
+     "elapsed_ms": 2506,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 14,
+     "mean_ms": 8.353,
+     "fps": 119.7,
+     "min_ms": 0,
+     "max_ms": 16
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 9.0,
+    "p95_ms": 14,
+    "mean_ms": 8.357,
+    "fps": 119.7,
+    "min_ms": 0,
+    "max_ms": 17
+   }
+  },
+  {
+   "mode": "new",
+   "copies": 64,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 54068,
+   "slices_per_instance": 4,
+   "draw_calls": 256,
+   "dots_drawn": 3460352,
+   "runs": [
+    {
+     "tag": "s1-new64",
+     "elapsed_ms": 2796,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 10,
+     "mean_ms": 9.32,
+     "fps": 107.3,
+     "min_ms": 1,
+     "max_ms": 18
+    },
+    {
+     "tag": "s4-new64",
+     "elapsed_ms": 2773,
+     "n": 300,
+     "p50_ms": 9.0,
+     "p95_ms": 10,
+     "mean_ms": 9.243,
+     "fps": 108.2,
+     "min_ms": 0,
+     "max_ms": 18
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 9.0,
+    "p95_ms": 10,
+    "mean_ms": 9.282,
+    "fps": 107.7,
+    "min_ms": 0,
+    "max_ms": 18
+   }
+  },
+  {
+   "mode": "old",
+   "copies": 64,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 33000,
+   "slices_per_instance": 3,
+   "draw_calls": 192,
+   "dots_drawn": 2112000,
+   "runs": [
+    {
+     "tag": "s2-old64",
+     "elapsed_ms": 2949,
+     "n": 300,
+     "p50_ms": 11.0,
+     "p95_ms": 13,
+     "mean_ms": 9.83,
+     "fps": 101.7,
+     "min_ms": 5,
+     "max_ms": 15
+    },
+    {
+     "tag": "s3-old64",
+     "elapsed_ms": 2913,
+     "n": 300,
+     "p50_ms": 10.0,
+     "p95_ms": 13,
+     "mean_ms": 9.71,
+     "fps": 103.0,
+     "min_ms": 6,
+     "max_ms": 14
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 10.0,
+    "p95_ms": 13,
+    "mean_ms": 9.77,
+    "fps": 102.4,
+    "min_ms": 5,
+    "max_ms": 15
+   }
+  },
+  {
+   "mode": "new",
+   "copies": 256,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 54068,
+   "slices_per_instance": 4,
+   "draw_calls": 1024,
+   "dots_drawn": 13841408,
+   "runs": [
+    {
+     "tag": "s5-new256",
+     "elapsed_ms": 5188,
+     "n": 300,
+     "p50_ms": 17.0,
+     "p95_ms": 19,
+     "mean_ms": 17.293,
+     "fps": 57.8,
+     "min_ms": 15,
+     "max_ms": 20
+    },
+    {
+     "tag": "s8-new256",
+     "elapsed_ms": 5186,
+     "n": 300,
+     "p50_ms": 17.0,
+     "p95_ms": 19,
+     "mean_ms": 17.287,
+     "fps": 57.8,
+     "min_ms": 15,
+     "max_ms": 20
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 17.0,
+    "p95_ms": 19,
+    "mean_ms": 17.29,
+    "fps": 57.8,
+    "min_ms": 15,
+    "max_ms": 20
+   }
+  },
+  {
+   "mode": "old",
+   "copies": 256,
+   "scale_factor": 0.5,
+   "dpr": 1.0,
+   "screen": "3456x2234",
+   "window": "2560x1440",
+   "dots_per_instance": 33000,
+   "slices_per_instance": 3,
+   "draw_calls": 768,
+   "dots_drawn": 8448000,
+   "runs": [
+    {
+     "tag": "s6-old256",
+     "elapsed_ms": 5864,
+     "n": 300,
+     "p50_ms": 20.0,
+     "p95_ms": 21,
+     "mean_ms": 19.547,
+     "fps": 51.2,
+     "min_ms": 17,
+     "max_ms": 22
+    },
+    {
+     "tag": "s7-old256",
+     "elapsed_ms": 5889,
+     "n": 300,
+     "p50_ms": 20.0,
+     "p95_ms": 21,
+     "mean_ms": 19.63,
+     "fps": 50.9,
+     "min_ms": 18,
+     "max_ms": 22
+    }
+   ],
+   "pooled": {
+    "n": 600,
+    "p50_ms": 20.0,
+    "p95_ms": 21,
+    "mean_ms": 19.588,
+    "fps": 51.1,
+    "min_ms": 17,
+    "max_ms": 22
+   }
+  },
+  {
+   "mode": "new",
+   "copies": 256,
+   "scale_factor": 1.0,
+   "dpr": 2.0,
+   "screen": "1728x1117",
+   "window": "1510x1051",
+   "dots_per_instance": 54068,
+   "slices_per_instance": 4,
+   "draw_calls": 1024,
+   "dots_drawn": 13841408,
+   "runs": [
+    {
+     "tag": "x1-new256-dpr2",
+     "elapsed_ms": 5252,
+     "n": 300,
+     "p50_ms": 18.0,
+     "p95_ms": 18,
+     "mean_ms": 17.507,
+     "fps": 57.1,
+     "min_ms": 15,
+     "max_ms": 20
+    }
+   ],
+   "pooled": {
+    "n": 300,
+    "p50_ms": 18.0,
+    "p95_ms": 18,
+    "mean_ms": 17.507,
+    "fps": 57.1,
+    "min_ms": 15,
+    "max_ms": 20
+   }
+  },
+  {
+   "mode": "old",
+   "copies": 256,
+   "scale_factor": 1.0,
+   "dpr": 2.0,
+   "screen": "1728x1117",
+   "window": "1510x1051",
+   "dots_per_instance": 33000,
+   "slices_per_instance": 3,
+   "draw_calls": 768,
+   "dots_drawn": 8448000,
+   "runs": [
+    {
+     "tag": "x2-old256-dpr2",
+     "elapsed_ms": 5861,
+     "n": 300,
+     "p50_ms": 19.5,
+     "p95_ms": 21,
+     "mean_ms": 19.537,
+     "fps": 51.2,
+     "min_ms": 16,
+     "max_ms": 23
+    }
+   ],
+   "pooled": {
+    "n": 300,
+    "p50_ms": 19.5,
+    "p95_ms": 21,
+    "mean_ms": 19.537,
+    "fps": 51.2,
+    "min_ms": 16,
+    "max_ms": 23
+   }
+  }
+ ],
+ "stills": {
+  "p1-new": {
+   "size": [
+    2560,
+    1440
+   ],
+   "peak": 255,
+   "lit_px": 57805
+  },
+  "p2-old": {
+   "size": [
+    2560,
+    1440
+   ],
+   "peak": 255,
+   "lit_px": 14571
+  },
+  "p3-floor": {
+   "size": [
+    2560,
+    1440
+   ],
+   "peak": 0,
+   "lit_px": 0
+  }
+ },
+ "checks": {
+  "16 of 16 runs produced intervals": true,
+  "primary new/old/floor twice each": true,
+  "primary frame is 2560x1440 at dpr 1": true,
+  "new knot drew a mark": true,
+  "old knot drew a mark": true,
+  "floor drew nothing": true,
+  "new knot is 54068 dots in 4 slices": true,
+  "old knot is 33000 points in 3 slices": true
+ },
+ "pass": true
+}

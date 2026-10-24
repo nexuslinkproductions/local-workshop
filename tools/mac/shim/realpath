@@ -1,0 +1,14 @@
+#!/bin/sh
+# realpath shim for macOS. fileops.sh calls `realpath -m` (GNU: resolve even
+# when the path does not exist yet). macOS /usr/bin/realpath has no -m, so copy
+# and move failed outright. Only -m is emulated; every other flag goes to the
+# system binary unchanged. abspath does not deref symlinks the way GNU does, so
+# a source given as a symlink resolves to the link path here.
+if [ "${1:-}" = "-m" ] || [ "${1:-}" = "--canonicalize-missing" ]; then
+    shift
+    [ "${1:-}" = "--" ] && shift
+    exec python3 -c 'import os,sys
+for p in sys.argv[1:]:
+    print(os.path.abspath(p))' "$@"
+fi
+exec /usr/bin/realpath "$@"
