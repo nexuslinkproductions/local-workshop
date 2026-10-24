@@ -66,3 +66,23 @@ be the cheapest route.
 
 The text overlap audit is nexuslink.hud/v5/verify/audit.sh. It runs on the
 software offscreen platform and needs no GPU.
+
+## occlusion-mock.py
+
+    tools/linux/occlusion-mock.py [--old] [-v] [-k]
+
+The HUD occlusion gate. Owns both Hyprland sockets in a throwaway runtime dir
+(request `.socket.sock`, events `.socket2.sock`), points
+HYPRLAND_INSTANCE_SIGNATURE at it and runs the real
+`v5/verify/occlusion_probe.qml` (which composes `v4/OcclusionTracker.qml`)
+offscreen, so every transition a compositor can emit is driven deterministically
+and measured: a covering window moves to another workspace, closes,
+un-maximises, the output switches to an empty workspace, two outputs, a monitor
+hotplug, a toplevel with no `lastIpcObject`, and no flapping on an unrelated
+event. Each case asserts the verdict and its latency (150 ms budget).
+
+`--old` runs `v5/verify/occlusion_probe_old.qml`, the pre-fix HudV4 block, and
+expects move, un-maximise and monitor hotplug to FAIL: that is the reproduction
+of the 2026-10-24 blank background.
+
+Exit 0 every case as expected, 1 a case failed, 2 setup. Roughly 40 s.

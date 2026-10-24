@@ -38,6 +38,8 @@ ConcentricRings 1.0 fui/ConcentricRings.qml
 HairBar 1.0 fui/HairBar.qml
 Sparkline 1.0 fui/Sparkline.qml
 SwimLane 1.0 fui/SwimLane.qml
+# occlusion: the per-output cover test the ambient pause reads (2026-10-24)
+OcclusionTracker 1.0 OcclusionTracker.qml
 LeaderLine 1.0 fui/LeaderLine.qml
 HexWell 1.0 fui/HexWell.qml
 Ruler 1.0 fui/Ruler.qml

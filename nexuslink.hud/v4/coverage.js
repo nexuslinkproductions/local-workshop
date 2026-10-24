@@ -52,3 +52,90 @@ function isCovered(outX, outY, outW, outH, windows, share) {
     var s = (share === undefined) ? COVER_SHARE : share;
     return largestShare(outX, outY, outW, outH, windows) >= s;
 }
+
+// Active workspace id of `screenName`, or -1 when it cannot be known.
+// -1 is a FAIL-OPEN answer: the caller then counts no window as covering, so a
+// deck is never unmapped on a guess.
+function activeWorkspaceId(monitors, screenName) {
+    if (!monitors || !monitors.length)
+        return -1;
+    for (var i = 0; i < monitors.length; ++i) {
+        var m = monitors[i];
+        if (!m || String(m.name) !== String(screenName))
+            continue;
+        var ws = m.activeWorkspace;
+        if (!ws)
+            return -1;
+        var id = Number(ws.id);
+        return isFinite(id) ? id : -1;
+    }
+    return -1;
+}
+
+// Workspace id of one toplevel, newest source first.
+//
+// `toplevel.workspace` is the live HyprlandWorkspace pointer (updated by
+// movewindowv2 and by every refresh), `lastIpcObject.workspace` is the snapshot
+// from the last j/clients. -1 when neither can be read.
+function windowWorkspaceId(toplevel, ipcObject) {
+    var live = toplevel ? toplevel.workspace : null;
+    if (live && typeof live === "object") {
+        var lid = Number(live.id);
+        if (isFinite(lid))
+            return lid;
+    }
+    var snap = (ipcObject && typeof ipcObject === "object") ? ipcObject.workspace : null;
+    if (snap && typeof snap === "object") {
+        var sid = Number(snap.id);
+        if (isFinite(sid))
+            return sid;
+    }
+    return -1;
+}
+
+// Mapped, visible clients on the output's ACTIVE workspace, in global layout
+// pixels (hyprctl's space, the same as a screen's x/y).
+//
+// Every unknown is dropped, never guessed: no monitor, no active workspace, a
+// toplevel with no lastIpcObject yet (created by openwindow, not fetched), a
+// window with no geometry or with a NaN field. The rule is fail open, so a
+// dropped entry means the deck stays visible.
+//
+// ponytail: geometry is read from lastIpcObject, which Hyprland only updates on
+// a j/clients fetch, so the caller must refresh before reading. Adding a second
+// geometry source would duplicate what a refresh already gives.
+function windowsOn(monitors, toplevels, screenName) {
+    var out = [];
+    var ws = activeWorkspaceId(monitors, screenName);
+    if (ws < 0 || !toplevels || !toplevels.length)
+        return out;
+    for (var i = 0; i < toplevels.length; ++i) {
+        var t = toplevels[i];
+        if (!t)
+            continue;
+        var o = null;
+        try {
+            o = t.lastIpcObject;
+        } catch (e) {
+            o = null;
+        }
+        if (!o || typeof o !== "object")
+            continue;                       // never fetched: unknown, not covering
+        if (o.mapped !== true || o.hidden === true)
+            continue;
+        if (windowWorkspaceId(t, o) !== ws)
+            continue;
+        var at = o.at;
+        var size = o.size;
+        if (!at || !size || at.length < 2 || size.length < 2)
+            continue;
+        var x = Number(at[0]);
+        var y = Number(at[1]);
+        var w = Number(size[0]);
+        var h = Number(size[1]);
+        if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h) || w <= 0 || h <= 0)
+            continue;
+        out.push({ x: x, y: y, w: w, h: h });
+    }
+    return out;
+}
