@@ -1,0 +1,176 @@
+import QtQuick
+import QtTest
+import "../live"
+import "../live/feeds/AgentsBoth.js" as Both
+
+// tst_agents.qml - the Agents feed with two boards (card AGENTS-FEED-BOTH).
+//
+// Contract held by this file, driven with fixture strings exactly like the
+// script's output line (no network, no boards, no Quickshell):
+//   1. both hosts fresh: the box shows the host sums
+//   2. one host down: that host's state is error, the other stays fresh, the
+//      dead host's last good counts still add into the sums, the box is not
+//      dimmed and only the dead host's mark is
+//   3. both hosts quiet: both stale, the age token names the older one
+//   4. garbage or a missing host: the whole feed is error, counts read as zero
+//   5. the widget renders the sums and the two host marks L and M
+//
+// Run:  tools/mac/run-qml-tests.sh tst_agents
+TestCase {
+    id: test
+    name: "AgentsBoth"
+    when: windowShown
+    width: 400
+    height: 200
+
+    readonly property int now: 1792840000
+    readonly property int staleAfter: 900
+
+    // one host entry as feeds/agentsboth.sh writes it
+    function host(o) {
+        var h = {
+            "ok": true, "reason": "",
+            "fetchedAt": test.now,
+            "running": 2, "ready": 0, "blocked": 1, "waiting": 1,
+            "lastEventTs": test.now - 30
+        }
+        for (var k in o)
+            h[k] = o[k]
+        return h
+    }
+
+    function raw(l, m) {
+        return JSON.stringify({
+            "fetchedAt": test.now, "blockedWindowDays": 7,
+            "byHost": { "linux": host(l || {}), "mac": host(m || {}) }
+        })
+    }
+
+    function load(l, m) {
+        return Both.inflate(raw(l, m), test.now, test.staleAfter)
+    }
+
+    Window {
+        id: win
+        width: 400
+        height: 200
+        visible: true
+
+        AgentsWidget {
+            id: widget
+            x: 10
+            y: 10
+            width: 346
+            height: 129
+            agents: ({})
+        }
+    }
+
+    // every Text a widget actually draws, in draw order
+    function textsOf(item) {
+        var out = []
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (c.text !== undefined && typeof c.text === "string")
+                out.push(c.text)
+            out = out.concat(textsOf(c))
+        }
+        return out
+    }
+
+    // ---- 1. both hosts fresh ----------------------------------------------
+    function test_01_both_fresh() {
+        var a = load({ "running": 2, "blocked": 1, "waiting": 1 },
+                     { "running": 4, "ready": 1, "blocked": 5, "waiting": 2 })
+        compare(a.status, "fresh")
+        compare(a.running, 6, "running is the host sum")
+        compare(a.blocked, 6, "blocked is the host sum")
+        compare(a.waiting, 3, "waiting is the host sum")
+        compare(a.ready, 1, "ready reported on its own")
+        compare(a.blockedWindowDays, 7, "the 7 day window rides along")
+        compare(a.hosts.length, 2)
+        compare(a.byHost.linux.state, "fresh")
+        compare(a.byHost.mac.state, "fresh")
+        compare(a.byHost.mac.running, 4)
+    }
+
+    // ---- 2. one host down -------------------------------------------------
+    function test_02_mac_down_linux_live() {
+        var a = load({ "running": 2, "blocked": 1, "waiting": 1 },
+                     { "ok": false, "reason": "ssh mac failed",
+                       "fetchedAt": test.now - 3600,
+                       "running": 3, "ready": 1, "blocked": 0, "waiting": 1,
+                       "lastEventTs": test.now - 3600 })
+        compare(a.status, "error", "worst host wins the box state")
+        compare(a.byHost.mac.state, "error")
+        compare(a.byHost.linux.state, "fresh", "the live host stays live")
+        compare(a.byHost.mac.ageS, 3600, "age is since the last good sample")
+        compare(a.byHost.mac.reason, "ssh mac failed")
+        compare(a.running, 5, "a dead ssh keeps the last good Mac counts")
+        compare(a.byHost.mac.running, 3)
+
+        widget.agents = a
+        wait(50)
+        compare(widget.dimmed, 1.0, "one live host keeps the box bright")
+        compare(widget.hostOpacity("mac"), 0.45, "the dead host dims to 45 percent")
+        compare(widget.hostOpacity("linux"), 1.0)
+        compare(widget.hostLabel, "L 2  M 3")
+        compare(widget.staleNote, "M stale 1h")
+    }
+
+    // ---- 3. both hosts quiet ----------------------------------------------
+    function test_03_both_stale() {
+        var a = load({ "lastEventTs": test.now - 7200 },
+                     { "lastEventTs": test.now - 3 * 86400 })
+        compare(a.status, "stale")
+        compare(a.byHost.linux.state, "stale")
+        compare(a.byHost.mac.state, "stale")
+        compare(a.byHost.linux.ageS, 7200)
+        compare(a.byHost.mac.ageS, 3 * 86400)
+
+        widget.agents = a
+        wait(50)
+        compare(widget.dimmed, 1.0, "stale boards still answered")
+        compare(widget.hostOpacity("linux"), 1.0, "a quiet board is not a dead one")
+        compare(widget.staleNote, "M stale 3d", "the age token names the older host")
+    }
+
+    // ---- 4. unreadable ----------------------------------------------------
+    function test_04_garbage_is_error_zeros() {
+        var a = Both.inflate("not json at all", test.now, test.staleAfter)
+        compare(a.status, "error")
+        compare(a.running, 0)
+        compare(a.byHost.linux, undefined, "no host may be invented")
+
+        var b = Both.inflate(JSON.stringify({ "byHost": { "linux": host({}) } }),
+                             test.now, test.staleAfter)
+        compare(b.status, "error", "a missing host is not silently skipped")
+    }
+
+    // ---- 5. the widget draws the sums and both marks ----------------------
+    function test_05_widget_text() {
+        widget.agents = load({ "running": 2, "blocked": 1, "waiting": 1 },
+                             { "running": 4, "ready": 1, "blocked": 5, "waiting": 2 })
+        wait(50)
+        var t = textsOf(widget)
+        verify(t.indexOf("6") >= 0, "numeral is the running sum, got " + t)
+        verify(t.indexOf("6 blocked,") >= 0, "blocked sum drawn, got " + t)
+        verify(t.indexOf("3 waiting") >= 0, "waiting sum drawn, got " + t)
+        verify(t.indexOf("L 2") >= 0, "L mark drawn, got " + t)
+        verify(t.indexOf("M 4") >= 0, "M mark drawn, got " + t)
+        compare(widget.dotCount, 6, "one dot per running task")
+        compare(widget.staleNote, "", "no age token while both hosts are fresh")
+    }
+
+    // ---- 6. a failing feed still draws, as an error -----------------------
+    function test_06_error_face() {
+        widget.agents = ({ "status": "error", "running": 0, "blocked": 0, "waiting": 0,
+                           "ageS": -1, "byHost": {}, "hosts": [] })
+        wait(50)
+        var t = textsOf(widget)
+        verify(t.indexOf("--") >= 0, "count replaced by -- on error, got " + t)
+        verify(t.indexOf("source error") >= 0, "source error line, got " + t)
+        compare(widget.dotCount, 0, "no dots on error")
+        compare(widget.dimmed, 0.45, "both hosts down: the box steps back")
+    }
+}

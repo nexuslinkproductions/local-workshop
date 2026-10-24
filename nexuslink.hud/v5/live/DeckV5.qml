@@ -114,7 +114,11 @@ Item {
     }
     // P2 feeds (Agents kanban, MPRIS now playing, Today). Same gate as every
     // other feed: they stop while a fullscreen game owns the output (root.live).
-    AgentsFeed { id: agentsFeed; active: root.live }
+    // Exception, by card AGENTS-FEED-BOTH: the Agents feed reads two boards and
+    // keeps a slow 15 min beat while paused (paused reads GameMode directly), so
+    // the number is not stale when the game closes. Still one Timer, no ssh while
+    // the Mac cache is younger than 30 s.
+    AgentsFeed { id: agentsFeed; active: root.shown; paused: GameMode.paused }
     NowPlayingFeed { id: nowPlayingFeed; active: root.live }
     TodayFeed { id: todayFeed; active: root.live }
     FindFeed {

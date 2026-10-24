@@ -3,17 +3,26 @@ import QtQuick
 import "../kit"
 
 // AgentsWidget.qml - v5 rest form for Kanban agent counts (s10 AGENTS box).
+// Two boards feed it now: this box and the Mac.
 //
-// Left column: the word AGENTS, the running count, the word running.
+// Left column: the word AGENTS, the running count (host sum), the word running.
 // Right column: one cyan dot per running task (12 at most; the count says the
-// rest), then the status line "N blocked, M waiting".
+// rest), the status line "N blocked, M waiting" (host sums), and under it the
+// per host split: a 6 px dot plus L or M and that host's running count.
 //
-// Freshness, from the feed's agents.status:
-//   fresh  bright, no age text
-//   stale  counts dimmed, age text "stale 4d ago" under the status line
-//   error  amber, numeral replaced by "--", status line "source error", no dots
-// All counts come from the feed. Nothing here invents a number: zeros mean the
-// board has zero of that status.
+// The blocked number obeys the feed's window: a blocked card counts only when
+// it was touched in the last 7 days (feed AGENTS_BLOCKED_DAYS, echoed as
+// agents.blockedWindowDays). Old blocked cards do not own the number.
+//
+// Freshness is per host (agents.byHost.<host>.state):
+//   fresh  its dot keeps the cyan
+//   stale  its dot goes amber and that host's mark dims to 45 percent
+//   error  its dot goes amber, the mark dims to 45 percent, and the age since
+//          the last good sample shows once, for the worst host: "M stale 2h"
+// A failing host never greys out the other one: the numeral and the status line
+// stay at full strength while any host is live, and only fall to 45 percent
+// when both hosts are down. All counts come from the feed; nothing here invents
+// a number.
 WidgetBase {
     id: root
 
@@ -31,7 +40,6 @@ WidgetBase {
     readonly property string freshness: root.agents && root.agents.status ? String(root.agents.status) : "error"
     readonly property bool isStale: root.freshness === "stale"
     readonly property bool isError: root.freshness !== "fresh" && root.freshness !== "stale"
-    readonly property real dimmed: root.isStale ? 0.45 : 1.0
 
     function count(v) {
         var n = Number(v)
@@ -42,19 +50,86 @@ WidgetBase {
     readonly property int waiting: root.count(root.agents ? root.agents.waiting : 0)
     readonly property int dotCount: Math.min(root.running, root.maxDots)
 
+    // ---- per host ----------------------------------------------------------
+    function hostKeys() {
+        var b = root.agents ? root.agents.byHost : null
+        if (!b || typeof b !== "object")
+            return []
+        var out = []
+        for (var k in b)
+            if (b[k] && typeof b[k] === "object")
+                out.push(String(k))
+        return out
+    }
+    readonly property var hosts: root.hostKeys()
+
+    function host(h) {
+        var b = root.agents ? root.agents.byHost : null
+        return (b && b[h]) ? b[h] : null
+    }
+    function letter(h) {
+        return h === "mac" ? "M" : "L"
+    }
+    function hostRunning(h) {
+        var o = root.host(h)
+        return root.count(o ? o.running : 0)
+    }
+    readonly property string hostLabel: root.hosts.map(function (h) {
+        return root.letter(h) + " " + root.hostRunning(h)
+    }).join("  ")
+
+    function hostState(h) {
+        var o = root.host(h)
+        return (o && o.state) ? String(o.state) : "error"
+    }
+    function hostLive(h) {
+        var s = root.hostState(h)
+        return s === "fresh" || s === "stale"
+    }
+    // 45 percent for a host that is not answering, full for one that is.
+    function hostOpacity(h) {
+        return root.hostState(h) === "error" ? 0.45 : 1.0
+    }
+    function hostColor(h, okColor) {
+        return root.hostState(h) === "fresh" ? okColor : Tokens.amber
+    }
+    // both hosts down: the whole box steps back. One host down: only its mark.
+    readonly property bool anyLive: {
+        for (var i = 0; i < root.hosts.length; i++)
+            if (root.hostLive(root.hosts[i]))
+                return true
+        return false
+    }
+    readonly property real dimmed: root.anyLive ? 1.0 : 0.45
+
     function agoText(s) {
         if (!(s >= 0))
-            return "no events"
+            return "no data"
         if (s < 60)
-            return Math.floor(s) + "s ago"
+            return Math.floor(s) + "s"
         if (s < 3600)
-            return Math.floor(s / 60) + "m ago"
+            return Math.floor(s / 60) + "m"
         if (s < 86400)
-            return Math.floor(s / 3600) + "h ago"
-        return Math.floor(s / 86400) + "d ago"
+            return Math.floor(s / 3600) + "h"
+        return Math.floor(s / 86400) + "d"
     }
-    readonly property string ageLine: root.agents && root.agents.ageS !== undefined
-        ? "stale " + root.agoText(Number(root.agents.ageS)) : "stale"
+    // One age token, for the worst host that is not fresh: "M stale 2h".
+    readonly property string staleNote: {
+        var worst = ""
+        var worstAge = -2
+        for (var i = 0; i < root.hosts.length; i++) {
+            var h = root.hosts[i]
+            if (root.hostState(h) === "fresh")
+                continue
+            var o = root.host(h)
+            var a = o && o.ageS !== undefined ? Number(o.ageS) : -1
+            if (a > worstAge) {
+                worstAge = a
+                worst = h
+            }
+        }
+        return worst === "" ? "" : root.letter(worst) + " stale " + root.agoText(worstAge)
+    }
 
     // ---- left column ------------------------------------------------------
     Text {
@@ -109,7 +184,12 @@ WidgetBase {
         }
     }
 
-    // ---- status line -------------------------------------------------------
+    // ---- status line: host sums -------------------------------------------
+    // ponytail: measured 2026-10-24, this line fits 346 px up to two digit sums
+    // ("15 blocked, 12 waiting" ends at 357). Same geometry on d7c2727, so the
+    // sum did not create it; the 7 day blocked window is what keeps both sums
+    // small. If a board ever carries 3 digit recent counts, shorten the words
+    // here (or drop the two separator dots) instead of widening the box.
     Text {
         id: errorLine
         x: root.rightX
@@ -160,16 +240,50 @@ WidgetBase {
         }
     }
 
-    // ---- age line: stale only ----------------------------------------------
-    Text {
-        id: ageText
+    // ---- per host split: dot + letter + running count ----------------------
+    Row {
+        id: hostRow
         x: root.rightX
         y: 104
-        visible: root.isStale
-        text: root.ageLine
-        color: Tokens.textDim
-        font.family: Tokens.fontFamily
-        font.pixelSize: 16
-        font.weight: Tokens.weightRegular
+        spacing: 12
+        visible: root.hosts.length > 0
+
+        Repeater {
+            model: root.hosts
+
+            delegate: Row {
+                id: mark
+                required property string modelData
+                readonly property string host: mark.modelData
+                spacing: 4
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: root.hostColor(mark.host, Tokens.cyan)
+                    opacity: root.hostOpacity(mark.host)
+                }
+                Text {
+                    text: root.letter(mark.host) + " " + root.hostRunning(mark.host)
+                    color: root.hostState(mark.host) === "fresh" ? Tokens.ink : Tokens.amber
+                    opacity: root.hostOpacity(mark.host)
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
+                }
+            }
+        }
+
+        Text {
+            id: staleText
+            visible: root.staleNote !== ""
+            text: root.staleNote
+            color: Tokens.amber
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
     }
 }
