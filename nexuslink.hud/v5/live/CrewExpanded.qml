@@ -51,8 +51,8 @@ Item {
     Keys.onEscapePressed: root.closeRequested()
 
     // ---- motion ----------------------------------------------------------
-    // Easing.BezierSpline is the only name Qt has. Easing.BezierCurve and
-    // Easing.Bezier do not exist and fail silently (LAUNCHER3).
+    // BezierSpline is the only cubic-bezier name Qt has. The short names
+    // without "Spline" do not exist and fail silently (LAUNCHER3).
     property int panelInMillis: 320
     property int panelOutMillis: 460
     property var inCurve: [0.22, 1, 0.36, 1, 1, 1]
