@@ -333,8 +333,27 @@ Item {
     function buildTokens(s) {
         var out = []
         var perRole = ({})
-        for (var k = 0; k < Roles.ORDER.length; k++)
-            perRole[Roles.ORDER[k]] = 0
+        // a lane wider than the panel shrinks its own pitch (floor 22 px, the
+        // initial is 20), never clips
+        var pitchOf = ({})
+        for (var q = 0; q < Roles.ORDER.length; q++) {
+            perRole[Roles.ORDER[q]] = 0
+            pitchOf[Roles.ORDER[q]] = root.tokenPitch
+        }
+        for (q = 0; q < root.members.length; q++) {
+            var rq = Roles.ORDER.indexOf(root.members[q].role)
+            if (rq < 0)
+                rq = 3
+            perRole[Roles.ORDER[rq]] = perRole[Roles.ORDER[rq]] + 1
+        }
+        for (q = 0; q < Roles.ORDER.length; q++) {
+            var room = root.width - root.padX - root.tokensX - root.tokenW
+            var n = perRole[Roles.ORDER[q]]
+            if (n > 1 && (n - 1) * root.tokenPitch > room)
+                pitchOf[Roles.ORDER[q]] = Math.max(22, Math.floor(room / (n - 1)))
+        }
+        for (q = 0; q < Roles.ORDER.length; q++)
+            perRole[Roles.ORDER[q]] = 0
         for (var i = 0; i < root.members.length; i++) {
             var m = root.members[i]
             var r = Roles.ORDER.indexOf(m.role)
@@ -342,7 +361,7 @@ Item {
                 r = 3
             var slot = perRole[Roles.ORDER[r]]
             perRole[Roles.ORDER[r]] = slot + 1
-            var x = root.tokensX + slot * root.tokenPitch
+            var x = root.tokensX + slot * pitchOf[Roles.ORDER[r]]
             var y = root.lanesY + r * root.laneH
             out.push({
                 "id": m.name, "name": m.name, "initial": m.initial, "tag": m.tag,

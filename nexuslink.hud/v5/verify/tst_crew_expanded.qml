@@ -320,6 +320,28 @@ TestCase {
         compare(deck.crewRiseMillis + deck.crewSettleMillis, deck.crewInMillis)
     }
 
+    function test_wide_lane_never_clips() {
+        // 20 utility bots in one lane: the lane has to shrink its own pitch
+        var t = Date.now() / 1000
+        var bots = []
+        for (var i = 0; i < 20; i++)
+            bots.push({ "name": "helper" + i, "provider": "opencode-go", "state": "dormant",
+                        "last_active": t - 7200, "tokens_24h": 10, "current_title": "lane work",
+                        "events": [] })
+        var feed = { "generated": t, "totals": { "sessions_24h": 1 }, "bots": bots }
+        var p = win.panelRef
+        p.crew = feed
+        tryCompare(p, "memberCount", 20, 1000)
+        for (i = 0; i < p.tokens.length; i++) {
+            var tk = p.tokens[i]
+            verify(tk.x >= 0, "token left of panel")
+            verify(tk.x + tk.w <= p.width - 24 + 1,
+                   "token " + tk.name + " clips: " + (tk.x + tk.w) + " > " + (p.width - 24))
+        }
+        p.crew = test.liveFeed
+        tryCompare(p, "memberCount", 30, 1000)
+    }
+
     function test_lane_stagger_is_real() {
         var p = win.panelRef
         p.crew = test.liveFeed

@@ -406,7 +406,7 @@ Item {
                 to: crewPanel.item ? crewPanel.item.panelInPeak : 1.045
                 duration: crewPanel.item ? crewPanel.item.panelInRiseMillis : 200
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1]
+                easing.bezierCurve: root.crewInCurve
             }
             NumberAnimation {
                 target: crewPanel
