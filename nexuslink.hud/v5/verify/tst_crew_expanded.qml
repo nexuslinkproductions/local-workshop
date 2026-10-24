@@ -168,6 +168,10 @@ TestCase {
         for (i = 0; i < p.lanes.length; i++)
             compare(p.lanes[i].count, byRole[p.lanes[i].role], "lane count " + p.lanes[i].role)
         compare(Roles.roleOf("nobody-in-the-map"), "utility", "unknown name is utility")
+        // prototype keys are not roles
+        compare(Roles.roleOf("constructor"), "utility", "constructor is utility")
+        compare(Roles.roleOf("toString"), "utility", "toString is utility")
+        compare(Roles.roleOf("__proto__"), "utility", "__proto__ is utility")
     }
 
     function test_running_count_matches_feed() {
