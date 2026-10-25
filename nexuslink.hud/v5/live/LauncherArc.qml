@@ -53,8 +53,8 @@ import "../kit"
 // FOLLOW (round 8): the spring integrates the real pointer with a real elapsed
 // dt per tick (the live timers coalesce to the render loop, so a fixed step
 // would under-integrate). Pointer speed is a filtered finite difference
-// (speedTauMs 30, the raw difference clamped to +-2 * followSpeedMaxPxS);
-// tau(speed) interpolates followTauSlowMs 90 to followTauFastMs 25 over
+// (speedTauMs 45, the raw difference clamped to +-2 * followSpeedMaxPxS);
+// tau(speed) interpolates followTauSlowMs 80 to followTauFastMs 16 over
 // 0..2500 px/s, and the aim point leads the pointer by followLeadTauFactor 1.8
 // times tau times speed: a critically damped follower lags 2*v*tau at constant
 // speed, so a tau-proportional lead cancels ~90 percent of it at every speed
@@ -68,11 +68,17 @@ import "../kit"
 // (followStepCapS, about one 30 Hz frame) even when the real elapsed dt is
 // longer, and one row slew step never more than one 60 Hz frame
 // (rowSlewMaxStepS), so a hitch cannot make the bell or the row jump to catch
-// up. Neighbour push is a state vector
-// pushOff slewed at rowSlewPxPerSec 360 px/s that contracts the whole offset
-// vector uniformly toward hoverWeight * entryWeight * shiftAt, so left and
-// right neighbours stay bit-mirrored while the row opens or closes;
-// hoverIndexOverride is a tests-only parking hook that bypasses the slew.
+// up. A stroke gate (followStrokePx*) separates jitter from deliberate motion:
+// travel since the last reversal under 14 px keeps the slow speed filter, a
+// full stroke is followed at its own average speed at once, and a reversal of
+// a full stroke drops the lead and hands the bell the new stroke velocity
+// (followReverseKeep) so it does not coast through the turn. Neighbour push is
+// a state vector pushOff: its amplitude (hoverWeight * entryWeight) eases
+// through a critically damped spring of pushTauMs 170, so the row opens and
+// closes with zero start velocity instead of riding the slew cap, and
+// rowSlewPxPerSec 360 px/s stays as a uniform safety cap that contracts the
+// whole offset vector, so left and right neighbours stay bit-mirrored;
+// hoverIndexOverride is a tests-only parking hook that bypasses both.
 // The follow timer stops only when the pointer is home AND the push vector
 // has converged.
 Item {
@@ -237,7 +243,7 @@ Item {
     readonly property int hoverIndex: hoverIndexOverride >= 0 ? hoverIndexOverride : hoveredIndex
 
     // Effective pointer x, local. A critically damped spring whose time
-    // constant follows pointer speed (90 ms at rest down to 25 ms at
+    // constant follows pointer speed (80 ms at rest down to 16 ms at
     // 2500 px/s); it is snapped on entry and parked out of range while the
     // pointer is away. hoverX is that centre, kept as a read-only name
     // because tests and probes read it.
@@ -348,21 +354,40 @@ Item {
     // The 8 ms timer runs only while the pointer is moving or settling or the
     // row push is converging, and stops as soon as both are home, so nothing
     // runs at rest.
-    readonly property int followTauSlowMs: 90
-    readonly property int followTauFastMs: 25
+    readonly property int followTauSlowMs: 80
+    readonly property int followTauFastMs: 16
     readonly property real followSpeedMaxPxS: 2500
     // Sim shows the 60 ms default leaves det peak lag 126 px while 30 ms gives
     // 87 px; D2/D3/D4 pass at both.
-    readonly property real speedTauMs: 30
+    readonly property real speedTauMs: 45
     // Lead seconds = factor * tau(speed): a critically damped follower lags
     // 2*v*tau at constant speed, so a constant 0.025 s lead cancels only 62 px
     // at 2500 px/s; the tau-proportional lead cancels ~90 percent at every
     // speed.
     readonly property real followLeadTauFactor: 1.8
     readonly property real followLandPxS: 5
+    // Stroke gate: a stroke is the pointer travel since its last reversal
+    // (reversal = followStrokeHystPx against the stroke). Below
+    // followStrokeStartPx of travel the stroke is jitter and the speed estimate
+    // stays on the slow filter (probed jitter is 12 px peak to peak at most);
+    // from followStrokeFullPx of travel the speed estimate is the stroke's own
+    // average over the last followStrokeWindowS, so a fast stroke is followed
+    // at once instead of after the filter ramps up. The speed is only ever
+    // raised by the stroke, never lowered.
+    readonly property real followStrokeStartPx: 14
+    readonly property real followStrokeFullPx: 16
+    readonly property real followStrokeHystPx: 2
+    readonly property real followStrokeWindowS: 0.040
+    // Reversal: when the bell moves away from the target its lead is dropped
+    // and its velocity decays at followBrakePerS; on a reversal of a full
+    // stroke the bell takes the new stroke velocity (followReverseKeep * speed)
+    // instead of coasting through the turn. Bounded by followSpeedMaxPxS.
+    readonly property real followBrakePerS: 200
+    readonly property real followReverseKeep: 1
     readonly property real followMaxStepS: 0.05
     readonly property real followStepCapS: 0.034
     readonly property int entryRampMs: 170
+    readonly property real pushTauMs: 170
     readonly property real rowSlewPxPerSec: 360
     readonly property real rowSlewMaxStepS: 1 / 60
     readonly property real pointerTau: followTauSlowMs / 1000
@@ -370,9 +395,20 @@ Item {
     property real pointerV: 0
     property real pointerLast: -10000
     property real pointerSpeed: 0
+    property int strokeDir: 0
+    property real strokeExt: 0
+    property real strokeExtT: 0
+    property real strokeStart: 0
+    property real strokeT0: 0
+    property real strokeClock: 0
+    property real strokeWt: 0
+    property bool strokeRev: false
+    property var strokeHist: []
     property double lastStepMs: 0
     property real entryWeight: 0
     property var pushOff: []
+    property real pushAmp: 0
+    property real pushAmpV: 0
 
     Timer {
         id: pointerTimer
@@ -410,21 +446,95 @@ Item {
         root.lastStepMs = Date.now()
         pointerTimer.start()
     }
+    function resetStroke(x) {
+        root.strokeDir = 0
+        root.strokeExt = x
+        root.strokeHist = []
+        root.strokeWt = 0
+        root.strokeRev = false
+    }
+    // Stroke bookkeeping for one step; returns nothing, raises pointerSpeed
+    // through the stroke average when the stroke is a full one.
+    function stepStroke(T, dt) {
+        root.strokeClock += dt
+        var hist = root.strokeHist
+        hist.push([root.strokeClock, T])
+        while (hist.length > 40)
+            hist.shift()
+        var hyst = root.followStrokeHystPx
+        if (root.strokeDir === 0) {
+            if (Math.abs(T - root.strokeExt) >= hyst) {
+                root.strokeDir = T > root.strokeExt ? 1 : -1
+                root.strokeStart = root.strokeExt
+                root.strokeT0 = root.strokeClock - dt
+                root.strokeExt = T
+                root.strokeExtT = root.strokeClock
+            }
+        } else {
+            var m = root.strokeDir * (T - root.strokeExt)
+            if (m > 0) {
+                root.strokeExt = T
+                root.strokeExtT = root.strokeClock
+            } else if (m < -hyst) {
+                root.strokeRev = true
+                root.strokeDir = -root.strokeDir
+                root.strokeStart = root.strokeExt
+                root.strokeT0 = root.strokeExtT
+                root.strokeExt = T
+                root.strokeExtT = root.strokeClock
+            }
+        }
+        if (root.strokeDir === 0)
+            return
+        var d0 = root.followStrokeStartPx
+        var d = Math.max(0, root.strokeDir * (T - root.strokeStart))
+        var wt = Math.max(0, Math.min(1, (d - d0) / Math.max(1e-6, root.followStrokeFullPx - d0)))
+        root.strokeWt = wt
+        if (wt <= 0)
+            return
+        var tw0 = Math.max(root.strokeClock - root.followStrokeWindowS, root.strokeT0)
+        var tref = root.strokeStart
+        if (tw0 > root.strokeT0) {
+            tref = hist[0][1]
+            for (var i = hist.length - 1; i > 0; i--) {
+                if (hist[i - 1][0] <= tw0) {
+                    var a = hist[i - 1]
+                    var b = hist[i]
+                    tref = a[1] + (b[1] - a[1]) * (tw0 - a[0]) / (b[0] - a[0])
+                    break
+                }
+            }
+        }
+        var vmax2 = 2 * root.followSpeedMaxPxS
+        var spw = Math.max(-vmax2, Math.min(vmax2, (T - tref) / Math.max(dt, root.strokeClock - tw0)))
+        var sp = root.pointerSpeed
+        if (Math.abs(spw) > Math.abs(sp) || spw * sp < 0)
+            root.pointerSpeed = sp + wt * (spw - sp)
+    }
     function stepPointer(dt) {
         var T = root.pointerTo
         var vmax = root.followSpeedMaxPxS
         var raw = Math.max(-2 * vmax, Math.min(2 * vmax, (T - root.pointerLast) / dt))
         root.pointerLast = T
         root.pointerSpeed += (raw - root.pointerSpeed) * (1 - Math.exp(-dt * 1000 / root.speedTauMs))
+        root.strokeRev = false
+        root.strokeWt = 0
+        root.stepStroke(T, dt)
         var sp = root.pointerSpeed
         var tau = root.followTauAt(sp)
         var w = 1 / tau
-        var Te = T + Math.max(-vmax, Math.min(vmax, sp)) * root.followLeadTauFactor * tau
+        var x0 = root.pointerX
+        var v0 = root.pointerV
+        // Bell moving away from the target: no lead, and its velocity decays.
+        var away = v0 * (T - x0) < 0
+        var Te = T + (away ? 0 : Math.max(-vmax, Math.min(vmax, sp)) * root.followLeadTauFactor * tau)
         // One step never advances more than followStepCapS, so a hitch in the
         // real dt cannot make the bell jump to catch up.
         var dtI = Math.min(dt, root.followStepCapS)
-        var x0 = root.pointerX
-        var v0 = root.pointerV
+        if (away)
+            v0 *= Math.exp(-dtI * root.followBrakePerS)
+        if (root.strokeRev && root.strokeWt > 0 && Math.abs(sp) > 200)
+            v0 = Math.max(-vmax, Math.min(vmax, root.followReverseKeep * sp))
         var c = v0 + w * (x0 - Te)
         var e = Math.exp(-w * dtI)
         var x1 = Te + (x0 - Te + c * dtI) * e
@@ -463,9 +573,10 @@ Item {
         root.pointerV = 0
         root.pointerLast = x
         root.pointerSpeed = 0
+        root.resetStroke(x)
     }
 
-    // Neighbour push: a state vector slewed toward the target offsets at
+    // Neighbour push: a state vector eased toward the target offsets, capped at
     // rowSlewPxPerSec. The whole vector contracts uniformly each step, so the
     // left and right halves stay mirrored while the row opens or closes.
     function pushTarget(i) {
@@ -483,21 +594,52 @@ Item {
         }
         return m
     }
+    // Amplitude of the push pattern: hoverWeight * entryWeight, or 0 while the
+    // magnification is off.
+    function pushAmpTarget() {
+        return root.magOn ? root.hoverWeight * root.entryWeight : 0
+    }
     function stepPush(dt) {
         var n = root.count
         var cur = root.pushOff
+        var amp = root.pushAmpTarget()
+        // The override is a tests-only parking hook: it bypasses the easing
+        // and the slew so a parked bell lands on the target offsets at once.
+        var parked = root.hoverIndexOverride >= 0
+        // Easing: the amplitude follows its target as a critically damped
+        // spring (pushTauMs), so a row that opens or closes leaves rest with
+        // zero velocity and glides to its offsets instead of riding the slew
+        // cap. The pattern itself (which tile goes where) stays exact.
+        var a0 = root.pushAmp
+        var av = root.pushAmpV
+        var ampDone = true
+        if (parked) {
+            a0 = amp
+            av = 0
+        } else if (Math.abs(a0 - amp) < 0.0005 && Math.abs(av) < 0.01) {
+            a0 = amp
+            av = 0
+        } else {
+            var w = 1000 / root.pushTauMs
+            var c = av + w * (a0 - amp)
+            var e = Math.exp(-w * dt)
+            var a1 = amp + (a0 - amp + c * dt) * e
+            av = (av - c * w * dt) * e
+            a0 = a1
+            ampDone = false
+        }
+        root.pushAmp = a0
+        root.pushAmpV = av
         var tgt = []
         var mx = 0
         for (var i = 0; i < n; i++) {
-            var t = root.pushTarget(i)
+            var t = root.magOn ? a0 * root.shiftAt(root.pitchOf(i)) : 0
             tgt.push(t)
             var d = Math.abs(t - (i < cur.length ? cur[i] : 0))
             if (d > mx)
                 mx = d
         }
-        // The override is a tests-only parking hook: it bypasses the slew so a
-        // parked bell lands on the target offsets in one step.
-        if (root.hoverIndexOverride >= 0) {
+        if (parked) {
             if (mx > 0 || cur.length !== n)
                 root.pushOff = tgt
             return true
@@ -509,7 +651,7 @@ Item {
         if (mx <= lim) {
             if (mx > 0 || cur.length !== n)
                 root.pushOff = tgt
-            return true
+            return ampDone
         }
         var lam = lim / mx
         var out = []
@@ -531,6 +673,8 @@ Item {
     onHoverIndexOverrideChanged: root.kickFollow()
     onCountChanged: {
         root.pushOff = []
+        root.pushAmp = 0
+        root.pushAmpV = 0
         root.kickFollow()
     }
 
@@ -724,6 +868,7 @@ Item {
             root.pointerLast = root.pointerX
             root.pointerV = 0
             root.pointerSpeed = 0
+            root.resetStroke(root.pointerX)
             root.kickFollow()
         }
         onPressed: (mouse) => {
