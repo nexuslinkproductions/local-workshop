@@ -77,13 +77,20 @@ import "../kit"
 // last reversal under followStrokeStartPx keeps the slow speed filter
 // (probed jitter is 12 px peak to peak at most); past it the speed estimate
 // is the stroke's own travel over the lookback actually achieved, so a fast
-// stroke is followed at once on coarse and fine cadences alike. A reversal -
-// and a fresh stroke, which needs the same catch-up - arms strokeRevPending;
-// once the new stroke's weight opens, the pending flag hands the bell the
-// new stroke velocity (followReverseKeep * speed, generous clamp) instead of
-// coasting through the turn or ramping from rest, and the position clip
-// lands it on the pointer. Neighbour push is a state vector pushOff driven
-// by pushWeight, a named 170 ms bezier ramp decoupled from the scale/lift
+// stroke is followed at once on coarse and fine cadences alike, and the
+// lead term is multiplied by the stroke weight so jitter never steers the
+// aim point. A reversal - and a fresh stroke, which needs the same
+// catch-up - arms strokeRevPending; once the new stroke's weight opens,
+// the pending flag hands the bell the new stroke velocity
+// (followReverseKeep * the stroke's own windowed estimate, clamped to
+// vmax) instead of coasting through the turn or ramping from rest. The
+// position clip still bounds the bell at the pointer while it moves, but
+// nothing snaps: while the pointer moved this step, one step may advance
+// at most the pointer's own displacement plus followCatchUpPx, so a
+// post-reversal lag is closed at a crawl, not a jump (measured per-step
+// excess 0.90 px at every reversal phase). Neighbour push is a state
+// vector pushOff driven by pushWeight, a named 170 ms bezier ramp
+// decoupled from the scale/lift
 // amplitude; rowSlewPxPerSec stays as a uniform safety cap that contracts
 // the whole offset vector, so left and right neighbours stay bit-mirrored;
 // hoverIndexOverride is a tests-only parking hook that bypasses both.
@@ -95,12 +102,14 @@ import "../kit"
 //     settle at 1200 px/s is 8 ms, no settle regression.
 //   speedTauMs 45 (new): one-sided speed filter; strokes only ever raise the
 //     estimate through the gate, never lower it.
-//   stroke gate 13/14/2 px + lookback 8 ms (new): the 13 px floor is the
-//     card's jitter ceiling (probed jitter is 12 px peak to peak); below it
-//     the gate stays shut - jitter gain measured 0.023 at 30 Hz and 0.099 at
-//     15 Hz (ceilings 0.05 / 0.10). The lookback divides travel by the span
-//     actually covered, so coarse real-event steps (30-90 ms) read the
-//     stroke average instead of a staircase spike or a dt-floored dip.
+//   stroke gate 16/17/2 px + lookback 8 ms (new): the floor was 13/14 px;
+//     raised to 16/17 so +-7 and +-8 px probe wiggles also stay under the
+//     gate (they are copied 1:1 once it opens). Below it the gate stays
+//     shut - jitter gain measured 0.011 at 30 Hz and 0.036 at 15 Hz for
+//     +-3 to +-8 px (ceilings 0.05 / 0.08). The lookback divides travel by
+//     the span actually covered, so coarse real-event steps (30-90 ms)
+//     read the stroke average instead of a staircase spike or a dt-floored
+//     dip.
 //   followStepCapS 34 ms (new): one integration step covers at most about
 //     one 30 Hz frame of elapsed time.
 //   followMinStepMs 4 + followRevPendingS 60 ms (new): the event-rate
@@ -110,13 +119,31 @@ import "../kit"
 //     band curve's 4.54x peak slope opens a 38 px offset at ~17 px per
 //     60 Hz frame, far over the 6 px row budget; this curve peaks at 1.29x
 //     and px60 stays under 6.
-//   followBrakePerS 1500 (was 200), followReverseKeep 3 (was 1), handoff
-//     clamp 4 * vmax: tuned in the Step 2 sweep; phase peaks are now
-//     0.00-13.40 px across all 32 (speed, mode, offset) cells vs 15-57.
-//     followTauFastMs stays at the card's 25 - 16 was tried and rejected:
+//   followBrakePerS 1500 (was 200), followReverseKeep 1.0 (was 3), handoff
+//     clamp vmax (was 4 * vmax): the bell now reverses with the stroke's
+//     own speed instead of overshooting and relying on the clip. The
+//     handoff speed is the stroke's windowed estimate (strokeSpeedEst),
+//     accurate from the first sample over the gate, where the blended
+//     filter still reads the old direction. Phase peaks are now
+//     14.31-16.75 px across all 32 (speed, mode, offset) cells at 2500
+//     (bound 20) and 15.50-15.51 at 1200 (bound 16).
+//   followCatchUpPx 0.9 (new): while the pointer moved this step the bell
+//     may gain at most the pointer's own step plus this cap, so the old
+//     clip-to-pointer snap (up to ~13 px of excess in one step, jitter
+//     gain 0.099 at 15 Hz) is gone; measured max step excess is 0.90 px
+//     on all 32 phase cells. A stopped pointer leaves settling uncapped.
+//   Lead gated by strokeWt (new): the aim-point lead is multiplied by the
+//     stroke weight, so sub-gate jitter chases a pure spring of T and the
+//     filtered speed estimate cannot steer Te. This is what brings 15 Hz
+//     jitter gain from 0.099 to 0.036.
+//   Clip/cap landing re-tells velocity (new): when a bound lands the bell
+//     on a position, v1 becomes the realised step rate (x1 - x0) / dtI
+//     instead of the filtered sp - the blend can still read the old
+//     direction right after a reversal and would park the bell on the
+//     target while the pointer walks away (~32 px stall).
+//   followTauFastMs stays at the card's 25 - 16 was tried and rejected:
 //     the sharper response pushed frame-to-frame scale deltas over the
-//     0.06 magnify budget on slow frames, and 25 keeps every phase cell
-//     under 14 px anyway (2500: 4.06 tick8 / 12.43 event4).
+//     0.06 magnify budget on slow frames.
 //   Mechanism deviations added while repairing, beyond the brief's text:
 //     - strokeRevPending also arms on a fresh stroke, not only a reversal:
 //       a stroke start is the same catch-up case (bell at rest vs pointer
@@ -482,16 +509,23 @@ Item {
     // average over the last followStrokeWindowS, so a fast stroke is followed
     // at once instead of after the filter ramps up. The speed is only ever
     // raised by the stroke, never lowered.
-    readonly property real followStrokeStartPx: 13
-    readonly property real followStrokeFullPx: 14
+    readonly property real followStrokeStartPx: 16
+    readonly property real followStrokeFullPx: 17
     readonly property real followStrokeHystPx: 2
     readonly property real followStrokeWindowS: 0.008
     // Reversal: when the bell moves away from the target its lead is dropped
     // and its velocity decays at followBrakePerS; on a reversal of a full
-    // stroke the bell takes the new stroke velocity (followReverseKeep * speed)
-    // instead of coasting through the turn. Bounded by followSpeedMaxPxS.
+    // stroke the bell takes the new stroke velocity (followReverseKeep *
+    // the stroke's own windowed estimate) instead of coasting through the
+    // turn. Bounded by followSpeedMaxPxS.
     readonly property real followBrakePerS: 1500
-    readonly property real followReverseKeep: 3
+    readonly property real followReverseKeep: 1.0
+    // Bounded catch-up: while the pointer is moving, one step may advance
+    // the bell at most the pointer's own displacement plus this many px, so
+    // the bell can never snap onto the pointer from far (the old position
+    // clip could jump tens of px in one step). A stopped pointer moves 0,
+    // so settling is never capped.
+    readonly property real followCatchUpPx: 0.9
     readonly property real followMaxStepS: 0.05
     readonly property real followStepCapS: 0.034
     // Cadence floor: pointer events step the integrator at event rate; a
@@ -517,6 +551,7 @@ Item {
     property real strokeT0: 0
     property real strokeClock: 0
     property real strokeWt: 0
+    property real strokeSpeedEst: 0
     property bool strokeRevPending: false
     property real strokeRevClock: 0
     // Stroke history as a ring buffer: two parallel arrays of fixed length,
@@ -594,6 +629,7 @@ Item {
         root.strokeHistHead = 0
         root.strokeHistCount = 0
         root.strokeWt = 0
+        root.strokeSpeedEst = 0
         root.strokeRevPending = false
         root.strokeRevClock = 0
     }
@@ -676,6 +712,7 @@ Item {
         // that exist instead of spiking on the staircase or sinking on a
         // dt-floored span.
         var spw = Math.max(-vmax2, Math.min(vmax2, (T - tref) / Math.max(0.0005, root.strokeClock - tTime)))
+        root.strokeSpeedEst = spw
         var sp = root.pointerSpeed
         if (Math.abs(spw) > Math.abs(sp) || spw * sp < 0)
             root.pointerSpeed = sp + wt * (spw - sp)
@@ -683,7 +720,8 @@ Item {
     function stepPointer(dt, pushDt) {
         var T = root.pointerTo
         var vmax = root.followSpeedMaxPxS
-        var raw = Math.max(-2 * vmax, Math.min(2 * vmax, (T - root.pointerLast) / dt))
+        var dT = T - root.pointerLast
+        var raw = Math.max(-2 * vmax, Math.min(2 * vmax, dT / dt))
         root.pointerLast = T
         root.pointerSpeed += (raw - root.pointerSpeed) * (1 - Math.exp(-dt * 1000 / root.speedTauMs))
         root.strokeWt = 0
@@ -695,7 +733,10 @@ Item {
         var v0 = root.pointerV
         // Bell moving away from the target: no lead, and its velocity decays.
         var away = v0 * (T - x0) < 0
-        var Te = T + (away ? 0 : Math.max(-vmax, Math.min(vmax, sp)) * root.followLeadTauFactor * tau)
+        // The lead is gated by the stroke weight as well: sub-gate jitter
+        // (strokeWt 0) gets a pure spring chase of T, so the filtered speed
+        // estimate cannot steer the aim point while the stroke is unproven.
+        var Te = T + (away ? 0 : Math.max(-vmax, Math.min(vmax, sp)) * root.followLeadTauFactor * tau * root.strokeWt)
         // One step never advances more than followStepCapS, so a hitch in the
         // real dt cannot make the bell jump to catch up.
         var dtI = Math.min(dt, root.followStepCapS)
@@ -703,13 +744,14 @@ Item {
             v0 *= Math.exp(-dtI * root.followBrakePerS)
         if (root.strokeRevPending && root.strokeClock - root.strokeRevClock > root.followRevPendingS)
             root.strokeRevPending = false
-        if (root.strokeRevPending && root.strokeWt > 0 && Math.abs(sp) > 200) {
-            // Generous clamp: the position clip below bounds the bell at T,
-            // so the handoff velocity only decides how much of a coalesced
-            // event's travel (up to ~115 px at 2500 px/s) the snap covers in
-            // one step. A vmax-scale clamp leaves a ~30 px residual on slow
-            // frames.
-            v0 = Math.max(-4 * vmax, Math.min(4 * vmax, root.followReverseKeep * sp))
+        if (root.strokeRevPending && root.strokeWt > 0
+                && Math.abs(root.strokeSpeedEst) > 200) {
+            // Stroke-scale handoff: the bell takes the new stroke's own
+            // windowed estimate (accurate from the first sample over the
+            // gate, unlike the blended filter which still holds the old
+            // direction). Clamped at vmax: the catch-up cap below bounds
+            // every step anyway, so more speed only re-arms the snap.
+            v0 = Math.max(-vmax, Math.min(vmax, root.followReverseKeep * root.strokeSpeedEst))
             root.strokeRevPending = false
         }
         var c = v0 + w * (x0 - Te)
@@ -719,13 +761,34 @@ Item {
         // The bell never leads the pointer: a lead that carries it past the
         // target while the pointer is still moving is clipped, so a stop
         // lands without overshoot.
+        var landed = false
         if (sp > 0 && x1 > T) {
             x1 = T
-            v1 = sp
+            landed = true
         } else if (sp < 0 && x1 < T) {
             x1 = T
-            v1 = sp
+            landed = true
         }
+        // Bounded catch-up: while the pointer moved this step (|dT| > 0) the
+        // bell may advance at most the pointer's own step plus
+        // followCatchUpPx, so catching up a post-reversal lag is a crawl,
+        // never a snap. |dT| = 0 with a stopped pointer leaves the settle
+        // rate alone.
+        var ptrStep = Math.abs(dT)
+        if (ptrStep > 0) {
+            var dx = x1 - x0
+            var mxStep = ptrStep + root.followCatchUpPx
+            if (dx > mxStep || dx < -mxStep) {
+                x1 = x0 + (dx > 0 ? mxStep : -mxStep)
+                landed = true
+            }
+        }
+        // Any landing on a bound re-tells the velocity as the realised step
+        // rate: the blended estimate can still read the old direction right
+        // after a reversal and would park the bell on the target while the
+        // pointer walks away.
+        if (landed)
+            v1 = (x1 - x0) / dtI
         var land = root.followLandPxS
         var home = Math.abs(x1 - T) < 0.4 && Math.abs(v1) < 10 && Math.abs(sp) < land
         if (home) {
