@@ -50,37 +50,91 @@ import "../kit"
 // while the pointer is away: the spring stops itself, hoverWeight rests at 0,
 // and the only idle motion is the running dot breath driven by `tick`.
 //
-// FOLLOW (round 8): the spring integrates the real pointer with a real elapsed
-// dt per tick (the live timers coalesce to the render loop, so a fixed step
-// would under-integrate). Pointer speed is a filtered finite difference
-// (speedTauMs 45, the raw difference clamped to +-2 * followSpeedMaxPxS);
-// tau(speed) interpolates followTauSlowMs 80 to followTauFastMs 16 over
-// 0..2500 px/s, and the aim point leads the pointer by followLeadTauFactor 1.8
-// times tau times speed: a critically damped follower lags 2*v*tau at constant
-// speed, so a tau-proportional lead cancels ~90 percent of it at every speed
-// where a constant lead cannot. A lead that would carry the bell past the
-// target while the pointer still moves is clipped, so a stop lands without
+// FOLLOW (round 8, revised round 10): the spring integrates the real pointer
+// with a real elapsed dt per step, at pointer-event rate: every pointer event
+// calls advanceFollow, which steps once with the elapsed real dt (floor
+// followMinStepMs 4 ms, cap followMaxStepS 50 ms); the 8 ms timer only keeps
+// the bell settling and the row push converging between events (the live
+// timers coalesce to the render loop, so a fixed step would under-integrate).
+// Pointer speed is a filtered finite difference (speedTauMs 45, the raw
+// difference clamped to +-2 * followSpeedMaxPxS); tau(speed) interpolates
+// followTauSlowMs 80 to followTauFastMs 25 over 0..2500 px/s, and the aim
+// point leads the pointer by followLeadTauFactor 1.8 times tau times speed:
+// a critically damped follower lags 2*v*tau at constant speed, so a
+// tau-proportional lead cancels ~90 percent of it at every speed where a
+// constant lead cannot. A lead that would carry the bell past the target
+// while the pointer still moves is clipped, so a stop lands without
 // overshoot. Entry amplitude ramps on entryWeight over entryRampMs 170 ms on
-// the in-bezier [0.22, 1.0, 0.36, 1.0, 1, 1], multiplying the scale, push and
-// lift amplitudes (the hero's 1.30 base is never ramped); only a fully
+// the in-bezier [0.22, 1.0, 0.36, 1.0, 1, 1], multiplying the scale and lift
+// amplitudes (the hero's 1.30 base scale is not part of the ramp; the bulge
+// the hero gets from the bell is ramped like every other tile); only a fully
 // released row re-ramps, re-entry inside the hold or the return keeps the
 // weight. One integration step never advances more than 34 ms
 // (followStepCapS, about one 30 Hz frame) even when the real elapsed dt is
-// longer, and one row slew step never more than one 60 Hz frame
-// (rowSlewMaxStepS), so a hitch cannot make the bell or the row jump to catch
-// up. A stroke gate (followStrokePx*) separates jitter from deliberate motion:
-// travel since the last reversal under 14 px keeps the slow speed filter, a
-// full stroke is followed at its own average speed at once, and a reversal of
-// a full stroke drops the lead and hands the bell the new stroke velocity
-// (followReverseKeep) so it does not coast through the turn. Neighbour push is
-// a state vector pushOff: its amplitude (hoverWeight * entryWeight) eases
-// through a critically damped spring of pushTauMs 170, so the row opens and
-// closes with zero start velocity instead of riding the slew cap, and
-// rowSlewPxPerSec 360 px/s stays as a uniform safety cap that contracts the
-// whole offset vector, so left and right neighbours stay bit-mirrored;
+// longer, and one row slew step never more than 50 ms (rowSlewMaxStepS), so a
+// hitch cannot make the bell or the row jump to catch up. A stroke gate
+// (followStroke*) separates jitter from deliberate motion: travel since the
+// last reversal under followStrokeStartPx keeps the slow speed filter
+// (probed jitter is 12 px peak to peak at most); past it the speed estimate
+// is the stroke's own travel over the lookback actually achieved, so a fast
+// stroke is followed at once on coarse and fine cadences alike. A reversal -
+// and a fresh stroke, which needs the same catch-up - arms strokeRevPending;
+// once the new stroke's weight opens, the pending flag hands the bell the
+// new stroke velocity (followReverseKeep * speed, generous clamp) instead of
+// coasting through the turn or ramping from rest, and the position clip
+// lands it on the pointer. Neighbour push is a state vector pushOff driven
+// by pushWeight, a named 170 ms bezier ramp decoupled from the scale/lift
+// amplitude; rowSlewPxPerSec stays as a uniform safety cap that contracts
+// the whole offset vector, so left and right neighbours stay bit-mirrored;
 // hoverIndexOverride is a tests-only parking hook that bypasses both.
-// The follow timer stops only when the pointer is home AND the push vector
-// has converged.
+// The follow timer stops only when the pointer is home, the push vector has
+// converged, no ramp is running and the magnification is off.
+//
+// DEVIATIONS FROM THE CARD DEFAULTS (all measured on this tree):
+//   followTauSlowMs 80 (card 90): tighter rest tracking; deterministic
+//     settle at 1200 px/s is 8 ms, no settle regression.
+//   speedTauMs 45 (new): one-sided speed filter; strokes only ever raise the
+//     estimate through the gate, never lower it.
+//   stroke gate 13/14/2 px + lookback 8 ms (new): the 13 px floor is the
+//     card's jitter ceiling (probed jitter is 12 px peak to peak); below it
+//     the gate stays shut - jitter gain measured 0.023 at 30 Hz and 0.099 at
+//     15 Hz (ceilings 0.05 / 0.10). The lookback divides travel by the span
+//     actually covered, so coarse real-event steps (30-90 ms) read the
+//     stroke average instead of a staircase spike or a dt-floored dip.
+//   followStepCapS 34 ms (new): one integration step covers at most about
+//     one 30 Hz frame of elapsed time.
+//   followMinStepMs 4 + followRevPendingS 60 ms (new): the event-rate
+//     stepping floor, and the arming window that lets the velocity handoff
+//     wait for stroke weight instead of dying on the reversal step itself.
+//   push-in curve [0.3, 0.1, 0.7, 0.9] (card used the band in-curve): the
+//     band curve's 4.54x peak slope opens a 38 px offset at ~17 px per
+//     60 Hz frame, far over the 6 px row budget; this curve peaks at 1.29x
+//     and px60 stays under 6.
+//   followBrakePerS 1500 (was 200), followReverseKeep 3 (was 1), handoff
+//     clamp 4 * vmax: tuned in the Step 2 sweep; phase peaks are now
+//     0.00-13.40 px across all 32 (speed, mode, offset) cells vs 15-57.
+//     followTauFastMs stays at the card's 25 - 16 was tried and rejected:
+//     the sharper response pushed frame-to-frame scale deltas over the
+//     0.06 magnify budget on slow frames, and 25 keeps every phase cell
+//     under 14 px anyway (2500: 4.06 tick8 / 12.43 event4).
+//   Mechanism deviations added while repairing, beyond the brief's text:
+//     - strokeRevPending also arms on a fresh stroke, not only a reversal:
+//       a stroke start is the same catch-up case (bell at rest vs pointer
+//       at speed); without it the leg-start transient alone is 25-40 px.
+//     - the stroke speed estimate divides travel by the lookback actually
+//       achieved (time of the interpolated reference sample), so coarse
+//       real-event steps (30-90 ms) read the stroke average instead of a
+//       dt-floored underestimate or a staircase spike.
+//     - advanceFollow covers the elapsed span in followMaxStepS chunks
+//       (substeps) and spends the row slew once per advance: one 60-90 ms
+//       coalesced frame used to drop the integration tail (63 px of lag
+//       on software) or, without the shared slew budget, move the row
+//       twice as fast per frame.
+//   rowSlewPxPerSec 150 (was 360), rowSlewMaxStepS 50 ms (was one 60 Hz
+//     frame): the cap is now a wall-clock rate, so coalesced frames cannot
+//     sum steps past the row budget; px60 stays under 6 in S5. The cap,
+//     not the 170 ms pushIn curve, bounds how fast a 38 px offset can
+//     open - about 253 ms at 150 px/s - see the row-timing measurement.
 Item {
     id: root
 
@@ -275,6 +329,10 @@ Item {
         duration: root.magInMs
         easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+        onRunningChanged: {
+            if (!running)
+                root.settleFollow()
+        }
     }
     NumberAnimation {
         id: weightOut
@@ -284,19 +342,27 @@ Item {
         duration: root.magOutMs
         easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
+        onRunningChanged: {
+            if (!running)
+                root.settleFollow()
+        }
         onFinished: {
             if (root.hovered)
                 return
             root.magOn = false
             entryIn.stop()
+            pushOut.stop()
+            root.pushWeight = 0
             root.entryWeight = 0
             root.breathIndex = -1
             root.hoverWeight = 0
+            root.settleFollow()
         }
     }
-    // Entry amplitude ramp (round 8): scale, push and lift all read
-    // hoverWeight * entryWeight, so the bulge grows in over 170 ms on the
-    // in-bezier instead of landing at full amplitude.
+    // Entry amplitude ramp (round 8): scale and lift read
+    // hoverWeight * entryWeight (the row push reads pushWeight below), so the
+    // bulge grows in over 170 ms on the in-bezier instead of landing at full
+    // amplitude.
     NumberAnimation {
         id: entryIn
         target: root
@@ -305,6 +371,42 @@ Item {
         duration: root.entryRampMs
         easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+        onRunningChanged: {
+            if (!running)
+                root.settleFollow()
+        }
+    }
+    // Row push amplitude ramp (decoupled from the scale/lift amplitude): the
+    // band's in-curve [0.22,1.0,0.36,1.0] peaks at 4.54x the average slope,
+    // about 17 px per 60 Hz frame at the start for a 38 px offset, far over
+    // the 6 px cap. This curve peaks at 1.29x, so the push opens at
+    // 38 * 1.29 / 170 ms * 16.7 ms = 4.8 px per frame.
+    property real pushWeight: 0
+    NumberAnimation {
+        id: pushIn
+        target: root
+        property: "pushWeight"
+        to: 1
+        duration: root.entryRampMs
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.3, 0.1, 0.7, 0.9, 1.0, 1.0]
+        onRunningChanged: {
+            if (!running)
+                root.settleFollow()
+        }
+    }
+    NumberAnimation {
+        id: pushOut
+        target: root
+        property: "pushWeight"
+        to: 0
+        duration: root.magOutMs
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
+        onRunningChanged: {
+            if (!running)
+                root.settleFollow()
+        }
     }
     // Hysteresis: the return ramp is armed on leave and disarmed on re-entry.
     Timer {
@@ -314,17 +416,25 @@ Item {
         onTriggered: {
             weightIn.stop()
             weightOut.restart()
+            pushIn.stop()
+            pushOut.restart()
         }
     }
     function setHoverWeight(on) {
         if (on) {
             leaveHold.stop()
+            pushOut.stop()
             // Fresh entry only: re-entering during the 140 ms hold or the
             // return keeps entryWeight, so the bulge never collapses.
             if (!root.magOn) {
                 root.entryWeight = 0
+                root.pushWeight = 0
                 entryIn.restart()
             }
+            // pushIn restarts on every entry: from 0 on a fresh entry and
+            // from the current weight on a re-entry, so the row keeps
+            // opening instead of freezing mid-ramp.
+            pushIn.restart()
             root.magOn = true
             weightOut.stop()
             weightIn.restart()
@@ -355,10 +465,8 @@ Item {
     // row push is converging, and stops as soon as both are home, so nothing
     // runs at rest.
     readonly property int followTauSlowMs: 80
-    readonly property int followTauFastMs: 16
+    readonly property int followTauFastMs: 25
     readonly property real followSpeedMaxPxS: 2500
-    // Sim shows the 60 ms default leaves det peak lag 126 px while 30 ms gives
-    // 87 px; D2/D3/D4 pass at both.
     readonly property real speedTauMs: 45
     // Lead seconds = factor * tau(speed): a critically damped follower lags
     // 2*v*tau at constant speed, so a constant 0.025 s lead cancels only 62 px
@@ -374,22 +482,29 @@ Item {
     // average over the last followStrokeWindowS, so a fast stroke is followed
     // at once instead of after the filter ramps up. The speed is only ever
     // raised by the stroke, never lowered.
-    readonly property real followStrokeStartPx: 14
-    readonly property real followStrokeFullPx: 16
+    readonly property real followStrokeStartPx: 13
+    readonly property real followStrokeFullPx: 14
     readonly property real followStrokeHystPx: 2
-    readonly property real followStrokeWindowS: 0.040
+    readonly property real followStrokeWindowS: 0.008
     // Reversal: when the bell moves away from the target its lead is dropped
     // and its velocity decays at followBrakePerS; on a reversal of a full
     // stroke the bell takes the new stroke velocity (followReverseKeep * speed)
     // instead of coasting through the turn. Bounded by followSpeedMaxPxS.
-    readonly property real followBrakePerS: 200
-    readonly property real followReverseKeep: 1
+    readonly property real followBrakePerS: 1500
+    readonly property real followReverseKeep: 3
     readonly property real followMaxStepS: 0.05
     readonly property real followStepCapS: 0.034
+    // Cadence floor: pointer events step the integrator at event rate; a
+    // delivery burst under this many real milliseconds adds no extra step.
+    readonly property real followMinStepMs: 4
+    // Reversal handoff arming window: the handoff may fire any step inside
+    // this many stroke-clock seconds after the reversal is detected, once the
+    // new stroke has built weight. Needed because the single-step flag misses
+    // the window while strokeWt is still 0.
+    readonly property real followRevPendingS: 0.06
     readonly property int entryRampMs: 170
-    readonly property real pushTauMs: 170
-    readonly property real rowSlewPxPerSec: 360
-    readonly property real rowSlewMaxStepS: 1 / 60
+    readonly property real rowSlewPxPerSec: 150
+    readonly property real rowSlewMaxStepS: 0.05
     readonly property real pointerTau: followTauSlowMs / 1000
     property real pointerTo: -10000
     property real pointerV: 0
@@ -402,13 +517,21 @@ Item {
     property real strokeT0: 0
     property real strokeClock: 0
     property real strokeWt: 0
-    property bool strokeRev: false
-    property var strokeHist: []
+    property bool strokeRevPending: false
+    property real strokeRevClock: 0
+    // Stroke history as a ring buffer: two parallel arrays of fixed length,
+    // filled once. strokeHistHead indexes the oldest live sample,
+    // strokeHistCount the live count; the list is capped at 40 samples.
+    property var strokeHistT: new Array(64).fill(0)
+    property var strokeHistX: new Array(64).fill(0)
+    property int strokeHistHead: 0
+    property int strokeHistCount: 0
     property double lastStepMs: 0
     property real entryWeight: 0
     property var pushOff: []
-    property real pushAmp: 0
-    property real pushAmpV: 0
+    // Reused target scratch for stepPush: pushOff only ever holds a fresh
+    // array (a var property needs a new reference to notify), never this one.
+    property var pushScratch: new Array(64)
 
     Timer {
         id: pointerTimer
@@ -416,13 +539,9 @@ Item {
         repeat: true
         running: false
         // Real elapsed dt: the live timers coalesce to the render loop, so a
-        // fixed 0.008 under-integrates.
-        onTriggered: {
-            var now = Date.now()
-            var dt = Math.max(0.001, Math.min(root.followMaxStepS, (now - root.lastStepMs) / 1000))
-            root.lastStepMs = now
-            root.stepPointer(dt)
-        }
+        // fixed 0.008 under-integrates. The timer only carries settle and
+        // push; pointer events step at their own rate through advanceFollow.
+        onTriggered: root.advanceFollow()
     }
     // Pause lands mid-follow as well as at rest: the integrator settles in about
     // 300 ms, so a game taking the output stops it here instead of waiting.
@@ -443,27 +562,63 @@ Item {
     function startFollow() {
         if (!root.shown || pointerTimer.running)
             return
-        root.lastStepMs = Date.now()
+        root.lastStepMs = Date.now() - 8
         pointerTimer.start()
+    }
+    // Integrator steps with the real elapsed dt, at pointer-event rate.
+    // Called from every pointer event and from the 8 ms timer; below
+    // followMinStepMs of real elapsed time it is a no-op. The elapsed span is
+    // covered in chunks of at most followMaxStepS so a long-coalesced frame
+    // drops no integration time; stepPointer's own dtI cap bounds each step.
+    function advanceFollow() {
+        var el = Date.now() - root.lastStepMs
+        if (el < root.followMinStepMs)
+            return
+        root.lastStepMs = Date.now()
+        var total = el
+        var first = true
+        while (el > 0) {
+            var d = Math.min(el, root.followMaxStepS * 1000)
+            // The row slew spends its budget once per advance, on the same
+            // capped dt a single step would have used, so substeps cannot
+            // move the row faster than the wall-clock rate allows.
+            root.stepPointer(Math.max(0.001, d / 1000),
+                             first ? Math.max(0.001, Math.min(total, root.followMaxStepS * 1000) / 1000) : 0.0001)
+            first = false
+            el -= d
+        }
     }
     function resetStroke(x) {
         root.strokeDir = 0
         root.strokeExt = x
-        root.strokeHist = []
+        root.strokeHistHead = 0
+        root.strokeHistCount = 0
         root.strokeWt = 0
-        root.strokeRev = false
+        root.strokeRevPending = false
+        root.strokeRevClock = 0
     }
     // Stroke bookkeeping for one step; returns nothing, raises pointerSpeed
     // through the stroke average when the stroke is a full one.
     function stepStroke(T, dt) {
         root.strokeClock += dt
-        var hist = root.strokeHist
-        hist.push([root.strokeClock, T])
-        while (hist.length > 40)
-            hist.shift()
+        // Ring-buffer push of (strokeClock, T); the list stays capped at 40.
+        var wr = (root.strokeHistHead + root.strokeHistCount) % 64
+        root.strokeHistT[wr] = root.strokeClock
+        root.strokeHistX[wr] = T
+        if (root.strokeHistCount < 40) {
+            root.strokeHistCount++
+        } else {
+            root.strokeHistHead = (root.strokeHistHead + 1) % 64
+        }
         var hyst = root.followStrokeHystPx
         if (root.strokeDir === 0) {
             if (Math.abs(T - root.strokeExt) >= hyst) {
+                // A new stroke is the same handoff case as a reversal: the
+                // bell's old velocity is wrong for the new direction (zero
+                // here), so the pending flag arms it until the stroke weight
+                // opens or the window expires.
+                root.strokeRevPending = true
+                root.strokeRevClock = root.strokeClock
                 root.strokeDir = T > root.strokeExt ? 1 : -1
                 root.strokeStart = root.strokeExt
                 root.strokeT0 = root.strokeClock - dt
@@ -476,7 +631,8 @@ Item {
                 root.strokeExt = T
                 root.strokeExtT = root.strokeClock
             } else if (m < -hyst) {
-                root.strokeRev = true
+                root.strokeRevPending = true
+                root.strokeRevClock = root.strokeClock
                 root.strokeDir = -root.strokeDir
                 root.strokeStart = root.strokeExt
                 root.strokeT0 = root.strokeExtT
@@ -494,30 +650,42 @@ Item {
             return
         var tw0 = Math.max(root.strokeClock - root.followStrokeWindowS, root.strokeT0)
         var tref = root.strokeStart
+        var tTime = root.strokeT0
         if (tw0 > root.strokeT0) {
-            tref = hist[0][1]
-            for (var i = hist.length - 1; i > 0; i--) {
-                if (hist[i - 1][0] <= tw0) {
-                    var a = hist[i - 1]
-                    var b = hist[i]
-                    tref = a[1] + (b[1] - a[1]) * (tw0 - a[0]) / (b[0] - a[0])
+            var head = root.strokeHistHead
+            var cnt = root.strokeHistCount
+            tref = root.strokeHistX[head]
+            tTime = root.strokeHistT[head]
+            for (var i = cnt - 1; i > 0; i--) {
+                var ip = (head + i - 1) % 64
+                if (root.strokeHistT[ip] <= tw0) {
+                    var ic = (head + i) % 64
+                    tref = root.strokeHistX[ip]
+                           + (root.strokeHistX[ic] - root.strokeHistX[ip])
+                             * (tw0 - root.strokeHistT[ip])
+                             / (root.strokeHistT[ic] - root.strokeHistT[ip])
+                    tTime = tw0
                     break
                 }
             }
         }
         var vmax2 = 2 * root.followSpeedMaxPxS
-        var spw = Math.max(-vmax2, Math.min(vmax2, (T - tref) / Math.max(dt, root.strokeClock - tw0)))
+        // The speed estimate is the travel over the lookback actually
+        // achieved (tTime), divided by that span: on coarse real-event steps
+        // the history is sparse, so this reads the average over the samples
+        // that exist instead of spiking on the staircase or sinking on a
+        // dt-floored span.
+        var spw = Math.max(-vmax2, Math.min(vmax2, (T - tref) / Math.max(0.0005, root.strokeClock - tTime)))
         var sp = root.pointerSpeed
         if (Math.abs(spw) > Math.abs(sp) || spw * sp < 0)
             root.pointerSpeed = sp + wt * (spw - sp)
     }
-    function stepPointer(dt) {
+    function stepPointer(dt, pushDt) {
         var T = root.pointerTo
         var vmax = root.followSpeedMaxPxS
         var raw = Math.max(-2 * vmax, Math.min(2 * vmax, (T - root.pointerLast) / dt))
         root.pointerLast = T
         root.pointerSpeed += (raw - root.pointerSpeed) * (1 - Math.exp(-dt * 1000 / root.speedTauMs))
-        root.strokeRev = false
         root.strokeWt = 0
         root.stepStroke(T, dt)
         var sp = root.pointerSpeed
@@ -533,8 +701,17 @@ Item {
         var dtI = Math.min(dt, root.followStepCapS)
         if (away)
             v0 *= Math.exp(-dtI * root.followBrakePerS)
-        if (root.strokeRev && root.strokeWt > 0 && Math.abs(sp) > 200)
-            v0 = Math.max(-vmax, Math.min(vmax, root.followReverseKeep * sp))
+        if (root.strokeRevPending && root.strokeClock - root.strokeRevClock > root.followRevPendingS)
+            root.strokeRevPending = false
+        if (root.strokeRevPending && root.strokeWt > 0 && Math.abs(sp) > 200) {
+            // Generous clamp: the position clip below bounds the bell at T,
+            // so the handoff velocity only decides how much of a coalesced
+            // event's travel (up to ~115 px at 2500 px/s) the snap covers in
+            // one step. A vmax-scale clamp leaves a ~30 px residual on slow
+            // frames.
+            v0 = Math.max(-4 * vmax, Math.min(4 * vmax, root.followReverseKeep * sp))
+            root.strokeRevPending = false
+        }
         var c = v0 + w * (x0 - Te)
         var e = Math.exp(-w * dtI)
         var x1 = Te + (x0 - Te + c * dtI) * e
@@ -558,13 +735,42 @@ Item {
         }
         root.pointerX = x1
         root.pointerV = v1
-        var pushDone = root.stepPush(dtI)
-        if (home && pushDone)
+        // The row slew spends the real elapsed dt (already capped at
+        // followMaxStepS by the caller, or pushed once per advance), so
+        // lim = rowSlewPxPerSec * dt tracks wall time.
+        var pushDone = root.stepPush(pushDt === undefined ? dt : pushDt)
+        // Stop when the bell is parked on the target, the row push is
+        // converged and no ramp can still move the row. Hovering at rest is
+        // still idle: the timer must not run just because magOn is engaged.
+        var idle = !weightIn.running && !weightOut.running
+                   && !entryIn.running && !pushIn.running && !pushOut.running
+        if (home && pushDone && idle)
             pointerTimer.stop()
+    }
+    // Settle check called the moment any ramp finishes: if the pointer is
+    // home and every animation is stopped, snap the offsets onto the exact
+    // targets and stop the timer on this event, not one tick later.
+    function settleFollow() {
+        if (!pointerTimer.running)
+            return
+        if (root.pointerX !== root.pointerTo || root.pointerV !== 0)
+            return
+        if (weightIn.running || weightOut.running || entryIn.running
+            || pushIn.running || pushOut.running)
+            return
+        if (root.pushGap() !== 0)
+            return
+        var n = root.count
+        var t = new Array(n)
+        for (var i = 0; i < n; i++)
+            t[i] = root.pushTarget(i)
+        root.pushOff = t
+        pointerTimer.stop()
     }
     function trackPointer(x) {
         root.pointerTo = x
         root.startFollow()
+        root.advanceFollow()
     }
     function snapPointer(x) {
         pointerTimer.stop()
@@ -579,10 +785,12 @@ Item {
     // Neighbour push: a state vector eased toward the target offsets, capped at
     // rowSlewPxPerSec. The whole vector contracts uniformly each step, so the
     // left and right halves stay mirrored while the row opens or closes.
+    // The amplitude is pushWeight, driven by the pushIn/pushOut bezier ramps;
+    // the scale and lift amplitudes keep reading hoverWeight * entryWeight.
     function pushTarget(i) {
         if (!root.magOn)
             return 0
-        return root.hoverWeight * root.entryWeight * root.shiftAt(root.pitchOf(i))
+        return root.pushWeight * root.shiftAt(root.pitchOf(i))
     }
     function pushGap() {
         var m = 0
@@ -594,10 +802,9 @@ Item {
         }
         return m
     }
-    // Amplitude of the push pattern: hoverWeight * entryWeight, or 0 while the
-    // magnification is off.
+    // Amplitude of the push pattern: pushWeight while the magnification is on.
     function pushAmpTarget() {
-        return root.magOn ? root.hoverWeight * root.entryWeight : 0
+        return root.magOn ? root.pushWeight : 0
     }
     function stepPush(dt) {
         var n = root.count
@@ -606,58 +813,38 @@ Item {
         // The override is a tests-only parking hook: it bypasses the easing
         // and the slew so a parked bell lands on the target offsets at once.
         var parked = root.hoverIndexOverride >= 0
-        // Easing: the amplitude follows its target as a critically damped
-        // spring (pushTauMs), so a row that opens or closes leaves rest with
-        // zero velocity and glides to its offsets instead of riding the slew
-        // cap. The pattern itself (which tile goes where) stays exact.
-        var a0 = root.pushAmp
-        var av = root.pushAmpV
-        var ampDone = true
-        if (parked) {
-            a0 = amp
-            av = 0
-        } else if (Math.abs(a0 - amp) < 0.0005 && Math.abs(av) < 0.01) {
-            a0 = amp
-            av = 0
-        } else {
-            var w = 1000 / root.pushTauMs
-            var c = av + w * (a0 - amp)
-            var e = Math.exp(-w * dt)
-            var a1 = amp + (a0 - amp + c * dt) * e
-            av = (av - c * w * dt) * e
-            a0 = a1
-            ampDone = false
-        }
-        root.pushAmp = a0
-        root.pushAmpV = av
-        var tgt = []
+        var a0 = amp
+        var tgt = root.pushScratch
+        if (tgt.length < n)
+            tgt.length = n
         var mx = 0
         for (var i = 0; i < n; i++) {
             var t = root.magOn ? a0 * root.shiftAt(root.pitchOf(i)) : 0
-            tgt.push(t)
+            tgt[i] = t
             var d = Math.abs(t - (i < cur.length ? cur[i] : 0))
             if (d > mx)
                 mx = d
         }
         if (parked) {
             if (mx > 0 || cur.length !== n)
-                root.pushOff = tgt
-            return true
+                root.pushOff = tgt.slice(0, n)
+            return !(weightIn.running || weightOut.running
+                     || entryIn.running || pushIn.running || pushOut.running)
         }
         var lim = root.rowSlewPxPerSec * Math.min(dt, root.rowSlewMaxStepS)
         // Landing writes the exact target, so converged offsets are
-        // bit-identical to hoverWeight * entryWeight * shiftAt and mirrored
-        // neighbours stay mirrored.
+        // bit-identical to pushWeight * shiftAt and mirrored neighbours stay
+        // mirrored.
         if (mx <= lim) {
             if (mx > 0 || cur.length !== n)
-                root.pushOff = tgt
-            return ampDone
+                root.pushOff = tgt.slice(0, n)
+            return true
         }
         var lam = lim / mx
-        var out = []
+        var out = new Array(n)
         for (var k = 0; k < n; k++) {
             var c0 = k < cur.length ? cur[k] : 0
-            out.push(c0 + lam * (tgt[k] - c0))
+            out[k] = c0 + lam * (tgt[k] - c0)
         }
         root.pushOff = out
         return false
@@ -670,11 +857,11 @@ Item {
     }
     onHoverWeightChanged: root.kickFollow()
     onEntryWeightChanged: root.kickFollow()
+    onPushWeightChanged: root.kickFollow()
+    onMagOnChanged: root.kickFollow()
     onHoverIndexOverrideChanged: root.kickFollow()
     onCountChanged: {
         root.pushOff = []
-        root.pushAmp = 0
-        root.pushAmpV = 0
         root.kickFollow()
     }
 
