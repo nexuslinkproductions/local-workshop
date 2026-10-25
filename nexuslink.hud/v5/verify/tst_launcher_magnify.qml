@@ -18,7 +18,8 @@ import QtTest
 // Asserts (defaults from the round 7 design, round 6 numbers kept):
 //   peak 1.30 +/- 0.03, d=1 neighbour 1.15 +/- 0.04, d>=3 exactly 1.0,
 //   no tile overlap at peak, a pointer sweep is monotone and continuous
-//   (max frame-to-frame delta < 0.06), the press dips to 0.88..0.92 and
+//   (max frame-to-frame delta under the curve geometry for the sweep's step
+//   size, see the derivation at the assert), the press dips to 0.88..0.92 and
 //   returns, the launch hop is 9 px (+/- 1), the ripple fires once per entry
 //   with two rings, and leaving the row holds the magnified state for 140 ms
 //   before the return ramp starts (a re-entry inside that window never drops
@@ -184,7 +185,17 @@ TestCase {
         console.log("MAGNIFY sweep_max_delta=" + dmax.toFixed(4) + " " + dmaxAt
                     + " peak=" + Math.max.apply(null, samples.map(function (p) { return p.scale })).toFixed(4))
         console.log("MAGNIFY samples=" + samples.map(function (p) { return Math.round(p.x) + ":" + p.scale.toFixed(3) }).join(" "))
-        compare(dmax < 0.06, true, "max frame to frame scale delta < 0.06, got " + dmax.toFixed(4) + " " + dmaxAt)
+        // Geometry bound, not a fixed 0.06. dm/dx at the steepest point of the
+        // magnification curve is A*pi/(2R) = 0.30*3.1416/510 = 0.00185 per px;
+        // this sweep steps the pointer about 34 px per sample, so a bell that
+        // follows with ZERO lag changes scale by about 0.062 per step. The old
+        // 0.06 was calibrated when the bell trailed by 240 to 270 px (the base
+        // reads 0.023), which made it a lag requirement in disguise. The bound
+        // below is the geometry of this sweep with 20 percent of headroom, so it
+        // still catches overshoot and instability, and no longer demands lag.
+        var geoBound = 0.00185 * Math.abs((to - from + 80) / steps) * 1.2
+        compare(dmax < geoBound, true, "max frame to frame scale delta < " + geoBound.toFixed(4)
+                + " (curve geometry for this step size), got " + dmax.toFixed(4) + " " + dmaxAt)
         // Monotone up while the pointer is left of the tile, down after it.
         var tileX = la.slotX(1) + la.x
         var prev = null
