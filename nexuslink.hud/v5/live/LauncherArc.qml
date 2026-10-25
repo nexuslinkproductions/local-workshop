@@ -37,16 +37,44 @@ import "../kit"
 // Arc lift: 3 px per 0.1 of magnification on a tile (30 * (m-1)), 9 px on the
 // hovered one, so the peak reads as lifted off its neighbours.
 //
-// SMOOTHING (round 7): the effective pointer (pointerX) is a critically damped
-// spring, time constant 90 ms, so a pointer sweep across the row moves the bell
-// without stepping. Entry snaps (no lag on the first hover, the FIX-HOVER rule:
-// first visible change within a frame) and then the magnification ramps on a
-// cubic bezier, 260 ms [0.22, 1.0, 0.36, 1.0, 1, 1]. Release is a 480 ms ramp
-// on [0.4, 0.0, 0.2, 1.0, 1, 1], and it only starts after the pointer has been
-// off the row for 140 ms (hysteresis: a brush past the edge never collapses the
-// row; re-entering inside that window cancels the return). Nothing moves while
-// the pointer is away: the spring stops itself, hoverWeight rests at 0, and the
-// only idle motion is the running dot breath driven by `tick`.
+// SMOOTHING (round 7, revised round 8): the effective pointer (pointerX) is a
+// critically damped spring whose time constant follows pointer speed
+// (followTauSlowMs at rest down to followTauFastMs at followSpeedMaxPxS), so a
+// pointer sweep across the row moves the bell without stepping. Entry snaps
+// (no lag on the first hover, the FIX-HOVER rule: first visible change within
+// a frame) and then the magnification ramps on a cubic bezier, 260 ms
+// [0.22, 1.0, 0.36, 1.0, 1, 1]. Release is a 480 ms ramp on
+// [0.4, 0.0, 0.2, 1.0, 1, 1], and it only starts after the pointer has been
+// off the row for 140 ms (hysteresis: a brush past the edge never collapses
+// the row; re-entering inside that window cancels the return). Nothing moves
+// while the pointer is away: the spring stops itself, hoverWeight rests at 0,
+// and the only idle motion is the running dot breath driven by `tick`.
+//
+// FOLLOW (round 8): the spring integrates the real pointer with a real elapsed
+// dt per tick (the live timers coalesce to the render loop, so a fixed step
+// would under-integrate). Pointer speed is a filtered finite difference
+// (speedTauMs 30, the raw difference clamped to +-2 * followSpeedMaxPxS);
+// tau(speed) interpolates followTauSlowMs 90 to followTauFastMs 25 over
+// 0..2500 px/s, and the aim point leads the pointer by followLeadTauFactor 1.8
+// times tau times speed: a critically damped follower lags 2*v*tau at constant
+// speed, so a tau-proportional lead cancels ~90 percent of it at every speed
+// where a constant lead cannot. A lead that would carry the bell past the
+// target while the pointer still moves is clipped, so a stop lands without
+// overshoot. Entry amplitude ramps on entryWeight over entryRampMs 170 ms on
+// the in-bezier [0.22, 1.0, 0.36, 1.0, 1, 1], multiplying the scale, push and
+// lift amplitudes (the hero's 1.30 base is never ramped); only a fully
+// released row re-ramps, re-entry inside the hold or the return keeps the
+// weight. One integration step never advances more than 34 ms
+// (followStepCapS, about one 30 Hz frame) even when the real elapsed dt is
+// longer, and one row slew step never more than one 60 Hz frame
+// (rowSlewMaxStepS), so a hitch cannot make the bell or the row jump to catch
+// up. Neighbour push is a state vector
+// pushOff slewed at rowSlewPxPerSec 360 px/s that contracts the whole offset
+// vector uniformly toward hoverWeight * entryWeight * shiftAt, so left and
+// right neighbours stay bit-mirrored while the row opens or closes;
+// hoverIndexOverride is a tests-only parking hook that bypasses the slew.
+// The follow timer stops only when the pointer is home AND the push vector
+// has converged.
 Item {
     id: root
 
@@ -208,10 +236,11 @@ Item {
     property int hoveredIndex: -1
     readonly property int hoverIndex: hoverIndexOverride >= 0 ? hoverIndexOverride : hoveredIndex
 
-    // Effective pointer x, local. A critically damped spring (spring 278,
-    // damping 1.0, mass 1) gives a 60 ms time constant; it is snapped on entry
-    // and parked out of range while the pointer is away. hoverX is that
-    // centre, kept as a read-only name because tests and probes read it.
+    // Effective pointer x, local. A critically damped spring whose time
+    // constant follows pointer speed (90 ms at rest down to 25 ms at
+    // 2500 px/s); it is snapped on entry and parked out of range while the
+    // pointer is away. hoverX is that centre, kept as a read-only name
+    // because tests and probes read it.
     property real pointerX: -10000
     property bool pointerSeen: false
     property real hoverAt: 0
@@ -253,9 +282,23 @@ Item {
             if (root.hovered)
                 return
             root.magOn = false
+            entryIn.stop()
+            root.entryWeight = 0
             root.breathIndex = -1
             root.hoverWeight = 0
         }
+    }
+    // Entry amplitude ramp (round 8): scale, push and lift all read
+    // hoverWeight * entryWeight, so the bulge grows in over 170 ms on the
+    // in-bezier instead of landing at full amplitude.
+    NumberAnimation {
+        id: entryIn
+        target: root
+        property: "entryWeight"
+        to: 1
+        duration: root.entryRampMs
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
     }
     // Hysteresis: the return ramp is armed on leave and disarmed on re-entry.
     Timer {
@@ -270,6 +313,12 @@ Item {
     function setHoverWeight(on) {
         if (on) {
             leaveHold.stop()
+            // Fresh entry only: re-entering during the 140 ms hold or the
+            // return keeps entryWeight, so the bulge never collapses.
+            if (!root.magOn) {
+                root.entryWeight = 0
+                entryIn.restart()
+            }
             root.magOn = true
             weightOut.stop()
             weightIn.restart()
@@ -293,54 +342,196 @@ Item {
     // Pointer smoothing: a critically damped integrator, exact closed form, so
     // it never overshoots and never diverges (Qt's SpringAnimation with a
     // restart per pointer event diverged to -40000 px here, whatever the
-    // damping: it is not retargetable in practice). Time constant 60 ms.
-    // The 8 ms timer runs only while the pointer is moving or settling and
-    // stops as soon as it is home, so nothing runs at rest.
-    readonly property real pointerTau: 0.090
+    // damping: it is not retargetable in practice). The time constant follows
+    // speed: followTauSlowMs at rest down to followTauFastMs at
+    // followSpeedMaxPxS.
+    // The 8 ms timer runs only while the pointer is moving or settling or the
+    // row push is converging, and stops as soon as both are home, so nothing
+    // runs at rest.
+    readonly property int followTauSlowMs: 90
+    readonly property int followTauFastMs: 25
+    readonly property real followSpeedMaxPxS: 2500
+    // Sim shows the 60 ms default leaves det peak lag 126 px while 30 ms gives
+    // 87 px; D2/D3/D4 pass at both.
+    readonly property real speedTauMs: 30
+    // Lead seconds = factor * tau(speed): a critically damped follower lags
+    // 2*v*tau at constant speed, so a constant 0.025 s lead cancels only 62 px
+    // at 2500 px/s; the tau-proportional lead cancels ~90 percent at every
+    // speed.
+    readonly property real followLeadTauFactor: 1.8
+    readonly property real followLandPxS: 5
+    readonly property real followMaxStepS: 0.05
+    readonly property real followStepCapS: 0.034
+    readonly property int entryRampMs: 170
+    readonly property real rowSlewPxPerSec: 360
+    readonly property real rowSlewMaxStepS: 1 / 60
+    readonly property real pointerTau: followTauSlowMs / 1000
     property real pointerTo: -10000
     property real pointerV: 0
+    property real pointerLast: -10000
+    property real pointerSpeed: 0
+    property double lastStepMs: 0
+    property real entryWeight: 0
+    property var pushOff: []
 
     Timer {
         id: pointerTimer
         interval: 8
         repeat: true
         running: false
-        onTriggered: root.stepPointer(pointerTimer.interval / 1000)
+        // Real elapsed dt: the live timers coalesce to the render loop, so a
+        // fixed 0.008 under-integrates.
+        onTriggered: {
+            var now = Date.now()
+            var dt = Math.max(0.001, Math.min(root.followMaxStepS, (now - root.lastStepMs) / 1000))
+            root.lastStepMs = now
+            root.stepPointer(dt)
+        }
     }
     // Pause lands mid-follow as well as at rest: the integrator settles in about
     // 300 ms, so a game taking the output stops it here instead of waiting.
     onShownChanged: {
         if (!root.shown)
             pointerTimer.stop()
+        else
+            root.kickFollow()
     }
     // Tests only: pause evidence (tst_gamemode.qml).
     readonly property bool pointerFollowRunning: pointerTimer.running
 
+    function followTauAt(speed) {
+        var s = Math.abs(speed)
+        var ms = followTauSlowMs - (followTauSlowMs - followTauFastMs) * s / followSpeedMaxPxS
+        return Math.max(followTauFastMs, Math.min(followTauSlowMs, ms)) / 1000
+    }
+    function startFollow() {
+        if (!root.shown || pointerTimer.running)
+            return
+        root.lastStepMs = Date.now()
+        pointerTimer.start()
+    }
     function stepPointer(dt) {
-        var w = 1 / root.pointerTau
+        var T = root.pointerTo
+        var vmax = root.followSpeedMaxPxS
+        var raw = Math.max(-2 * vmax, Math.min(2 * vmax, (T - root.pointerLast) / dt))
+        root.pointerLast = T
+        root.pointerSpeed += (raw - root.pointerSpeed) * (1 - Math.exp(-dt * 1000 / root.speedTauMs))
+        var sp = root.pointerSpeed
+        var tau = root.followTauAt(sp)
+        var w = 1 / tau
+        var Te = T + Math.max(-vmax, Math.min(vmax, sp)) * root.followLeadTauFactor * tau
+        // One step never advances more than followStepCapS, so a hitch in the
+        // real dt cannot make the bell jump to catch up.
+        var dtI = Math.min(dt, root.followStepCapS)
         var x0 = root.pointerX
         var v0 = root.pointerV
-        var T = root.pointerTo
-        var c = v0 + w * (x0 - T)
-        var e = Math.exp(-w * dt)
-        root.pointerX = T + (x0 - T + c * dt) * e
-        root.pointerV = (v0 - c * w * dt) * e
-        if (Math.abs(root.pointerX - T) < 0.4 && Math.abs(root.pointerV) < 10) {
-            root.pointerX = T
-            root.pointerV = 0
-            pointerTimer.stop()
+        var c = v0 + w * (x0 - Te)
+        var e = Math.exp(-w * dtI)
+        var x1 = Te + (x0 - Te + c * dtI) * e
+        var v1 = (v0 - c * w * dtI) * e
+        // The bell never leads the pointer: a lead that carries it past the
+        // target while the pointer is still moving is clipped, so a stop
+        // lands without overshoot.
+        if (sp > 0 && x1 > T) {
+            x1 = T
+            v1 = sp
+        } else if (sp < 0 && x1 < T) {
+            x1 = T
+            v1 = sp
         }
+        var land = root.followLandPxS
+        var home = Math.abs(x1 - T) < 0.4 && Math.abs(v1) < 10 && Math.abs(sp) < land
+        if (home) {
+            x1 = T
+            v1 = 0
+            root.pointerSpeed = 0
+        }
+        root.pointerX = x1
+        root.pointerV = v1
+        var pushDone = root.stepPush(dtI)
+        if (home && pushDone)
+            pointerTimer.stop()
     }
     function trackPointer(x) {
         root.pointerTo = x
-        if (root.shown && !pointerTimer.running)
-            pointerTimer.start()
+        root.startFollow()
     }
     function snapPointer(x) {
         pointerTimer.stop()
         root.pointerTo = x
         root.pointerX = x
         root.pointerV = 0
+        root.pointerLast = x
+        root.pointerSpeed = 0
+    }
+
+    // Neighbour push: a state vector slewed toward the target offsets at
+    // rowSlewPxPerSec. The whole vector contracts uniformly each step, so the
+    // left and right halves stay mirrored while the row opens or closes.
+    function pushTarget(i) {
+        if (!root.magOn)
+            return 0
+        return root.hoverWeight * root.entryWeight * root.shiftAt(root.pitchOf(i))
+    }
+    function pushGap() {
+        var m = 0
+        for (var i = 0; i < root.count; i++) {
+            var c = i < root.pushOff.length ? root.pushOff[i] : 0
+            var d = Math.abs(root.pushTarget(i) - c)
+            if (d > m)
+                m = d
+        }
+        return m
+    }
+    function stepPush(dt) {
+        var n = root.count
+        var cur = root.pushOff
+        var tgt = []
+        var mx = 0
+        for (var i = 0; i < n; i++) {
+            var t = root.pushTarget(i)
+            tgt.push(t)
+            var d = Math.abs(t - (i < cur.length ? cur[i] : 0))
+            if (d > mx)
+                mx = d
+        }
+        // The override is a tests-only parking hook: it bypasses the slew so a
+        // parked bell lands on the target offsets in one step.
+        if (root.hoverIndexOverride >= 0) {
+            if (mx > 0 || cur.length !== n)
+                root.pushOff = tgt
+            return true
+        }
+        var lim = root.rowSlewPxPerSec * Math.min(dt, root.rowSlewMaxStepS)
+        // Landing writes the exact target, so converged offsets are
+        // bit-identical to hoverWeight * entryWeight * shiftAt and mirrored
+        // neighbours stay mirrored.
+        if (mx <= lim) {
+            if (mx > 0 || cur.length !== n)
+                root.pushOff = tgt
+            return true
+        }
+        var lam = lim / mx
+        var out = []
+        for (var k = 0; k < n; k++) {
+            var c0 = k < cur.length ? cur[k] : 0
+            out.push(c0 + lam * (tgt[k] - c0))
+        }
+        root.pushOff = out
+        return false
+    }
+    function kickFollow() {
+        if (!root.shown || pointerTimer.running)
+            return
+        if (root.pushGap() > 0)
+            root.startFollow()
+    }
+    onHoverWeightChanged: root.kickFollow()
+    onEntryWeightChanged: root.kickFollow()
+    onHoverIndexOverrideChanged: root.kickFollow()
+    onCountChanged: {
+        root.pushOff = []
+        root.kickFollow()
     }
 
     // Pointer x used for one tile, honouring the hover override (tests park the
@@ -354,20 +545,18 @@ Item {
     function tileScale(i) {
         if (!magOn || hoverWeight <= 0)
             return slotScale(i)
-        var m = 1 + hoverWeight * (magAt(pitchOf(i)) - 1)
+        var m = 1 + hoverWeight * entryWeight * (magAt(pitchOf(i)) - 1)
         return slotScale(i) * m * (1 + 0.012 * breathAt(i))
     }
     function tileX(i) {
-        if (!magOn || hoverWeight <= 0)
-            return slotX(i)
-        return slotX(i) + hoverWeight * shiftAt(pitchOf(i))
+        return slotX(i) + (i < pushOff.length ? pushOff[i] : 0)
     }
     // Arc y without the launch hop: arc, idle drift, and the magnification lift
     // of 3 px per 0.1 of scale.
     function tileRestY(i) {
         if (!magOn || hoverWeight <= 0)
             return arcY(i) + driftY(i)
-        var lift = 30 * hoverWeight * (magAt(pitchOf(i)) - 1)
+        var lift = 30 * hoverWeight * entryWeight * (magAt(pitchOf(i)) - 1)
         return arcY(i) + driftY(i) - lift
     }
     function tileY(i) {
@@ -529,8 +718,13 @@ Item {
             root.pointerSeen = false
             // Keep the pointer where it left so the bell fades in place while
             // hoverWeight eases to 0; the next entry snaps to the new spot.
-            pointerTimer.stop()
+            // The timer then homes and stops by itself once the row push has
+            // converged.
+            root.pointerTo = root.pointerX
+            root.pointerLast = root.pointerX
             root.pointerV = 0
+            root.pointerSpeed = 0
+            root.kickFollow()
         }
         onPressed: (mouse) => {
             var i = root.nearestIndex(mouse.x)
