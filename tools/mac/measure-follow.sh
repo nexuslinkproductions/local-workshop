@@ -68,9 +68,17 @@ echo
 echo "test exit code: $test_rc (expected non-zero on the unfixed code)"
 echo
 
+echo "== FOLLOWD deterministic cases =="
+followd_probe=$(grep -c 'FOLLOWD ' "$plog" 2>/dev/null || true)
+followd_test=$(grep -c 'FOLLOWD ' "$tlog" 2>/dev/null || true)
+grep -o 'FOLLOWD .*' "$plog" 2>/dev/null || true
+echo
+echo "FOLLOWD lines: probe=$followd_probe test=$followd_test"
+echo
+
 if [ $probe_rc -ne 0 ]; then
     echo "RESULT: probe failed rc=$probe_rc test_rc=$test_rc"
     exit 1
 fi
-echo "RESULT: probe ok, test_rc=$test_rc logs=$logs"
+echo "RESULT: probe ok, test_rc=$test_rc followd=$followd_probe logs=$logs"
 exit 0
