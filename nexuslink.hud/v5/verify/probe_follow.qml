@@ -311,6 +311,193 @@ TestCase {
             console.log("FOLLOW trace case=" + tag + " truncated=" + (ftrace.length - cap))
     }
 
+    // ---- deterministic integrator harness (lane H2) ------------------------
+    //
+    // Drives the band's own public follow functions, never the OS pointer and
+    // never a rendered frame: pointerTo is moved by exact amounts and
+    // stepPointer advances the integrator one 8 ms tick per call. snapPointer
+    // resets each case and stops pointerTimer, so stepPointer only ever runs
+    // with the timer stopped: these numbers are the algorithm, not the
+    // host's ~31 ms QML timer granularity. Identical block in both files.
+
+    // one simulated 8 ms tick, never a rendered frame
+    function tick8() { la.stepPointer(0.008) }
+
+    // Step until lagNow() < lim or the tick cap; returns ticks used.
+    function detStepUntil(lim, cap) {
+        var n = 0
+        while (lagNow() >= lim && n < cap) {
+            tick8()
+            n++
+        }
+        return n
+    }
+
+    // Move the target from pos to end at v px/s, one tick per v*0.008 px of
+    // travel (the last tick clamps on the slot). Records lag after every
+    // tick; samples in the last third of the pass feed acc.sum/maxTail,
+    // every sample feeds acc.peak.
+    function detPass(pos, end, v, acc) {
+        var step = v * 0.008
+        var dir = end >= pos ? 1 : -1
+        var n = Math.ceil(Math.abs(end - pos) / step)
+        var tail = Math.floor(n * 2 / 3)
+        for (var t = 0; t < n; t++) {
+            pos += dir * step
+            if ((dir > 0 && pos > end) || (dir < 0 && pos < end))
+                pos = end
+            la.pointerTo = pos
+            tick8()
+            var l = lagNow()
+            if (l > acc.peak)
+                acc.peak = l
+            if (t >= tail) {
+                acc.sum += l
+                acc.cnt++
+                if (l > acc.maxTail)
+                    acc.maxTail = l
+            }
+        }
+        return pos
+    }
+
+    // D1 LAG-DET: pointer at the centre slot, settle it home, then a warm-up
+    // leg to the left edge slot and 2 passes across the 5 slots at v px/s.
+    // Steady-state lag = mean and max over the last third of each pass;
+    // lagPeak = max over the whole run including the warm-up.
+    function runLagDet(v) {
+        var ci = la.centreIndex
+        var lo = la.slotX(ci - 2)
+        var hi = la.slotX(ci + 2)
+        la.snapPointer(la.slotX(ci))
+        detStepUntil(0.4, 2000)
+        var acc = { peak: 0, sum: 0, cnt: 0, maxTail: 0 }
+        var pos = detPass(la.slotX(ci), lo, v, acc)
+        acc.sum = 0
+        acc.cnt = 0
+        acc.maxTail = 0
+        pos = detPass(pos, hi, v, acc)
+        pos = detPass(pos, lo, v, acc)
+        var mean = acc.cnt > 0 ? acc.sum / acc.cnt : 0
+        console.log("FOLLOWD lag v=" + v
+                    + " lagMean=" + mean.toFixed(2)
+                    + " lagMax=" + acc.maxTail.toFixed(2)
+                    + " lagPeak=" + acc.peak.toFixed(2))
+        return { lagMean: mean, lagMax: acc.maxTail, lagPeak: acc.peak }
+    }
+
+    // D2 SETTLE-DET: sweep at v px/s for half a pass, freeze pointerTo, then
+    // tick until lag < 0.05*startLag AND lag < 1 px. settle95 and settleHard
+    // (lag <= 0.4) are integer ms = ticks * 8.
+    function runSettleDet(v) {
+        var ci = la.centreIndex
+        var lo = la.slotX(ci - 2)
+        var hi = la.slotX(ci + 2)
+        la.snapPointer(lo)
+        var step = v * 0.008
+        var warm = Math.floor((hi - lo) / step / 2)
+        var pos = lo
+        for (var t = 0; t < warm; t++) {
+            pos += step
+            la.pointerTo = pos
+            tick8()
+        }
+        var startLag = lagNow()
+        var t95 = -1
+        var tHard = -1
+        var n = 0
+        while ((t95 < 0 || tHard < 0) && n < 4000) {
+            tick8()
+            n++
+            var l = lagNow()
+            if (tHard < 0 && l <= 0.4)
+                tHard = n * 8
+            if (t95 < 0 && l < 0.05 * startLag && l < 1)
+                t95 = n * 8
+        }
+        console.log("FOLLOWD settle v" + v
+                    + " settle95=" + t95
+                    + " settleHard=" + tHard)
+        return { settle95: t95, settleHard: tHard, startLag: startLag }
+    }
+
+    // D3 OVERSHOOT-DET: from home, move pointerTo by dx in one tick and tick
+    // until the integrator snaps home. overshootPct = max(pointerX - target)
+    // as a percent of dx (signed: negative means it never reached target).
+    // monotone = false on any reversal of the pointerX direction.
+    function runStepDet(dx) {
+        var home = la.slotX(la.centreIndex)
+        la.snapPointer(home)
+        var target = home + dx
+        la.pointerTo = target
+        var over = -1000000
+        var prev = la.pointerX
+        var monotone = true
+        var n = 0
+        while (la.pointerX !== target && n < 4000) {
+            tick8()
+            n++
+            var x = la.pointerX
+            var d = x - prev
+            if (d !== 0 && (d > 0) !== (dx > 0))
+                monotone = false
+            if (x - target > over)
+                over = x - target
+            prev = x
+        }
+        var pct = over / dx * 100
+        console.log("FOLLOWD step overshootPct=" + pct.toFixed(2)
+                    + " monotone=" + (monotone ? "true" : "false"))
+        return { overshootPct: pct, monotone: monotone }
+    }
+
+    // D4 PAUSE-DET: sweep at v, freeze pointerTo mid-pass, sample lag every
+    // tick for 200 ticks. jitterPx = maximum lag increase between
+    // consecutive ticks (negative means the decay never reversed);
+    // landed = lag <= 0.4 px after the 200.
+    function runPauseDet(v) {
+        var ci = la.centreIndex
+        var lo = la.slotX(ci - 2)
+        var hi = la.slotX(ci + 2)
+        la.snapPointer(lo)
+        var step = v * 0.008
+        var warm = Math.floor((hi - lo) / step / 2)
+        var pos = lo
+        for (var t = 0; t < warm; t++) {
+            pos += step
+            la.pointerTo = pos
+            tick8()
+        }
+        var prevLag = lagNow()
+        var jitter = -1000000
+        for (var i = 0; i < 200; i++) {
+            tick8()
+            var l = lagNow()
+            if (l - prevLag > jitter)
+                jitter = l - prevLag
+            prevLag = l
+        }
+        var landed = lagNow() <= 0.4
+        console.log("FOLLOWD pause jitterPx=" + jitter.toFixed(2)
+                    + " landed=" + (landed ? "true" : "false"))
+        return { jitterPx: jitter, landed: landed }
+    }
+
+    // D1..D5 driver: same deterministic code path for every build. D5 prints
+    // right after the D2 settle lands. Ends with restBand so the band is
+    // back at rest for whatever runs next.
+    function runDetAll() {
+        runLagDet(400)      // D1
+        runLagDet(1200)     // D1
+        runLagDet(2500)     // D1
+        runSettleDet(1200)  // D2
+        // D5 STOP-DET: after the settle lands, the follow timer is stopped.
+        console.log("FOLLOWD stop running=" + (la.pointerFollowRunning ? "true" : "false"))
+        runStepDet(100)     // D3
+        runPauseDet(1200)   // D4
+        restBand()
+    }
+
     // ---- cases -------------------------------------------------------------
 
     // S1..S3: enter at the centre slot, sweep slots centreIndex-2..+2,
@@ -472,6 +659,7 @@ TestCase {
         runEntry("right", 2000, "S6")
         runExit(2000, "S7")
         runIdle()         // S8
+        runDetAll()       // D1..D5 deterministic integrator cases
 
         var ps = periodStats()
         console.log("FOLLOW frame period_med=" + ps.med.toFixed(2)
