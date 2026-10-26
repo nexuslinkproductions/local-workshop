@@ -1,0 +1,36 @@
+{
+ "dirs": [
+  {
+   "path": "/home/nexuslink/.cache/uv",
+   "sizeB": 18400000000
+  },
+  {
+   "path": "/home/nexuslink/.local/share/Steam",
+   "sizeB": 9100000000
+  },
+  {
+   "path": "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS",
+   "sizeB": 6400000000
+  },
+  {
+   "path": "/home/nexuslink/.cache/ms-playwright",
+   "sizeB": 3100000000
+  },
+  {
+   "path": "/home/nexuslink/Downloads",
+   "sizeB": 2400000000
+  },
+  {
+   "path": "/home/nexuslink/.local/share/containers",
+   "sizeB": 1800000000
+  },
+  {
+   "path": "/home/nexuslink/.config",
+   "sizeB": 640000000
+  },
+  {
+   "path": "/home/nexuslink/Videos",
+   "sizeB": 410000000
+  }
+ ]
+}

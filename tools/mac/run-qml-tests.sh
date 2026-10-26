@@ -73,7 +73,7 @@ printf 'import "file://%s"\n%s {\n}\n' "$(dirname -- "$adapter")" "$(basename --
 # popup it opens is the shared component held by tst_job_detail.
 suites=(tst_input_clicks tst_explorer tst_crew_list tst_job_detail tst_launcher_hover
         tst_launcher_magnify tst_launcher_symmetry tst_fileops tst_corner_controls
-        tst_gamemode tst_knot_mark)
+        tst_gamemode tst_knot_mark tst_mac_popup tst_storage_popup)
 [ "$#" -gt 0 ] && suites=("$@")
 
 rows=()

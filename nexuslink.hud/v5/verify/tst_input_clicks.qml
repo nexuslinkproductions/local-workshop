@@ -128,7 +128,9 @@ TestCase {
         compare(p.shownSamples, 60)
         compare(p.thermalText, "nominal")
         compare(p.kanbanState, "ok")
-        verify(p.wordCount < 40, "under 40 words at rest, got " + p.wordCount)
+        // MACLINK-STORAGE (t_9a46cf68) added RAM, disk, load, a caption and the
+        // computation footer to this panel: still one screen, no wall of text.
+        verify(p.wordCount < 60, "under 60 words at rest, got " + p.wordCount)
     }
 
     function test_06_mac_view_stale_and_error() {

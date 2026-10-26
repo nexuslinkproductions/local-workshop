@@ -1,0 +1,42 @@
+{
+ "disks": [
+  {
+   "mount": "/",
+   "usedB": 412000000000,
+   "totalB": 1000000000000
+  },
+  {
+   "mount": "/run/media/nexuslink/T7",
+   "usedB": 810000000000,
+   "totalB": 1000000000000
+  }
+ ],
+ "mem": {
+  "totalB": 33550000000,
+  "usedB": 24300000000,
+  "availB": 9250000000,
+  "zramB": 1073741824
+ },
+ "top": [
+  {
+   "name": "firefox",
+   "rssB": 2100000000
+  },
+  {
+   "name": "quickshell",
+   "rssB": 610000000
+  },
+  {
+   "name": "python3",
+   "rssB": 480000000
+  },
+  {
+   "name": "code",
+   "rssB": 420000000
+  },
+  {
+   "name": "Hyprland",
+   "rssB": 310000000
+  }
+ ]
+}
