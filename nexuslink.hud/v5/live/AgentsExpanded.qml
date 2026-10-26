@@ -28,7 +28,8 @@ Item {
 
     readonly property int panelW: 860
     readonly property int gut: 24
-    readonly property int rowH: 46
+    // Same row metric as the crew panel: two lines, 18 px over 16 px, 52 px.
+    readonly property int rowH: 52
     readonly property int listTop: 190
     readonly property int footerH: 44
     readonly property int detailH: 720
@@ -157,6 +158,15 @@ Item {
 
     focus: true
     Keys.onEscapePressed: root.back()
+
+    // The sheet: opaque base under every child, same contract as the crew
+    // panel. Without it the deck behind the popup showed through the rows.
+    Rectangle {
+        objectName: "panelFill"
+        z: -1
+        anchors.fill: parent
+        color: Tokens.field
+    }
 
     // ---- header ----------------------------------------------------------
     Text {

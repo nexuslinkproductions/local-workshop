@@ -48,7 +48,10 @@ Item {
     // ---- the one size ----------------------------------------------------
     readonly property int panelW: 860
     readonly property int gut: 24
-    readonly property int rowH: 46
+    // A row carries two lines, 18 px over 16 px. Measured: title box 23 px and
+    // host line 20 px, so 46 px could not hold them both and the host word ran
+    // 8 px into the task line and 1 px past the row.
+    readonly property int rowH: 52
     readonly property int laneHeadH: 28
     readonly property int idleH: 30
     readonly property int listTop: 138
@@ -403,7 +406,25 @@ Item {
                 starts.push({ "name": m.name, "age": m.age, "age_s": m.age_s })
         }
         starts.sort(function (a, b) { return a.age_s - b.age_s })
-        return starts.slice(0, 3)
+        starts = starts.slice(0, 3)
+        // A tick only carries its label when the label clears the previous one
+        // by a label width. Three card starts inside the same minute land on the
+        // same x, and the band has room for two rows of 16 px text, so those
+        // labels used to overprint at the right end. The tick itself is always
+        // drawn; only redundant text is dropped.
+        var span = Math.max(1, root.width - 2 * root.gut)
+        var out = []
+        var lastX = -1e12
+        for (var k = 0; k < starts.length; k++) {
+            var frac = Math.max(0, Math.min(1, 1 - root.num(starts[k].age_s, 0) / root.windowS))
+            var x = span * frac
+            var show = (x - lastX) >= 110
+            starts[k].label = show
+            if (show)
+                lastX = x
+            out.push(starts[k])
+        }
+        return out
     }
     readonly property string startsLine: (root.runningCount + root.blockedCount) + " card starts"
 
@@ -439,6 +460,18 @@ Item {
 
     focus: true
     Keys.onEscapePressed: root.back()
+
+    // ---- the sheet -------------------------------------------------------
+    // The panel paints its own base. Without it the panel is a cut-out: the
+    // deck behind it showed through every row, and the popup had no backdrop
+    // of its own, so the list read through it. Contrast is measured against
+    // Tokens.field, which is only true when this rect is actually there.
+    Rectangle {
+        objectName: "panelFill"
+        z: -1
+        anchors.fill: parent
+        color: Tokens.field
+    }
 
     // ---- header ----------------------------------------------------------
     Text {
@@ -614,6 +647,7 @@ Item {
     // ---- timeline --------------------------------------------------------
     Item {
         id: timeline
+        objectName: "timeline"
         y: root.listTop + root.listHeight
         width: root.width
         height: root.timelineH
@@ -680,6 +714,8 @@ Item {
                 Text {
                     // two rows of labels: three ticks inside two hours sit close
                     // together, and one row of names overprinted at the right end
+                    // (the model now drops a label that would collide)
+                    visible: tick.modelData.label !== false
                     y: tick.index === 0 ? 18 : 6
                     x: Math.min(tick.index === 0 ? 0 : -12,
                                 root.width - root.gut - tick.x - width)

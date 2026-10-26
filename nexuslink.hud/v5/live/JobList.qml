@@ -28,7 +28,9 @@ Item {
     id: root
 
     property var rows: []
-    property int rowHeight: 46
+    // Two lines, 18 px over 16 px: measured 23 px + 20 px boxes, so 52 px holds
+    // them with 3 px under the host word and no overlap. 46 px did not.
+    property int rowHeight: 52
     property int nameWidth: 168        // bot name column, crew rows only
     property int railWidth: 3
     property real leftPad: 0
@@ -160,7 +162,7 @@ Item {
             Text {
                 id: nameText
                 x: root.leftPad + 20
-                y: 12
+                y: 6
                 visible: root.isBotList && row.modelData.name !== ""
                 width: root.nameWidth - 20
                 text: root.str(row.modelData.name)
@@ -175,7 +177,7 @@ Item {
                 id: titleText
                 x: root.isBotList && row.modelData.name !== ""
                    ? root.leftPad + root.nameWidth + 10 : root.leftPad + 20
-                y: 12
+                y: 6
                 width: row.width - x - root.rightPad - 64
                 text: root.str(row.modelData.title)
                 color: Tokens.ink
@@ -187,7 +189,7 @@ Item {
 
             Text {
                 id: ageText
-                y: 13
+                y: 7
                 x: row.width - root.rightPad - width
                 text: root.str(row.modelData.age)
                 color: Tokens.textDim
@@ -199,7 +201,7 @@ Item {
             Text {
                 id: metaText
                 x: titleText.x
-                y: 27
+                y: 29
                 visible: row.modelData.meta !== ""
                 width: Math.max(0, row.width - x - root.rightPad - 8)
                 text: root.str(row.modelData.meta)

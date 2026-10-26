@@ -139,6 +139,14 @@ TestCase {
             tick: 12.3
         }
 
+        // never shown: the fill contract is the same sheet, asserted without
+        // opening a second surface on screen
+        AgentsExpanded {
+            objectName: "agentsPanelProbe"
+            visible: false
+            jobs: test.jobsFeed
+        }
+
         SignalSpy {
             id: closeSpy
             target: panel
@@ -371,6 +379,111 @@ TestCase {
             verify(gx.x + t.width <= p.width + 1, "text right of panel: '" + t.text + "'")
             verify(gx.y + t.height <= p.height + 2, "text below panel: '" + t.text + "' at "
                    + (gx.y + t.height) + " > " + p.height)
+        }
+    }
+
+    // The panel is a sheet, not a cut-out. Measured before the fix: with the
+    // panel over a loud backdrop, every pixel of its 858 x 1074 box was
+    // transparent (220 044 magenta samples), so rows and the popup sat directly
+    // on whatever was behind them and the list read through the popup.
+    function test_panel_paints_opaque_base() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        p.jobs = test.jobsFeed
+        wait(60)
+        var fill = findChild(p, "panelFill")
+        verify(fill !== null, "the crew panel has no base fill (panelFill)")
+        verify(fill.width >= p.width - 1 && fill.height >= p.height - 1,
+               "base does not cover the panel: " + fill.width + "x" + fill.height
+               + " vs " + p.width + "x" + p.height)
+        compare(fill.color.a, 1, "the base must be opaque, not tinted")
+        verify(fill.z < 0, "the base must paint under the rows and the popup")
+
+        var agents = findChild(win, "agentsPanelProbe")
+        verify(agents !== null, "no agents panel probe")
+        var afill = findChild(agents, "panelFill")
+        verify(afill !== null, "the agents popup has no base fill (panelFill)")
+        compare(afill.color.a, 1, "the agents base must be opaque")
+    }
+
+    // A row is two lines, 18 px over 16 px. Measured on the shipped file: the
+    // title box sat at 12..35 and the host line at 27..47 in a 46 px row, so
+    // the host word overlapped the task line by 8 px and overran the row by 1.
+    // This walks every visible text in every row: no two may intersect, and
+    // none may leave the row box.
+    function test_row_lines_do_not_collide() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        p.jobs = test.jobsFeed
+        p.detailOpen = false
+        wait(900)
+        var rows = []
+        collectRows(p, rows)
+        verify(rows.length >= 5, "too few rows, saw " + rows.length)
+        for (var r = 0; r < rows.length; r++) {
+            var box = rows[r]
+            var texts = []
+            collectTexts(box, texts)
+            for (var i = 0; i < texts.length; i++) {
+                var t = texts[i]
+                var ty = t.mapToItem(box, 0, 0)
+                verify(ty.y >= -1 && ty.y + t.height <= box.height + 1,
+                       "row text leaves its row: '" + t.text + "' "
+                       + Math.round(ty.y) + ".." + Math.round(ty.y + t.height)
+                       + " in " + box.height)
+                for (var j = i + 1; j < texts.length; j++) {
+                    var o = texts[j]
+                    var oy = o.mapToItem(box, 0, 0)
+                    var hOverlap = Math.min(ty.x + t.width, oy.x + o.width) - Math.max(ty.x, oy.x)
+                    var vOverlap = Math.min(ty.y + t.height, oy.y + o.height) - Math.max(ty.y, oy.y)
+                    verify(!(hOverlap > 1 && vOverlap > 1),
+                           "row texts overlap: '" + t.text + "' and '" + o.text + "' "
+                           + hOverlap + "x" + vOverlap)
+                }
+            }
+        }
+    }
+
+    // The timeline band is 92 px tall with the rule at 56, so it holds two rows
+    // of 16 px labels. Three card starts that all began in the same minute map
+    // to the same x and overprinted at the right end ("neji just now" over
+    // "default just now"). No two visible labels may intersect.
+    function test_timeline_labels_do_not_overlap() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        p.jobs = test.jobsFeed
+        p.detailOpen = false
+        wait(900)
+        var band = findChild(p, "timeline")
+        verify(band !== null, "no timeline band")
+        var texts = collectTexts(band, [])
+        verify(texts.length >= 3, "timeline drew " + texts.length + " texts")
+        for (var i = 0; i < texts.length; i++) {
+            for (var j = i + 1; j < texts.length; j++) {
+                var a = texts[i]
+                var b = texts[j]
+                var ax = a.mapToItem(band, 0, 0)
+                var bx = b.mapToItem(band, 0, 0)
+                var h = Math.min(ax.x + a.width, bx.x + b.width) - Math.max(ax.x, bx.x)
+                var v = Math.min(ax.y + a.height, bx.y + b.height) - Math.max(ax.y, bx.y)
+                verify(!(h > 1 && v > 1),
+                       "timeline labels overlap: '" + a.text + "' and '" + b.text
+                       + "' " + h + "x" + v)
+            }
+        }
+    }
+
+    function collectRows(item, out) {
+        if (item.children === undefined)
+            return
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (c.rowHeight !== undefined && c.rows !== undefined && c.rows.length > 0)
+                out.push(c)
+            collectRows(c, out)
         }
     }
 
