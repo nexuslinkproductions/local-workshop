@@ -13,7 +13,7 @@ import QtQuick
 //   progress 0 -> every pixel shows oldItem (getFromColor)
 //   progress 1 -> every pixel shows newItem (getToColor)
 // That is not a promise this file makes, it is a property of the shader bodies
-// and it is measured on every shipped one: frames5.py renders each body at
+// and it is measured on every shipped one: frames6.py renders each body at
 // p = 0 and p = 1 in a real GL context and asserts the frame equals the layer
 // bit for bit. This item only wires the two textures and the one float.
 //

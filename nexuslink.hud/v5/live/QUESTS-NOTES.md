@@ -311,3 +311,135 @@ Two more from looking at the still at 2x:
 - `NowPlayingWidget.qml`'s "glyph clicks are not wired because the shell area sits
   above the content" is no longer true; the comment says what happened and that
   wiring the glyphs is a separate card.
+
+## QUESTS-R6: digital transitions, and Satoshi in every rendered page
+
+Marcel 2026-10-26 on r5, two corrections, both binding. This section is what
+changed and why; the r4 and r5 sections above still describe the card itself.
+
+### 1. The font, root cause first
+
+r5 rendered its strip labels in the browser default face (Times). The cause was
+not a font-family stack in the pages: `glyphs.py` already asked for `Satoshi`
+everywhere. The cause was that `fonts.css` loads its woff2 files from a
+*relative* url (`url('fonts/satoshi-400.woff2')`) while the render writes its
+pages into `hud-candidates/quests-r5/frames/`, where no `fonts/` directory
+exists. The face never loaded, the CSS was satisfied, and Chrome fell back.
+
+r6 loads the fonts the other way round and proves it:
+
+- `frames6.satoshi_css()` emits one `@font-face` per weight with an ABSOLUTE
+  `file://` url into `hud-candidates/quests-r6/src/fonts/`, injected into every
+  page the renderers touch (frame pages, the strip sheet, the caret sheet), and
+  the four faces are force-loaded with `document.fonts.load()` before anything
+  is shot.
+- `frames6.assert_satoshi()` is the gate and it is four checks, not one:
+  `document.fonts.check('16px Satoshi')` (the card asks for it, but on its own
+  Chrome returns true on a page with no faces at all, r5 proved that), the
+  computed family of every element that holds text, a Satoshi `FontFace` that
+  is present AND `loaded` in `document.fonts`, and an advance width that
+  differs from a family name that does not exist. Any failure exits 1.
+- The width probe string is `abcdefghijklmnopqrstuvwxyz0123456789`, not a row of
+  H. Satoshi's `H` advance is 722/1000 em, exactly Times' and exactly the macOS
+  default sans, so `HHHHHHHHHH` measures 722 whether the font loaded or not. At
+  100 px the mixed string measures 1886 in Satoshi and 1694 in a fallback.
+- Mutation checked on 2026-10-26: a page that says `font-family: Satoshi` with
+  no `@font-face` fails with three separate messages (no face, zero forced
+  loads, equal width); the same page with the real woff2 passes.
+- The still is QML, so it carries its own gate line: three `FontLoader`s must
+  report `Ready` and a `TextMetrics` advance in Satoshi must differ from an
+  absent family by more than 10 px. The line prints the numbers in acid, or a
+  failure in red, and `sheet6.py` reads that band back out of the PNG.
+- The one PIL text on the sheets is `ImageFont.truetype(Satoshi-Medium.ttf, 17)`
+  from `v5/fonts`, the same file the live HUD loads. No `load_default`, no
+  system face.
+
+### 2. The transition set
+
+The r5 shortlist (push, wipe, slices, horizontal open, warps) is gone: Marcel
+called it a page flip. `NAMES` in `tools/gltr-build.py` is now the digital set,
+in picker order:
+
+    1 ScanlineReveal     DEFAULT     lines switch bottom up behind one bright
+                                    leading line; a line of type stays whole
+    2 DataColumnWipe     recommend   21 columns, own clocks, alternating edges
+    3 LuminanceKey       recommend   bright first: the title turns before the field
+    4 RGBSplitTear                   channel split plus a hard band tear
+    5 HologramFlicker    recommend   additive scan comb, chromatic ghost
+    6 NoiseDissolve                  aligned 4 px static, no jitter
+    7 Hexagonalize                   vendored, gl-transitions
+    8 GlitchDisplace                 vendored, gl-transitions
+    9 Slide                          the plain push, last, never the default
+
+Six are written for this card (MIT, in `src/` with the same `vec4
+transition(vec2 uv)` contract as gl-transitions); three are vendored byte
+identical from gl-transitions at 0efa1651 with their own MIT headers. One more
+upstream file, `GlitchMemories`, is vendored for the license check and NOT
+baked: it is a straight whole-card crossfade, so it fades the name, which is
+the rule. See `shaders/gltr/SOURCES.md`.
+
+The r4 square dissolve (`Pixels`) is no longer selectable. Its packed shader and
+the r3/r4 cell mirror in `QuestsWidget.qml` are still in the tree and still
+covered by `tst_quests_rotate` (the seam stack still feeds those uniforms), so
+removing them is a separate cleanup, not a silent deletion in a font card.
+
+### 3. What the rules cost, stated instead of hidden
+
+Two of the eight candidates are true crossfades by construction
+(`Hexagonalize` and `GlitchDisplace` mix the two cards). The contact sheet
+prints, on every row, the measured shares of the mid frame: pixels that are one
+card, pixels that are a blend of the two, pixels that are one card modulated by
+the effect. `GlitchDisplace` reads 34 / 5.2 / 61. It is listed because Marcel
+named it and it is not recommended. The six written bodies are hard selections:
+two of them are exactly 100 / 0 / 0, and the rest tint (a scan comb) without
+ever blending the two cards.
+
+Row-ordered reveals (`ScanlineReveal`, `HologramFlicker`) keep a line of type
+whole, which is why they are one and five. Cell-based reveals (`NoiseDissolve`,
+`LuminanceKey`, `Hexagonalize`, `GlitchDisplace`) cut the title into cells at
+mid seam. That is the nature of a cell reveal and it is not a fade (opacity
+never drops), but it is the reason none of them is the default.
+
+### 4. Numbers on this Mac, r6
+
+    tst_quests_transition            13 passed, 0 failed, 43 ms
+    tst_quests_rotate                13 passed, 0 failed, 394 ms
+    full default suite               all green except test_fileops_sh, which
+                                     fails identically on the base 316cf11
+    qmllint QuestsWidget / QuestsTransition / QuestsPicker / QuestsConfig   0
+    qmllint verify/quests-r6-still.qml                                     0
+    qmllint feeds/QuestsConfigShell  21, the Quickshell-not-on-macOS class
+    tools/gltr-build.py --check      9 shaders clean, tree unchanged
+    frames6.py endpoints             0.000 mean abs diff at p = 0 and p = 1, all 9
+    frames6.py mid gate              every body's middle frame differs from
+                                     both layers (min 4.2), so no body ignores
+                                     progress
+    font gate                        5 browser pages + the QML still, all pass
+
+### 5. What the first independent round of this card caught (REPAIR, then fixed)
+
+- The font gate could be bypassed: `document.fonts.check` is true on a page
+  with no faces, the computed family was a literal string match, and the width
+  probe compared against monospace, which a Times fallback also differs from.
+  Fixed by the four-check gate above plus the absent-family probe string. The
+  `HHHHHHHHHH` trap was found while fixing that: the first absent-family probe
+  still passed, because Satoshi and Times share the H advance.
+- `LuminanceKey` was inverted: `thr = 0.10 + 0.60 * lum` makes bright pixels
+  flip LAST, the opposite of its own description. Measured on the strips:
+  luminance 219 flipped at frame 7.5 and luminance 17 at 3.3. Now
+  `0.10 + 0.60 * (1 - lum) + 0.26 * grain`, and the same measurement gives
+  frame 5.4 for bright and 9.0 for the dark field.
+- The default `picks` still named `HorizontalOpen` and `WindowSlices`, two
+  packs this round deletes: with CYCLE or SHUFFLE on a fresh config the widget
+  would have resolved a missing `.frag.qsb`. Fixed, and `tst_quests_transition`
+  now asserts that every default pick is in `names`, so that class of defect
+  cannot come back silently.
+- The still had no font assertion at all (only a distinct-colour check). It has
+  its own in-frame gate now, read back by `sheet6.py`.
+- The sheet claimed "every candidate is a hard selection", which is false for
+  the two vendored glitch bodies. Replaced with the three measured shares.
+- `DataColumnWipe` finished by the halfway point (its mid frame was already the
+  new card, 0.6 mean abs diff against it). Each column now starts at its own
+  time and closes at its own time inside the seam; mid frame 4.2.
+- `HologramFlicker` multiplied the picture down (comb 0.84, flicker 0.86),
+  which crushed a dark card to unreadable at mid seam. The comb ADDS light now.

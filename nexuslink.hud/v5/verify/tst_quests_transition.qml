@@ -15,7 +15,7 @@ import "../live"
 //      change and exactly 1 on the last, monotone in between, and the seam is
 //      hidden at rest. The pixel level half of "0 shows only the old card, 1
 //      only the new" is measured outside QML, on the same shader bodies, by
-//      hud-candidates/quests-r5/src/frames5.py (it renders each body at p = 0
+//      hud-candidates/quests-r6/src/frames6.py (it renders each body at p = 0
 //      and p = 1 and asserts the frame equals the layer bit for bit); this host
 //      cannot grab a ShaderEffect, so neither half can stand in for the other
 //   3. speed: slow 900 ms, normal 520 ms, an unknown value falls back to slow
@@ -190,6 +190,16 @@ TestCase {
         compare(conf.names[0], "ScanlineReveal")
         compare(conf.names[8], "Slide", "push/slide survives only as the last picker entry")
         compare(quests.transitionS, 0.9, "the widget reads the config")
+
+        // The DEFAULT pick set, read off an untouched config (freshCfg is only
+        // loaded in a later case). A pick naming a transition that is not in
+        // `names` resolves to a .frag.qsb that does not exist the moment CYCLE
+        // or SHUFFLE walks it, and nothing else in the tree would notice, so
+        // this is the guard for that class of defect.
+        for (var pi = 0; pi < freshCfg.picks.length; pi++)
+            verify(freshCfg.names.indexOf(freshCfg.picks[pi]) >= 0,
+                   "default pick is selectable: " + freshCfg.picks[pi])
+        compare(freshCfg.transition, "ScanlineReveal", "the default transition is the pick")
 
         // every selectable name resolves to a baked pack of a believable size
         for (var i = 0; i < conf.names.length; i++) {

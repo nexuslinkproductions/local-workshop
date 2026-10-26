@@ -41,7 +41,10 @@ QtObject {
     property string speed: "slow"                 // slow | normal
     property bool cycle: false                    // walk `picks` in order
     property bool shuffle: false                  // walk `picks` out of order
-    property var picks: [root.defaultTransition, "HorizontalOpen", "WindowSlices"]
+    // The three recommendations, and every entry must be in `names`: a cycle
+    // through a name with no pack would resolve to a missing .frag.qsb, so
+    // tst_quests_transition asserts the whole set resolves.
+    property var picks: [root.defaultTransition, "DataColumnWipe", "HologramFlicker"]
     // Injected writer: write(text) puts the document on disk. null in tests
     // that only exercise the model, and null in a tree with no shell.
     property var saver: null
