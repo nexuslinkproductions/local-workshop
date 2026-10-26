@@ -142,6 +142,16 @@ if [ "${1:-}" = "--self-check" ]; then
     ok '"ok":false'    "$M" "dead host is not ok"
     ok '"reason":"ssh no-such-host.invalid failed"' "$M" "dead host says why"
     ok '"blocked":0'   "$M" "dead host with no cache carries zero counts"
+    # Regression: a cached Mac sample once came out with one extra '}' (greedy sed
+    # kept the cache's closing brace), so the whole feed failed JSON.parse and the
+    # Agents box read "source error". The output must stay one balanced object.
+    C2=$T/cache2; mkdir -p "$C2"
+    printf '{"ts":%s,"counts":{"running":3,"ready":1,"blocked":2,"waiting":4,"lastEventTs":5}}\n' "$(date +%s)" > "$C2/agentsboth-mac.json"
+    OUT2=$(AGENTS_LINUX_DB=$DB AGENTS_CACHE_DIR=$C2 AGENTS_MAC_HOST=no-such-host.invalid "$0")
+    ob=$(printf '%s' "$OUT2" | tr -cd '{' | wc -c); cb=$(printf '%s' "$OUT2" | tr -cd '}' | wc -c)
+    if [ "$ob" = "$cb" ] && [ "$ob" -gt 0 ]; then printf 'ok   cached Mac sample gives balanced JSON\n'
+    else printf 'FAIL cached Mac sample braces open=%s close=%s\n     %s\n' "$ob" "$cb" "$OUT2"; fail=1; fi
+    ok '"running":3'   "$OUT2" "cached Mac counts reach the output"
     [ "$fail" = 0 ] && printf 'self-check PASS\n'
     exit "$fail"
 fi
@@ -162,7 +172,7 @@ EOF
 mac_cache_counts() {  # the cached counts object, on stdout; nonzero when the cache does not parse
     [ -s "$MAC_CACHE" ] || return 1
     local c
-    c=$(sed -n 's/.*"counts":\({.*}\).*/\1/p' "$MAC_CACHE")
+    c=$(sed -n 's/.*"counts":\({[^}]*}\)}.*/\1/p' "$MAC_CACHE")
     case "$c" in \{*\}) printf '%s' "$c" ;; *) return 1 ;; esac
 }
 

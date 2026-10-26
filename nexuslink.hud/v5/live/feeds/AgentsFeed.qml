@@ -46,6 +46,7 @@ Item {
     property int pausedPeriodMs: 900000
     // Seconds since a host's newest board event before it reads as stale.
     property int staleAfterS: 900
+    property double startedMs: 0   // when the running read was started (watchdog)
 
     readonly property var agents: _agents
     property var _agents: Both.errorState("not read yet", Math.floor(Date.now() / 1000))
@@ -63,7 +64,17 @@ Item {
         repeat: true
         triggeredOnStart: true
         running: root.active
-        onTriggered: if (!proc.running) proc.running = true   // skip overlapping runs
+        onTriggered: {
+            if (!proc.running) {
+                root.startedMs = Date.now()
+                proc.running = true
+            } else if (Date.now() - root.startedMs > 3 * interval) {
+                // watchdog: a run past 3 periods is stuck (a child holding stdout).
+                // Stop it and say so, so one stuck read can never freeze the face.
+                proc.running = false
+                root._agents = Both.errorState("timed out", Math.floor(Date.now() / 1000))
+            }
+        }
     }
 
     Process {

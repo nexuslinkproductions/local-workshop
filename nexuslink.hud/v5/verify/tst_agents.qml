@@ -197,4 +197,14 @@ TestCase {
         verify(t.indexOf("3") >= 0, "the old shape still shows its count, got " + t)
         verify(t.indexOf("2 blocked,") >= 0, "and its status line, got " + t)
     }
+
+    // ---- 8. the exact line the script prints with a cached Mac sample -----------
+    // A cached Mac sample once came out with an extra closing brace, so JSON.parse
+    // failed and the box showed "source error". This line must parse.
+    function test_08_script_line_with_cached_mac_parses() {
+        var raw = '{"fetchedAt":1793012496,"blockedWindowDays":7,"byHost":{"linux":{"ok":true,"reason":"","fetchedAt":1793012496,"running":0,"ready":0,"blocked":0,"waiting":0,"lastEventTs":1792382337},"mac":{"ok":true,"reason":"","fetchedAt":1793012497,"running":12,"ready":1,"blocked":13,"waiting":12,"lastEventTs":1793012492}}}'
+        var a = Both.inflate(raw, 1793012500, 900)
+        compare(a.reason, "", "a parse failure would say unreadable feed output")
+        compare(a.running, 12, "the Mac sums reach the object")
+    }
 }
