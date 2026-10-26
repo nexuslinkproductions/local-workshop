@@ -4,27 +4,31 @@ import QtTest
 import "../kit"
 import "../live"
 
-// tst_quests_rotate.qml - the v5 rotating quest view, fake clock only.
+// tst_quests_rotate.qml - the live quest card: rotation, typing, the pixel
+// seam and its coverage, fake clock only.
 //
-// Drives QuestsWidget by writing `tick` by hand; nothing here waits on wall
-// time for behaviour. Proves:
-//   1. rotation: A at 0, still A at 44.9, B at 45.0, C at 90.0, wraps to A at
-//      135.0 on a 3 quest pool (QUEST_ROTATE_S = 45, pool order)
+// Card QUESTS-LIVE replaced the r6 deck clock with ONE 45 s rotation Timer, so
+// the cases that used to write `tick = 45.0` now fire the timer's own step
+// function (stepTo) and then place the tick inside the slot. Nothing here waits
+// on wall time for behaviour. Proves:
+//   1. rotation: A, B, C in pool order, one step per timer fire, wrap at the
+//      end of the pool, and the timer's interval is 45 s
 //   2. the name types: 0 characters at the open, monotone growth at 38 ms per
-//      character, complete by title.length * 0.038 s plus a frame
+//      character, complete by title.length * 0.038 s
 //   3. the pixel transition: eased progress 0 at the change frame, monotone, 1
 //      at 900 ms, crossing the middle inside 0.35..0.65 of the eased span, and
 //      every cell decision binary (old xor new, never a blend)
 //   4. reduced motion: instant swap at the change frame, rotation still steps
-//   5. nothing runs at rest: the closed view freezes progress and character
-//      count, and no QQuickTimer or running animation is under the widget
+//   5. nothing runs at rest: the only timer is the rotation one, it is not
+//      running while the card is paused or the deck is not live, and the seam
+//      stays hidden
 //   6. seam coverage: the layers overlap, so every cell resolves to a real
-//      layer sample at every eased step - picked layer, else the other
-//      layer, else none (none asserted 0); the fallback is still exercised
-//      by the fringe where one side has left
+//      layer sample at every eased step (none asserted 0)
+//   7. the state bar: acid running, amber blocked, ice waiting, grey idle, and
+//      no round item anywhere in the card
 //
 // Measurements printed for the report: per transition cost over N runs and the
-// cell count, and the idle numbers over 300 ticks.
+// cell count.
 //
 // Run:  tools/mac/run-qml-tests.sh tst_quests_rotate
 TestCase {
@@ -34,9 +38,8 @@ TestCase {
     width: 520
     height: 240
 
-    property var fixture: null
-    property var pool3: null
-    property var pool4: null
+    property var feed: null
+    property var feed3: null
 
     Window {
         id: win
@@ -59,34 +62,42 @@ TestCase {
         }
     }
 
-    function trackedList(n) {
-        var out = []
-        for (var i = 0; i < fixture.quests.length; i++)
-            if (fixture.quests[i].tracked !== false)
-                out.push(fixture.quests[i])
-        return out.slice(0, n)
-    }
-
     function init() {
-        if (fixture === null) {
+        if (feed === null) {
             var x = new XMLHttpRequest()
-            x.open("GET", Qt.resolvedUrl("fixtures/quests-pool.json"), false)
+            x.open("GET", Qt.resolvedUrl("fixtures/jobs.json"), false)
             x.send()
-            fixture = JSON.parse(x.responseText)
-            pool3 = trackedList(3)
-            pool4 = trackedList(4)
+            feed = JSON.parse(x.responseText)
+            feed3 = { "fetchedAt": feed.fetchedAt, "host": feed.host,
+                      "jobs": feed.jobs.slice(0, 3) }
         }
         quests.reducedMotion = false
         quests.paused = false
         quests.shown = true
-        quests.pool = pool3
+        quests.pickerOpen = false
+        quests.previewName = ""
+        quests.jobs = feed3
+        quests.seq = 0
+        quests.stepAt = 0
+        quests.transAt = 0
+        quests.transArmed = false
         quests.tick = 0
+    }
+
+    // Fire the rotation the way the timer does, then place the clock inside
+    // the slot: off seconds after the step opened.
+    function at(step, off) {
+        quests.stepTo(step)
+        quests.tick = quests.stepAt + (off === undefined ? 0 : off)
     }
 
     // Reachable object graph under the widget: children, resources and the
     // ShaderEffect sources (ShaderEffectSource items sit in the same lists).
-    function scanIdle(root) {
-        var bad = []
+    // Timers and animations are recognised by their properties, not by the
+    // class name: String(QML Timer) is "QQmlTimer", and the r6 scan matched on
+    // "QQuickTimer", so its "no timer at rest" case could never have failed.
+    function timersIn(root) {
+        var out = []
         var seen = []
         var stack = [root]
         while (stack.length > 0) {
@@ -94,12 +105,14 @@ TestCase {
             if (!o || typeof o !== "object" || seen.indexOf(o) >= 0)
                 continue
             seen.push(o)
-            var s = ""
-            try { s = String(o) } catch (e) { s = "" }
-            if (s.indexOf("QQuickTimer") === 0)
-                bad.push("timer: " + s)
-            if (o.running === true && (s.indexOf("Animation") >= 0 || s.indexOf("Timer") >= 0))
-                bad.push("running: " + s)
+            var isTimer = typeof o.interval === "number" && typeof o.repeat === "boolean"
+            var isAnim = typeof o.duration === "number" && o.running !== undefined
+            if (isTimer && o.running === true)
+                out.push(o)
+            else if (isAnim && o.running === true)
+                out.push(o)
+            else if (isTimer)
+                out.push(o)
             var lists = [o.data, o.children, o.resources]
             for (var li = 0; li < lists.length; li++) {
                 var l = lists[li]
@@ -108,7 +121,7 @@ TestCase {
                         stack.push(l[i])
             }
         }
-        return bad
+        return out
     }
 
     function newCells() {
@@ -123,77 +136,71 @@ TestCase {
     function test_01_rotation_45s_pool_order() {
         compare(quests.count, 3)
         compare(quests.mode, "rotate")
-        quests.tick = 0
+        compare(quests.rotateTimer.interval, 45000, "one timer, 45 s")
+        var ids = [String(feed3.jobs[0].id), String(feed3.jobs[1].id),
+                   String(feed3.jobs[2].id)]
+
+        at(0, 0)
         compare(quests.questIndex, 0)
-        compare(quests.quest.id, "hud-knot-m1")
-        quests.tick = 44.9
-        compare(quests.questIndex, 0, "still A one frame before the boundary")
-        quests.tick = 45.0
-        compare(quests.questIndex, 1)
-        compare(quests.quest.id, "crew-v2")
-        quests.tick = 90.0
+        compare(quests.quest.id, ids[0])
+        at(0, 12.4)
+        compare(quests.questIndex, 0, "still A mid slot: only the timer steps")
+        quests.next()
+        compare(quests.questIndex, 1, "one fire, one step")
+        compare(quests.quest.id, ids[1])
+        quests.next()
         compare(quests.questIndex, 2)
-        compare(quests.quest.id, "vari8-verify")
-        quests.tick = 135.0
-        compare(quests.questIndex, 0)
-        compare(quests.quest.id, "hud-knot-m1", "wraps to A")
+        compare(quests.quest.id, ids[2])
+        quests.next()
+        compare(quests.questIndex, 0, "wraps to A")
+        compare(quests.quest.id, ids[0])
     }
 
     function test_02_title_types_at_38ms() {
-        quests.tick = 45.0
-        compare(quests.quest.id, "crew-v2")
+        at(1, 0)
         compare(quests.typedCount, 0, "0 characters when the quest opens")
 
-        var len = quests.titleLen            // "Crew v2" = 7
-        compare(len, 7)
+        var len = quests.titleLen
+        verify(len > 3, "a real title: " + quests.titleFit)
 
-        // monotone growth, one more character every 38 ms of the slot clock
         var prev = 0
         for (var s = 0; s <= 30; s++) {
-            quests.tick = 45.0 + s * 0.012
+            at(1, s * 0.012)
             var c = quests.typedCount
             verify(c >= prev, "character count is monotone: " + prev + " -> " + c)
             verify(c <= len, "never past the title length")
             prev = c
         }
 
-        // exactly one character per 38 ms step, final character included
-        quests.tick = 45.0 + 0.038
+        at(1, 0.038)
         compare(quests.typedCount, 1)
-        quests.tick = 45.0 + 3 * 0.038
+        at(1, 3 * 0.038)
         compare(quests.typedCount, 3)
-        quests.tick = 45.0 + len * 0.038
+        at(1, len * 0.038)
         compare(quests.typedCount, len, "complete at title.length * 0.038 s")
-
-        // and still complete one frame (1/24 s) later
-        quests.tick = 45.0 + len * 0.038 + 1.0 / 24.0
+        at(1, len * 0.038 + 1.0 / 24.0)
         compare(quests.typedCount, len)
 
-        // the block cursor blinks through the type and the 400 ms tail, then
-        // stops (and stays solid, so cursorOn is true while blinking is false)
-        quests.tick = 45.0 + len * 0.038 + 0.2
+        at(1, len * 0.038 + 0.2)
         compare(quests.cursorBlinking, true, "still blinking inside the 400 ms tail")
-        quests.tick = 45.0 + len * 0.038 + 0.45
+        at(1, len * 0.038 + 0.45)
         compare(quests.cursorBlinking, false, "blinking stopped 400 ms after the last char")
         compare(quests.cursorOn, true, "cursor stays solid")
     }
 
     function test_03_pixel_transition_binary_cells() {
-        quests.tick = 45.0
+        at(1, 0)
         compare(quests.transitionActive, true)
         verify(quests.transitionLinear < 0.001, "progress is 0 at the change frame")
         verify(quests.transitionEased < 0.01)
         compare(quests.seamVisible, true)
         compare(newCells(), 0, "every cell old at progress 0")
 
-        // eased progress is monotone over the 900 ms window and crosses the
-        // middle inside 0.35..0.65 of the linear span (the bezier is symmetric,
-        // the linear midpoint is not)
         var prev = -1
         var cross = -1
         for (var s = 0; s <= 30; s++) {
             var off = s * 0.03
-            quests.tick = 45.0 + off
+            at(1, off)
             var e = quests.transitionEased
             verify(e >= prev - 0.000001, "eased progress monotone: " + prev + " -> " + e)
             verify(e >= 0 && e <= 1)
@@ -205,19 +212,18 @@ TestCase {
         verify(cross / 0.9 >= 0.35 && cross / 0.9 <= 0.65,
                "cross at linear " + cross + " s, span fraction " + (cross / 0.9))
 
-        quests.tick = 45.0 + 0.9
+        at(1, 0.9)
         compare(quests.transitionLinear, 1.0, "progress is 1 at 900 ms")
         verify(quests.transitionEased > 0.999)
         compare(quests.transitionActive, false, "seam hidden again at rest")
         compare(quests.seamVisible, false)
         compare(newCells(), quests.cellTotal, "every cell new at progress 1")
 
-        // every cell decision is binary and the new set only grows with progress
         var prevCount = -1
         var bools = true
         var counts = []
         for (var f = 0; f <= 10; f++) {
-            quests.tick = 45.0 + f * 0.09
+            at(1, f * 0.09)
             var n = 0
             for (var c = 0; c < quests.cellCols; c++) {
                 for (var r = 0; r < quests.cellRows; r++) {
@@ -240,60 +246,55 @@ TestCase {
 
     function test_04_reduced_motion_instant_swap() {
         quests.reducedMotion = true
-        quests.tick = 44.9
+        at(0, 0)
         compare(quests.questIndex, 0)
-        quests.tick = 45.0
+        quests.next()
         compare(quests.questIndex, 1, "rotation still advances")
         compare(quests.transitionActive, false, "no pixel dissolve")
         compare(quests.transitionEased, 1.0, "swap is instant at the change frame")
         compare(quests.seamVisible, false)
-        quests.tick = 90.0
+        quests.next()
         compare(quests.questIndex, 2)
         compare(quests.transitionActive, false)
         quests.reducedMotion = false
     }
 
-    function test_05_closed_freezes_clock_and_nothing_runs() {
-        // mid transition and mid typing, then close the view
-        quests.tick = 45.4
+    function test_05_closed_freezes_and_the_timer_stops() {
+        at(1, 0.4)
         verify(quests.transitionLinear < 1.0)
         quests.shown = false
         var lin = quests.transitionLinear
         var eased = quests.transitionEased
         var chars = quests.typedCount
-        var rt = quests.rotT
+        var seq = quests.seq
         var idx = quests.questIndex
 
-        // advancing nothing keeps everything frozen; tick writes cannot move it
         for (var i = 0; i < 60; i++)
-            quests.tick = 45.4 + i * 0.25
-        compare(quests.transitionLinear, lin, "transition progress frozen")
-        compare(quests.transitionEased, eased)
-        compare(quests.typedCount, chars, "character count frozen")
-        compare(quests.rotT, rt, "the rotation clock itself is frozen")
-        compare(quests.questIndex, idx)
+            quests.tick = 1.0 + i * 0.25
         compare(quests.transitionActive, false, "hidden widget runs no seam")
+        compare(quests.seamVisible, false, "and draws no stale texture")
+        compare(quests.seq, seq, "no step while hidden: the timer is stopped")
+        compare(quests.questIndex, idx)
+        compare(quests.rotateTimer.running, false, "no rotation timer when not live")
+        compare(eased > 0, true, "the frozen seam had started: " + eased)
 
-        var bad = scanIdle(quests)
-        compare(bad.length, 0, "no QQuickTimer, no running animation: " + bad.join(", "))
-
-        // reopen: the clock comes back where it left, not at wall time
+        // paused: the pointer or the picker holds the card, the timer stops too
         quests.shown = true
-        compare(quests.rotT, rt, "rotation resumes from the frozen value")
-        quests.tick += 1.0
-        verify(Math.abs(quests.rotT - (rt + 1.0)) < 0.000001,
-               "then keeps ticking from there: " + quests.rotT)
+        quests.paused = true
+        compare(quests.rotateTimer.running, false, "no rotation timer while paused")
+        quests.paused = false
+        compare(quests.rotateTimer.running, true)
+
+        var bad = timersIn(quests)
+        compare(bad.length, 1, "exactly one timer under the card: " + bad.length)
     }
 
     function test_06_transition_cost_measurement() {
-        // Cost of one transition's cell work: 23 frames of eased progress and a
-        // full 52 x 19 binary cell scan each frame. The shader does the same
-        // decision on the GPU; this measures the model side the test drives.
         var N = 40
         var t0 = Date.now()
         for (var run = 0; run < N; run++) {
             for (var s = 0; s <= 22; s++) {
-                quests.tick = 45.0 + s * (0.9 / 22)
+                at(1, s * (0.9 / 22))
                 var e = quests.transitionEased
                 var n = newCells()
             }
@@ -303,50 +304,83 @@ TestCase {
                     + " ms per transition over " + N + " runs (23 frames x "
                     + quests.cellTotal + " cell decisions)")
         compare(quests.cellTotal, 988)
-        quests.tick = 45.95
+        at(1, 0.95)
         compare(quests.transitionActive, false)
     }
 
-    function test_07_idle_300_ticks() {
-        // at rest: typing done, seam hidden. 300 ticks must not move progress
-        // or the character count, and no animation may be running.
-        quests.tick = 47.0
+    function test_07_idle_writes_nothing() {
+        at(0, 4.0)
         compare(quests.transitionActive, false)
         compare(quests.seamVisible, false)
         var e0 = quests.transitionEased
         var c0 = quests.typedCount
-        var rt0 = quests.rotT
+        var s0 = quests.seq
         for (var i = 0; i < 300; i++) {
             quests.tick += 1.0 / 24.0
             verify(quests.transitionEased === e0, "progress frozen at rest")
             verify(quests.typedCount === c0, "character count frozen at rest")
+            verify(quests.seq === s0, "no step without a timer fire")
         }
-        var bad = scanIdle(quests)
-        compare(bad.length, 0, "no running animation over 300 ticks: " + bad.join(", "))
+        var bad = timersIn(quests)
+        compare(bad.length, 1, "still one timer, and it is the rotation one")
+        compare(bad[0].interval, 45000)
         console.log("QUESTS idle: 300 ticks, eased=" + e0 + " chars=" + c0
-                    + " frozen, running animations 0, rotT advanced "
-                    + (quests.rotT - rt0).toFixed(2) + " s on the deck clock")
+                    + " frozen, timers 1 (rotation, 45000 ms)")
+    }
+
+    function test_08_state_bar_per_state() {
+        // The state is a 3 px bar on the left edge. One tracked card per state,
+        // then the drawn bar's colour, so a dead binding lands here.
+        var base = { "id": "t_state", "title": "State card", "host": "Mac",
+                     "age_s": 3600, "sub": "started 1h ago", "next": "" }
+        var expect = { "running": Tokens.acid, "blocked": Tokens.amber,
+                       "waiting": Tokens.ice, "done": Tokens.textDim }
+        for (var st in expect) {
+            var j = {}
+            for (var k in base)
+                j[k] = base[k]
+            j.state = st
+            quests.jobs = { "jobs": [j] }
+            compare(quests.count, 1)
+            var bar = quests.stateBarItem
+            verify(bar !== null, "the state bar is exposed")
+            compare(bar.width, 3, "3 px wide")
+            compare(bar.height, 154, "the card's full height")
+            compare(String(bar.color), String(expect[st]), "state " + st + " colour")
+        }
+        quests.jobs = feed3
+    }
+
+    function test_09_no_dot_in_the_card() {
+        at(0, 0)
+        var found = 0
+        var seen = []
+        var stack = [quests]
+        while (stack.length > 0) {
+            var o = stack.pop()
+            if (!o || typeof o !== "object" || seen.indexOf(o) >= 0)
+                continue
+            seen.push(o)
+            if (o.visible === true && o.width === o.height && o.width >= 3
+                    && o.width <= 24)
+                found++
+            var lists = [o.data, o.children, o.resources]
+            for (var li = 0; li < lists.length; li++) {
+                var l = lists[li]
+                if (l && l.length !== undefined)
+                    for (var i = 0; i < l.length; i++)
+                        stack.push(l[i])
+            }
+        }
+        compare(found, 0, "no square item between 3 and 24 px: the pager is segments")
     }
 
     function test_10_seam_coverage() {
-        // The seam's coverage rule, mirrored 1:1 from the shader: the picked
-        // layer's texcoord wins when it stays inside [0, 1], else the OTHER
-        // layer is sampled, else vec4(0.0) - unreachable now that the layers
-        // overlap, kept as the fallback order's last branch. Sweeps eased
-        // 0..1 in 21 steps over all 52 x 19 cells:
-        //   - "none" is 0 at every eased step, both ends and everywhere
-        //     between: both layers cover the whole card for the whole sweep
-        //   - the other-layer fallback still resolves the thin fringe where
-        //     one side has left: a 0 there means the seam stopped falling
-        //     back (or the layers stopped overlapping)
-        // rotT is tick minus the paused time the earlier cases left behind,
-        // so aim at the rotation window through the offset, not at tick.
-        var off = quests.tick - quests.rotT
         var nones = []
         var fbs = []
         var maxFb = 0
         for (var s = 0; s <= 20; s++) {
-            quests.tick = off + 45.0 + s * (0.9 / 20)
+            at(1, s * (0.9 / 20))
             var none = 0
             var fb = 0
             for (var c = 0; c < quests.cellCols; c++) {
@@ -369,19 +403,9 @@ TestCase {
         console.log("QUESTS coverage: fallback cells per step: " + fbs.join(" "))
         verify(maxFb > 0, "the fallback resolves cells during the sweep (peak "
                + maxFb + ")")
-        quests.tick = off
     }
 
     function test_12_mask_decides() {
-        // With overlapping layers the mask decides each cell: inverting it
-        // must change the resolved source of most of the grid at every
-        // sampled eased value. The shipped geometry failed this at 0 of
-        // 64680 px - coverage picked the layer, the mask was decoration.
-        // The delta here is cells whose resolved source flips under an
-        // inverted mask; the fringe keeps its one valid layer either way.
-        // Also reports the worst per-column flip count per 24 Hz tick, the
-        // scattered field's reason to exist (was 19 of 19 whole columns).
-        var off = quests.tick - quests.rotT
         var targets = [0.05, 0.25, 0.5, 0.75, 0.95]
         for (var k = 0; k < targets.length; k++) {
             var lo = 0, hi = 1
@@ -389,7 +413,7 @@ TestCase {
                 var mid = (lo + hi) / 2
                 if (quests.bezierY(mid) < targets[k]) lo = mid; else hi = mid
             }
-            quests.tick = off + 45.0 + ((lo + hi) / 2) * 0.9
+            at(1, ((lo + hi) / 2) * 0.9)
             var nMask = 0, oMask = 0, none = 0, delta = 0
             for (var c = 0; c < quests.cellCols; c++) {
                 for (var r = 0; r < quests.cellRows; r++) {
@@ -413,13 +437,10 @@ TestCase {
             verify(delta > quests.cellTotal / 2,
                    "inverting the mask changes most of the grid at e=" + targets[k])
         }
-        // worst per-column flips between consecutive 24 Hz ticks over the
-        // sweep: a cell flips in a tick when its threshold lands inside the
-        // tick's eased interval
         var worst = 0
         var prevE = 0
         for (var f = 1; f <= 22; f++) {
-            quests.tick = off + 45.0 + f / 24.0
+            at(1, f / 24.0)
             var e = quests.transitionEased
             var perCol = []
             for (var c2 = 0; c2 < quests.cellCols; c2++)
@@ -439,7 +460,6 @@ TestCase {
         console.log("QUESTS mask worst column flips per tick: " + worst
                     + " of " + quests.cellRows + " (was 19 of 19 before the scatter)")
         verify(worst <= 10, "no whole-column flip at 24 Hz: worst " + worst)
-        quests.tick = off
     }
 
     function test_13_shader_matches_mirror() {
@@ -447,18 +467,7 @@ TestCase {
         // returns nothing under rhi), so the shader gate is a source
         // assertion - and it reads the CODE, not the file: every // comment
         // is stripped before matching, so a mutant that deletes code but
-        // keeps the prose still fails. The cell index and centre, the
-        // vec4(0.0) wall, the own-then-other sample order and the scattered
-        // threshold field must all be present as code lines, and the scatter
-        // is 0.75 on both sides so the shader and the mirror cannot drift.
-        // It is honest about being a source read, not a render check.
-        //
-        // Test seam, not shipped behaviour: when the file
-        // <temp>/quests-pixels-frag-src exists it names the frag to check,
-        // so a scratch harness can point this test at a mutated copy outside
-        // the repo. Absent or empty, the committed shader is checked. (QML
-        // exposes no env read on Qt 6.12, so the seam is a redirect file,
-        // not an environment variable - QT_QUESTS_FRAG in spirit.)
+        // keeps the prose still fails.
         var frag = Qt.resolvedUrl("../live/shaders/quests-pixels.frag")
         var rx = new XMLHttpRequest()
         rx.open("GET", StandardPaths.standardLocations(StandardPaths.TempLocation)[0]
@@ -474,8 +483,6 @@ TestCase {
         x.send()
         verify(x.responseText.length > 0, "shader source readable: " + frag)
 
-        // Comments are not code: cut // to end of line on every line,
-        // collapse whitespace, drop blanks - then match whole code lines.
         function codeLines(text) {
             var out = []
             var rows = text.split("\n")
@@ -510,8 +517,6 @@ TestCase {
                    + "else if (in01(tNew))\ncol = texture(srcNew, tNew);\n") >= 0,
                "old cells sample own layer, then the new layer, in code")
         verify(body.indexOf("clamp(") < 0, "no texcoord clamp in the shader")
-        // the threshold field, term for term: same expression in the shader
-        // source and in the QML mirror's cellThreshold
         verify(body.indexOf(
                    "\nfloat th = (1.0 - 0.75) * (cell.x / cols) + 0.75 * h;\n") >= 0,
                "shader threshold is the scattered field, literal 0.75")
@@ -548,33 +553,5 @@ TestCase {
         var thQml = (1 - quests.cellScatter) * (5 / quests.cellCols) + quests.cellScatter * h
         verify(Math.abs(thQml - quests.cellThreshold(5, 3)) < 1e-9,
                "cellThreshold evaluates the field term for term")
-    }
-
-    function test_11_pip_shape_per_state() {
-        // The shape IS the state (hud-candidates/quests-r3/SPEC.md): core plus
-        // a falling trail is active, core plus a stop pair off the axis is
-        // blocked, the core drawn as a ring is stalled, two flat dots is
-        // parked, and the comet at rest is done. One tracked quest per state
-        // on the pool, then count the pip's visible children -- the shapes
-        // themselves, so a dead binding lands here, not in a screenshot.
-        var expect = { "active": 3, "blocked": 4, "stalled": 2, "parked": 2,
-                       "done": 3, "queued": 0 }
-        var base = fixture.quests[0]
-        for (var st in expect) {
-            var q = {}
-            for (var k in base)
-                q[k] = base[k]
-            q.state = st
-            quests.pool = [q]
-            compare(quests.count, 1)
-            var pip = quests.pipItem
-            verify(pip !== null, "pip item is exposed")
-            var n = 0
-            for (var i = 0; i < pip.children.length; i++)
-                if (pip.children[i].visible)
-                    n++
-            compare(n, expect[st],
-                    "state " + st + " draws " + expect[st] + " shapes, got " + n)
-        }
     }
 }

@@ -469,3 +469,200 @@ is why neither is recommended and why every row prints its measured blend share.
 
 Third round verdict and the numbers for it are in
 `hud-candidates/quests-r6/VERIFIER-INDEPENDENT.txt`.
+
+---
+
+# QUESTS-LIVE: the real card in the Today slot (card t_9b31b588, 2026-10-26)
+
+Base `ws/v5-s10-integrate1` (d121c04) with `ws/v5-s10-quests-r6` (d5059e0)
+merged in, on branch `ws/v5-s10-quests-live`. The r6 widget, seam, picker and
+config are the source; this card made them live and took the Today slot.
+
+## What replaced what
+
+| gone | now |
+| --- | --- |
+| `TodayWidget.qml`, `feeds/TodayFeed.qml`, `fixtures/today.json` | `QuestsWidget.qml` in the same slot (2060, 84), `jobs` feed as its data |
+| the r6 pip trio (dots) | a 3 px bar on the card's left edge |
+| the r6 24 dot clock line | the text `1/4` plus a thin segmented rule, one segment per tracked quest |
+| the r6 mode-toggle glyph (ring + core) | nothing: the pager says it |
+| the host chip's 6 px dot | the host word, uppercase, no chip |
+| the r6 acid dot in the picker | an 18 x 2 px acid bar under the name |
+| a 116 px card | 154 px (see "Height" below) |
+| tap advances one quest | tap opens the shared job list |
+
+## Decisions with reasons
+
+- **Rotation is one Timer, not the deck clock.** The r6 card derived its index
+  from `tick`. The card asks for "the 45 s rotation is one timer", so `seq` is
+  advanced by a `Timer { interval: 45000 }` that runs only while the card
+  rotates (`mode === "rotate"`, `shown`, not paused). The tick still supplies
+  sub-second phase for the seam and the typing, so no second timer is needed
+  for either. `tst_quests_rotate` and `tst_quests_transition` now fire the
+  timer's own step function (`stepTo`) and count timers by PROPERTY, not by
+  class name: `String(QML Timer)` is `QQmlTimer`, and the r6 suite matched on
+  `QQuickTimer`, so its "nothing runs at rest" case could never have failed.
+  That case is real now: exactly one timer under the card, interval 45000, not
+  running while paused or while the deck is not live.
+- **No new timer for the data.** `JobsFeed` used to run only while the Crew or
+  Agents popup was open. The card draws a row at rest, so the feed's existing
+  60 s beat now runs whenever the deck is live (one board read plus one bounded
+  ssh per minute). The popups open onto a list that is already warm.
+- **The picker lists eight names, not nine.** Card item 6 says "lists 8".
+  `QuestsConfig.names` is now the eight digital transitions; `Slide` is out of
+  the list. Its generated pack is still on disk and `tools/gltr-build.py` still
+  bakes it, so it comes back with one line if Marcel wants it.
+- **Height 154, not the 116 of the s10 today box.** Label line, typed title,
+  next-step line and the pager rule need 154. The card bottom lands at 238, so
+  the gap to the Find box (top 296) is 58 px: over the 56 px rule. Everything
+  else in the s10 spacing table is untouched.
+- **Words at rest.** The deck measured 35 words with Today; Today drew 5, so the
+  card had 10 to spend and the acceptance is "under 40". The card draws
+  `QUESTS`, the pager, the host word, the age (4 fixed), up to 3 title words and
+  up to 3 next-step words, and `wordCount` refuses to go over 9. Lines are cut
+  at a word boundary with `FontMetrics.advanceWidth` (`clipWords`), never with
+  an ellipsis; a title that is one long word wraps (`WrapAtWordBoundaryOrAnywhere`,
+  2 lines) instead of being cut mid word. Measured on the rest render: deck 37
+  words, card 7 (`QUESTS`, `1/4`, `MAC`, `2h`, `Quests live card`), overlaps 2
+  (the two pre-existing ones: MAC x 8, AGENTS x --), min font 16 px.
+- **The old card is not drawn at rest.** `faceOld` is the seam's texture. Left
+  visible it showed the previous quest's text through the live card (the faces
+  have no fill) and the text audit counted both faces: measured 45 words across
+  7 overlaps before the fix, 5 of them the two faces stacked. `visible: shown &&
+  seamRunning` and the seam's `hideSource` keeps it off screen the rest of the
+  time. It also carries the previous card's fitted title, age, host and pager,
+  because feeding it the raw title made the old card re-wrap to two lines on the
+  first frame of every seam.
+- **`instant` on the popup.** A grabbed frame never sees an animation's end
+  value: the JobDetail rendered at opacity 0 over a sheet that never grew. The
+  popup has `instant` now, bound to `DeckView.instantFocus` (the same pattern
+  the deck already uses for its own panels).
+- **`positionToRectangle` does not exist on QQuickText in Qt 6.12.** The caret
+  is placed from a `FontMetrics` advance of the drawn characters, capped at the
+  title box, which is exact for the one-line word-cut title.
+
+## Data and the track map
+
+`pool` is built from the jobs feed (`feeds/jobs.sh --host both`, the same rows
+behind the Crew list and the Agents popup): running -> active, blocked ->
+blocked, waiting/ready/todo -> waiting, anything else -> idle. `last_h` is
+`age_s / 3600`, `reason` is `sub`, `next` is `next`.
+
+`~/.config/nexuslink/quests.json` now carries the seam settings AND the track
+map: `"tracked": {"<card id>": false}`. Only an untracked card is written; a
+card with no entry is tracked, so a fresh install rotates the pool it finds.
+The pin is the square at the right edge of each row in the popup (`JobList`'s
+optional `showTrack`, off for the Crew and Agents lists) and it does not open
+the row. `QuestsConfig` validates the map like everything else: a non-boolean is
+dropped, a `true` is dropped (tracked is the default, not a stored value).
+
+## Tests
+
+`tools/mac/run-qml-tests.sh` on this Mac, Qt 6.12, offscreen, one suite at a
+time:
+
+    tst_quests_live          11 passed      new: rows from the feed fixture,
+                                            track/untrack + reload, timer 45 s
+                                            and its gates, no-dot structural
+                                            scan, typing at 38 ms, picker 8 +
+                                            persist, word budget, tap -> list ->
+                                            detail -> pin, slot geometry
+    tst_quests_rotate        14 passed      rotation on timer fires, typing, the
+                                            seam's endpoints, reduced motion,
+                                            one timer at rest, state bar per
+                                            state, no dot, coverage, mask
+    tst_quests_transition    13 passed      eight packs on disk, endpoints,
+                                            700/900 ms, saver round trip, cycle
+                                            and shuffle, picker preview, one
+                                            timer, real pointer on the gear and
+                                            a row, thin caret
+    tst_popup_stable          4 passed      still green with the new widget
+    tst_input_clicks         10 passed      slot geometry with quests at 2060, 84
+
+Full run (18 suites + the two non-QML ones): 207 cases passed, 1 failed.
+The failure is `tst_corner_controls::test_press_dip` (an rhi animation timing
+case, "dipped to 0.9956"). An independent verifier ran it five times on this
+head and it failed three, and four times at base d121c04 where it failed two, at
+17 to 20 fps in both trees: it is a pre-existing timing flake on this Mac, not a
+regression. `tst_launcher_magnify` failed the same way in one earlier full run
+while renders were running on the same box and passed alone.
+
+`test_fileops.sh` fails on this Mac on the BASE branch too (21 FAILs at
+d121c04, "copy failed" / "nothing to undo"): a pre-existing macOS gap in that
+script, not this card. Not touched.
+
+`verify/audit.sh`'s Mac form (sed the two markers, `qml audit.qml`, software
+backend) on the rest state:
+
+    AUDIT texts=29 words=37 minPx=16 overlaps=2 clipped=0
+    OVERLAP_CHECK violations=2   (MAC x 8, AGENTS x --, both pre-existing)
+
+## Idle CPU
+
+`tools/mac/measure-quests-live.sh 20` samples the process cputime, not a frame
+counter: `ps` cputime has 10 ms resolution, so 10 s of sampling resolves 0.1
+percent.
+
+    floor (card hidden)                 0.00 %
+    card at rest                        0.00 %      -> card_idle 0.00
+    card with a rotation every 2 s       1.00 %      -> card_busy 1.00
+
+Idle is under the measurement floor, well inside the 0.5 percent gate: at rest
+nothing in the card repaints (no seam, typing finished, one 45 s timer waiting).
+The busy figure is the ceiling, and it is 20+ seams per 10 s against the live
+deck's one per 45 s.
+
+## Renders, 1:1 at 2560 x 1440
+
+`tools/mac/render-quests-live.sh` renders eleven frames through `tools/qml-shot.sh`
+(rhi + Metal, because the seam is a ShaderEffect and software draws no shader),
+checks size, colour count and that the card box differs from the field, then
+runs `tools/mac/check-seam-mix.py`. Files: `/tmp/quests-live-stills/`, copied to
+`NEXUS_AI_CENTER/04_PROJECTS/HUD/evidence/quests-live/`.
+
+- `rest.png` - the card at rest on the deck. Vision: a 3 px acid bar full height
+  on the left, `QUESTS` top left, `1/4  MAC  2h` top right with the gear glyph,
+  the title `Quests live card` in white/cool grey, and a four-segment rule at
+  the foot with the first segment acid and the other three near-black. No dots,
+  no ellipsis, no doubled text.
+- `at-1 .. at-4.png` - the card at rest on rotation steps 1 to 4, seam NOT
+  armed. Reference frames for the mix check (a blocked card draws the amber
+  bar, the waiting cards draw ice).
+- `seam-scanline.png` - ScanlineReveal at half the window. Mix: 71 percent of
+  the pixels that differ between the two cards are closer to the old layer, and
+  the row split is 146 old / 8 new, i.e. a horizontal reveal that has swept most
+  of the card. Vision sees two versions of the title on the same box and no
+  stable scanline boundary at this scale, which matches the measured row split.
+- `seam-datacolumn.png` - DataColumnWipe at half. Mix 51 / 49 with a 223 / 197
+  column split: the clearest mid-seam of the three, columns of the old card
+  standing next to columns of the new one.
+- `seam-holo.png` - HologramFlicker at half. Mix 66 / 34, mean abs difference
+  73 levels: the two layers are both present and the comb adds light rather
+  than crushing the dark card (the r6 repair).
+- `list.png` - the shared job list, opened by a tap. `< QUESTS`, hero `4`, `in
+  the rotation`, `press a square to pin a card`, four rows with their state
+  rails (acid running, amber blocked, ice waiting), title over a meta line of
+  host plus the one clause that says why, age right aligned, a lime pin square
+  at the right edge of each row, footer `4 open`. No dots, no ellipsis menu.
+- `picker.png` - the transition picker open on the card: `TRANSITION`, the three
+  switch chips (SLOW, CYCLE, SHUFFLE), the eight names in two columns of four,
+  the ice rail on the picked name, the acid bar under a name in the cycle set.
+  No dots here either; the no-dot scan covers the open picker.
+- `detail.png` - JobDetail for the first row in the same panel. `< BACK`, the
+  card title, `running` in acid, then HOST Mac / AGE 1h ago / NEXT / PROJECT /
+  BRANCH ws/v5-s10-quests-live / LAST 5 EVENTS none recorded / LATEST COMMITS
+  d5059e0 quests r6 / ACCEPTANCE, and the three buttons COPY PACKAGE, OPEN IN
+  DEVIN NEXT, OPEN IN HERMES (the job-pack path, wired in JobDetail before this
+  card).
+
+## Ceilings and open items
+
+- The pager rule draws one segment per tracked quest up to eight; past eight it
+  scales the lit one. That is a pager, not a chart (comment in the widget).
+- The popup lists at most nine rows and says `+N more open` (the shared
+  JobList/panel cap, unchanged).
+- The card shows the open pool; a quest that is not a board card (no job row)
+  has no way onto the card yet. The track map is keyed by card id.
+- A Linux install is not done (Marcel was gaming); the Linux worker's run of
+  these suites is still owed, in particular `audit.sh` in its native form and
+  the seam on a real compositor.

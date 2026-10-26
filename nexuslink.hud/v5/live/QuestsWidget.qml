@@ -4,37 +4,41 @@ import QtQuick
 import QtQuick.Shapes
 import "../kit"
 
-// QuestsWidget.qml - rotating view of the quest pool.
+// QuestsWidget.qml - the TODAY slot, now the rotating view of the open quests.
 //
-// The seam (r6) is a pickable shader: the digital set, eight transitions plus a
-// plain Slide, all baked by tools/gltr-build.py. Two card textures in, one
-// progress float out (QuestsTransition.qml). The default is ScanlineReveal at
-// 900 ms on cubic bezier [0.65, 0, 0.35, 1]; the picker on the card changes it
-// and the choice is stored in ~/.config/nexuslink/quests.json.
+// r6 built the seam (a pickable shader: the eight digital transitions, baked by
+// tools/gltr-build.py). This card makes it live: the pool is the open board
+// rows from both hosts (feeds/jobs.sh --host both, the same feed behind the
+// Crew list and the Agents popup), the track map is in
+// ~/.config/nexuslink/quests.json, and a tap opens the shared job list.
 //
-// Marcel's defaults, each reversible (see QUESTS-NOTES.md):
-//   transition ScanlineReveal, slow 900 ms, bezier [0.65, 0, 0.35, 1]
-//   caret 2 px wide, 24 px tall, no block (r4's 14 x 32 block is gone)
-//   typing 38 ms per character, 1 Hz blink, holds solid 400 ms after the last
-//     character
-//   reduced motion: instant swap, no seam
+// The clock (card QUESTS-LIVE item 3):
+//   rotation  ONE Timer, 45 s, running only while the card rotates and the
+//             deck is live and unpaused. Nothing else schedules frames.
+//   seam      700 to 1000 ms on Motion.curveInOut, [0.65, 0, 0.35, 1], read
+//             off the deck tick while it runs. At rest the ShaderEffect is
+//             hidden and the plain card draws itself, so idle shader cost is
+//             zero.
+//   typing    38 ms per character, thin 2 px caret, then a solid caret. No
+//             fade: the character count is the animation.
 //
-// Kept from r3 (hud-candidates/quests-r3/SPEC.md "The rotating view", src/glyphs.py):
-//   QUEST_ROTATE_S = 45, the 24 dot clock line under the card, pool order,
-//   pip shape is the state, age token, host chip, two open icons, tap advances
-//   one quest and resets the clock, a resting cursor pauses the line, the empty
-//   pool shows the hollow pin, one tracked quest shows HELD instead of the line.
-//   No commit dots anywhere: `ahead` stays a data field, nothing draws it.
+// No dots (Marcel 2026-10-26: dots are for the knot only). The r6 status pip
+// trio and its 24 dot clock line are gone:
+//   state  a 3 px coloured bar on the card's left edge: acid running, amber
+//          blocked, ice waiting, grey idle
+//   pager  the text "1/3" plus a thin segmented bar, one segment per quest
 //
-// One clock: `tick` from the deck (WidgetBase, 24 Hz). Rotation index, eased
-// transition progress, typed characters and the picker's one second preview are
-// all functions of it. No Timer, no Canvas, no per frame JS geometry, no file
-// reads. shown == false freezes the clock in place and nothing runs; at rest the
-// seam is hidden and only the plain card item is drawn, so idle shader cost is
-// zero.
+// Words at rest: label, host, age, pager (4) plus up to 3 title words and up to
+// 3 next-step words, and never more than 9 in total. Lines are cut at a word
+// boundary, never with an ellipsis.
 //
-// Data in by property only: `pool` (r2 model, verify/fixtures/quests-pool.json)
-// and `config` (QuestsConfig.qml, nullable).
+// The picker (gear, top right) is QuestsPicker.qml: the eight names, SLOW or
+// NORMAL, CYCLE, SHUFFLE. Pausing the card stops the rotation timer and opens
+// no second clock.
+//
+// Data in by property only: `jobs` (feeds/JobsFeed.qml output) and `config`
+// (QuestsConfig.qml, nullable: without it the card still rotates the pool, it
+// just cannot remember a track or a transition).
 WidgetBase {
     id: root
 
@@ -44,45 +48,93 @@ WidgetBase {
     height: 154
 
     // ---- in ---------------------------------------------------------------
-    property var pool: []
-    property bool reducedMotion: false
-    // One seed per run: the pixel shuffle is reproducible for a given value.
-    property real seed: 7
-    // The settings object (QuestsConfig.qml), injected by the integrator with a
-    // disk shell behind it. Left null, the widget still gets a full picker and
-    // the shipped defaults from `cfg` below; only persistence is missing.
+    property var jobs: ({})
     property var config: null
     property QuestsConfig fallback: QuestsConfig { }
     readonly property var cfg: root.config !== null && root.config !== undefined
                                ? root.config : root.fallback
+    // One seed per run: the pixel shuffle is reproducible for a given value.
+    property real seed: 7
+    property bool reducedMotion: false
+    // A tap on the card opens the shared job list (Crew and Agents draw the
+    // same rows). The deck turns this into view "quests". WidgetBase would
+    // also emit expandRequested for `expandable`, so this card leaves that
+    // false and emits once, itself: a tap while the picker is open has to
+    // close the picker, not open the list behind it.
 
-    // ---- r3 numbers --------------------------------------------------------
+    // ---- numbers ----------------------------------------------------------
     readonly property real rotateS: 45.0
-    readonly property int dotCount: 24
-
-    // ---- r4 numbers (the Pixels option only, now) --------------------------
-    readonly property real cellPx: 8
-    readonly property real cellScatter: 0.75
-    // ---- r5 numbers --------------------------------------------------------
-    // 900 ms slow (Marcel's default), 700 ms normal, chosen in the picker and
-    // stored in ~/.config/nexuslink/quests.json. With no config object the
-    // widget keeps the slow default, which is what the strip reviews.
     readonly property real transitionS: root.cfg.transitionS
-    // The caret is a thin line now: 2 px wide (the default), as tall as the
-    // text. The r4 14 x 32 block is gone; 1 and 3 px are in the review sheet.
     property real caretPx: 2
     readonly property real caretHeightPx: 24
     readonly property real typeS: 0.038
     readonly property real cursorHoldS: 0.4
     readonly property real cursorBlinkS: 0.5
-    // 420 x 154 on 52 x 19 equal cells: each cell 8.077 x 8.105 px, square to
-    // within 0.35 percent. Cells index by floor(uv * vec2(cols, rows)) in the
-    // shader and the mirror alike, so no column or row is stretched or partial.
+    // The pixel dissolve pack stays on disk and its geometry still feeds the
+    // uniforms, so the declarations stay as the union the r4 pack needed.
+    readonly property real cellScatter: 0.75
     readonly property int cellCols: 52
     readonly property int cellRows: 19
     readonly property int cellTotal: cellCols * cellRows
 
-    // The tracked subset of pool, in pool order.
+    // ---- the pool ---------------------------------------------------------
+    // One row per open card. Untracked cards stay out of the rotation but stay
+    // in the list, so the popup can put them back.
+    function str(v) {
+        return (v === undefined || v === null) ? "" : String(v)
+    }
+    function stateOf(raw) {
+        var s = root.str(raw).toLowerCase()
+        if (s === "running" || s === "active")
+            return "active"
+        if (s === "blocked")
+            return "blocked"
+        if (s === "waiting" || s === "ready" || s === "todo"
+                || s === "scheduled" || s === "triage")
+            return "waiting"
+        return "idle"
+    }
+    function jobList() {
+        var j = root.jobs
+        if (Array.isArray(j))
+            return j
+        if (j && typeof j === "object" && Array.isArray(j.jobs))
+            return j.jobs
+        return []
+    }
+    function ageH(seconds) {
+        var n = Number(seconds)
+        if (!isFinite(n) || n < 0)
+            return 0
+        return n / 3600.0
+    }
+    readonly property var pool: {
+        var out = []
+        var src = root.jobList()
+        for (var i = 0; i < src.length; i++) {
+            var j = src[i]
+            if (!j || typeof j !== "object")
+                continue
+            var id = root.str(j.id)
+            var title = root.str(j.title)
+            if (id === "" || title === "")
+                continue
+            out.push({
+                "id": id,
+                "title": title,
+                "short": title,
+                "state": root.stateOf(j.state),
+                "host": root.str(j.host),
+                "last_h": root.ageH(j.age_s),
+                "reason": root.str(j.sub),
+                "next": root.str(j.next),
+                "jobPath": root.str(j.jobPath),
+                "job": j,
+                "tracked": root.cfg.isTracked(id)
+            })
+        }
+        return out
+    }
     readonly property var quests: {
         var out = []
         var p = root.pool || []
@@ -95,79 +147,74 @@ WidgetBase {
     readonly property string mode: root.count === 0 ? "empty"
                                   : (root.count === 1 ? "held" : "rotate")
 
-    // ---- the one clock ------------------------------------------------------
-    // rotT is tick minus every pause. Entering a pause latches the running value
-    // into _rotAt; leaving it re-bases so the line comes back where it left.
+    // ---- the one timer ----------------------------------------------------
+    // effPaused is the pointer (or the picker) holding the card. shown is the
+    // deck's live gate: hidden, or a fullscreen game owns the output. Neither
+    // runs the timer, and no other part of this widget starts one.
     property bool paused: false
     property bool pauseOnHover: true
-    // The deck's own hover only covers plain card content: an in-card control takes
-    // the pointer, so it reports its own hover and the pause and the grow follow
-    // whichever one is true.
     property bool gearHovered: false
     readonly property bool pointerInside: root.hovered || root.gearHovered
     readonly property bool effPaused: !root.shown || root.paused
                                       || (root.pauseOnHover && root.pointerInside && root.interactive)
-    property real _rotAt: 0
-    property real _rotBase: 0
-    readonly property real rotT: root.effPaused ? root._rotAt
-                                                : root._rotAt + (root.tick - root._rotBase)
-    onEffPausedChanged: {
-        if (root.effPaused)
-            root._rotAt = root._rotAt + (root.tick - root._rotBase)
-        else
-            root._rotBase = root.tick
+    readonly property bool rotating: root.mode === "rotate" && !root.effPaused
+    property var rotateTimer: rotationTimer
+
+    Timer {
+        id: rotationTimer
+        interval: Math.round(root.rotateS * 1000)
+        repeat: true
+        running: root.rotating
+        onTriggered: root.next()
     }
 
-    // Tap advances one quest and resets the clock (r3). Works while paused too:
-    // the line holds on the next quest.
-    function advance() {
-        var rt = root.effPaused ? root._rotAt : root._rotAt + (root.tick - root._rotBase)
-        root._rotAt = (Math.floor(rt / root.rotateS) + 1) * root.rotateS
-        root._rotBase = root.tick
-    }
-    function back() {
-        var rt = root.effPaused ? root._rotAt : root._rotAt + (root.tick - root._rotBase)
-        root._rotAt = Math.max(0, (Math.floor(rt / root.rotateS) - 1) * root.rotateS)
-        root._rotBase = root.tick
-    }
-    onClicked: root.pickerOpen ? root.closePicker() : root.advance()
+    // One step of the rotation: arm the seam, then move the index. The step
+    // time is read from the deck tick, so the seam and the typing keep their
+    // own sub-second resolution without a second timer.
+    property int seq: 0
+    property real stepAt: 0
+    property real transAt: 0
+    property bool transArmed: false
 
-    // ---- rotation -----------------------------------------------------------
-    readonly property int rotStep: Math.max(0, Math.floor(root.rotT / root.rotateS))
+    function next() {
+        if (root.mode !== "rotate")
+            return
+        root.transAt = root.tick
+        root.transArmed = true
+        root.seq = root.seq + 1
+        root.stepAt = root.tick
+    }
+    // Test and still seam: land on a given step without waiting 45 s.
+    function stepTo(n) {
+        root.seq = Math.max(0, Math.floor(n))
+        root.stepAt = root.tick
+        root.transAt = root.tick
+        root.transArmed = root.seq >= 1
+    }
+
+    // ---- rotation ---------------------------------------------------------
+    readonly property real slotT: Math.max(0, root.tick - root.stepAt)
+    readonly property int rotStep: root.seq
     readonly property int questIndex: root.count ? root.rotStep % root.count : 0
     readonly property int prevIndex: root.count ? ((root.rotStep - 1) % root.count + root.count) % root.count : 0
     readonly property var quest: root.count ? root.quests[root.questIndex] : null
     readonly property var prevQuest: root.count ? root.quests[root.prevIndex] : null
-    readonly property real slotT: Math.max(0, root.rotT - root.rotStep * root.rotateS)
-    readonly property real lineP: Math.min(1, root.slotT / root.rotateS)
 
-    // ---- the seam ------------------------------------------------------------
-    // The window is [boundary, boundary + transitionS). Compare rotT against
-    // the window end, not slotT against 0: 45.9 - 45 rounds to 0.8999999999999986,
-    // which would hold the seam open one frame too long at the exact boundary.
+    // ---- the seam ---------------------------------------------------------
     readonly property bool hasPrev: root.mode === "rotate" && root.rotStep >= 1
-    readonly property real transEnd: root.rotStep * root.rotateS + root.transitionS
-    readonly property bool transitionOn: root.shown && root.hasPrev && !root.reducedMotion
-                                         && root.rotT < root.transEnd
+    readonly property bool transitionOn: root.shown && root.hasPrev && root.transArmed
+                                         && !root.reducedMotion
+                                         && (root.tick - root.transAt) < root.transitionS
     readonly property real transitionLinear: root.transitionOn
-                                             ? Math.min(1, root.slotT / root.transitionS) : 1.0
+                                             ? Math.min(1, (root.tick - root.transAt) / root.transitionS)
+                                             : 1.0
     readonly property real transitionEased: root.transitionOn ? root.bezierY(root.transitionLinear) : 1.0
-
-    // Which transition this seam runs. The config owns the pick, the cycle set
-    // and the shuffle; the step index is the rotation step that just closed, so
-    // a cycle walks one entry per quest and a restart replays the same order.
     readonly property string rotationTransition: root.cfg.nameForStep(root.rotStep - 1)
 
-    // ---- the picker ----------------------------------------------------------
-    // A small settings button on the card opens it. No window, no timer: the
-    // one-second preview of a hovered name is a function of the deck tick, and
-    // the picker dims to 0.10 while it runs so the motion shows on the card.
+    // ---- the picker -------------------------------------------------------
     property bool pickerOpen: false
     property string previewName: ""
     property real previewAt: 0
-    // One second, then it ends by itself: the preview is a run, not a state, so
-    // pointing at a row cannot leave the panel stuck at 0.10 opacity and a row
-    // to row move simply starts the next run.
     readonly property real previewElapsed: root.previewName === "" ? 0
                                            : Math.max(0, root.tick - root.previewAt)
     readonly property bool previewOn: root.shown && root.pickerOpen && root.previewName !== ""
@@ -190,27 +237,27 @@ WidgetBase {
             root.previewName = ""
             return
         }
-        // Re-hovering the same row restarts it once the previous run finished.
         if (name === root.previewName && root.previewElapsed < 1.0)
             return
         root.previewName = name
         root.previewAt = root.tick
     }
+    onClicked: root.pickerOpen ? root.closePicker() : root.expandRequested()
 
-    // The seam runs for a rotation change or for a picker preview, and reads
-    // the transition of whichever is driving it.
     readonly property bool seamRunning: root.transitionOn || root.previewOn
     readonly property real seamProgress: root.transitionOn ? root.transitionEased
                                         : (root.previewOn ? root.previewEased : 1.0)
     readonly property string seamName: root.previewOn ? root.previewName : root.rotationTransition
 
-    // Aliases the test reads: at rest the ShaderEffect is hidden, idle cost zero.
+    // Aliases the tests read: at rest the ShaderEffect is hidden, idle cost zero.
     readonly property bool transitionActive: root.transitionOn
     readonly property bool seamVisible: seam.running
-    // True only while the seam stack draws. At rest this must be false: a
-    // ShaderEffectSource left visible paints a stale texture over the card.
     readonly property bool seamDrawing: seam.drawing
-    readonly property Item pipItem: faceNew.pipItem
+    readonly property Item stateBarItem: faceNew.stateBar
+    // The live face alone. The old face is a transition texture (hideSource),
+    // so a word or dot scan of the widget has to start here, not at the root.
+    readonly property Item faceItem: faceNew
+    readonly property Item caretItem: faceNew.caretItem
     readonly property Item pickerItem: pickerLoader.item
 
     // Dissolve geometry: the layers overlap, both stay inside the card for the
@@ -256,13 +303,6 @@ WidgetBase {
     function cellIsNew(cx, cy) {
         return root.transitionEased >= root.cellThreshold(cx, cy)
     }
-    // Which layer the shader resolves the cell to: "old" | "new" | "none",
-    // the same three-way decision as main() in quests-pixels.frag. The picked
-    // layer's texcoord wins when it stays inside [0, 1]; when it leaves range
-    // the other layer is sampled; with overlapping layers "none" is
-    // unreachable - kept as the fallback order's last branch. Coverage is
-    // judged at the cell centre, the same arithmetic the shader applies per
-    // cell: c = (floor(uv * vec2(cols, rows)) + 0.5) / vec2(cols, rows).
     function cellTuv(cx, cy, layer) {
         var px = (cx + 0.5) * (root.width / root.cellCols)
         var py = (cy + 0.5) * (root.height / root.cellRows)
@@ -282,9 +322,6 @@ WidgetBase {
     function cellSource(cx, cy) {
         return root.cellSourceMask(cx, cy, root.cellIsNew(cx, cy))
     }
-    // The texcoord the shader samples for this cell: the picked layer's when
-    // it covers, else the other layer's. For a "none" cell it returns the
-    // picked layer's failed candidate (outside [0, 1]); nothing is read there.
     function cellSampleCell(cx, cy) {
         var n = root.cellIsNew(cx, cy)
         var own = root.cellTuv(cx, cy, n ? "new" : "old")
@@ -293,31 +330,129 @@ WidgetBase {
         var alt = root.cellTuv(cx, cy, n ? "old" : "new")
         return root.cellIn01(alt) ? alt : own
     }
-    // True when either layer covers the cell - cellSource resolved to a real
-    // sample. With overlapping layers this is every cell at every step.
     function cellCovered(cx, cy) {
         return root.cellSource(cx, cy) !== "none"
     }
 
-    // ---- the typed name --------------------------------------------------------
-    // Character count is a function of the slot clock: 0 when the quest opens,
-    // one more every 38 ms, complete at title.length * 0.038 s.
-    readonly property string title: root.quest ? String(root.quest.short || root.quest.title || "") : ""
-    readonly property int titleLen: root.title.length
+    // ---- the words --------------------------------------------------------
+    // Card QUESTS-LIVE item 5: the whole deck stays under 40 words at rest, and
+    // this card may draw label, host, age and pager (4) plus a title and one
+    // next-step line, 9 words in total. Lines are cut at a word boundary: a
+    // truncated line never ends in an ellipsis, and a title that does not fit
+    // on one line wraps to a second one instead of being cut mid-word.
+    readonly property int wordBudget: 9
+    // Counted from the strings actually drawn, not assumed: a multi-word host
+    // word or pager would otherwise push the card to ten words with every test
+    // still green. QUESTS is one token today, and so are the pager, the host
+    // word and the age, which is where the 4 in the notes comes from.
+    readonly property int fixedWords: root.wordCountOf("QUESTS")
+                                      + (root.mode === "empty" ? 0
+                                         : root.wordCountOf(root.pageText)
+                                           + root.wordCountOf(root.hostText)
+                                           + root.wordCountOf(root.ageText))
+    readonly property int titleWordCap: 3
+    // The title and the next line both draw inside 372 px (x 16 to 388), so the
+    // word cut is measured against the same width the Text item gets.
+    readonly property real textWidth: 372
+    readonly property int titleCap: Math.max(1, Math.min(root.titleWordCap,
+                                                         root.wordBudget - root.fixedWords))
+    readonly property string titleFull: root.quest
+            ? root.str(root.quest.short !== "" ? root.quest.short : root.quest.title)
+            : (root.mode === "empty" ? "no open cards" : "")
+    readonly property string titleFit: root.clipWords(root.titleFull, root.titleCap, fm26, root.textWidth)
+    readonly property int titleWords: root.wordCountOf(root.titleFit)
+    readonly property int nextCap: Math.max(0, Math.min(3, root.wordBudget - root.fixedWords - root.titleWords))
+    readonly property string nextFull: root.quest ? root.str(root.quest.next) : ""
+    readonly property string nextFit: root.clipWords(root.nextFull, root.nextCap, fm17, root.textWidth)
+    readonly property int wordCount: root.mode === "empty"
+                                     ? root.fixedWords + root.titleWords
+                                     : root.fixedWords + root.titleWords + root.wordCountOf(root.nextFit)
+
+    function wordCountOf(text) {
+        var t = String(text || "").replace(/^\s+|\s+$/g, "")
+        return t === "" ? 0 : t.split(/\s+/).length
+    }
+    // Longest prefix of `text` inside `cap` words that fits `maxWidth` in the
+    // metrics it is given. Empty when not even the first word fits.
+    function clipWords(text, cap, fm, maxWidth) {
+        if (cap <= 0)
+            return ""
+        var words = String(text || "").replace(/^\s+|\s+$/g, "").split(/\s+/)
+        var cur = ""
+        for (var i = 0; i < words.length && i < cap; i++) {
+            if (words[i] === "")
+                continue
+            var cand = cur === "" ? words[i] : cur + " " + words[i]
+            if (fm.advanceWidth(cand) > maxWidth)
+                break
+            cur = cand
+        }
+        return cur
+    }
+
+    FontMetrics {
+        id: fm26
+        font.family: Tokens.fontFamily
+        font.pixelSize: 26
+        font.weight: Tokens.weightMedium
+    }
+    FontMetrics {
+        id: fm17
+        font.family: Tokens.fontFamily
+        font.pixelSize: 17
+        font.weight: Tokens.weightMedium
+    }
+
+    // ---- the typed title --------------------------------------------------
+    readonly property int titleLen: root.titleFit.length
     readonly property int typedCount: Math.min(root.titleLen,
                                                Math.floor((root.slotT + 0.000001) / root.typeS))
-    // The block cursor blinks at 1 Hz (cursorBlinkS 0.5 s half period) while
-    // typing and for 400 ms after the last character, then stays solid.
     readonly property bool cursorBlinking: root.slotT < root.titleLen * root.typeS + root.cursorHoldS
-    readonly property bool cursorOn: !root.cursorBlinking || Math.floor(root.rotT / root.cursorBlinkS) % 2 === 0
+    readonly property bool cursorOn: !root.cursorBlinking
+                                     || Math.floor(root.tick / root.cursorBlinkS) % 2 === 0
 
-    // ---- pip breath -------------------------------------------------------------
-    // Same 5.5 s breath as the knot mark (r3), a gentle scale on the pip only.
-    readonly property real pipBreath: 1.0 + 0.05 * Math.sin(root.rotT * 2 * Math.PI / 5.5)
+    // ---- host, age, pager -------------------------------------------------
+    function ageWordFor(h) {
+        if (!(h >= 0))
+            return ""
+        if (h < 1)
+            return Math.round(h * 60) + "m"
+        if (h < 48)
+            return Math.round(h) + "h"
+        return Math.round(h / 24) + "d"
+    }
+    function stateColourFor(st) {
+        return st === "active" ? Tokens.acid
+             : st === "blocked" ? Tokens.amber
+             : st === "waiting" ? Tokens.ice
+             : Tokens.textDim
+    }
+    readonly property string hostText: root.quest ? root.str(root.quest.host).toUpperCase() : ""
+    readonly property real lastH: root.quest ? Number(root.quest.last_h) : 0
+    readonly property string ageText: root.quest ? root.ageWordFor(root.lastH) : ""
+    readonly property string pageText: root.mode === "empty" ? "" : (root.questIndex + 1) + "/" + root.count
 
-    // ---- faces -------------------------------------------------------------------
-    // faceNew is the live card at rest (seam hidden, zero cost). faceOld only
-    // exists for the transition texture: hideSource keeps it off screen always.
+    // The previous card, drawn exactly as it stood a moment before the seam:
+    // same word cut, same host, same age, same pager. Only the seam's texture
+    // uses these.
+    readonly property string prevTitleFull: root.prevQuest
+            ? root.str(root.prevQuest.short !== "" ? root.prevQuest.short : root.prevQuest.title) : ""
+    readonly property string prevTitleFit: root.clipWords(root.prevTitleFull, root.titleCap,
+                                                          fm26, root.textWidth)
+    readonly property string prevHostText: root.prevQuest ? root.str(root.prevQuest.host).toUpperCase() : ""
+    readonly property string prevAgeText: root.prevQuest
+            ? root.ageWordFor(Number(root.prevQuest.last_h)) : ""
+    readonly property string prevPageText: root.count ? (root.prevIndex + 1) + "/" + root.count : ""
+    readonly property color prevStateColour: root.prevQuest
+            ? root.stateColourFor(root.str(root.prevQuest.state)) : Tokens.textDim
+    // One segment per quest, capped at eight: the bar is a pager, not a chart.
+    readonly property int segCount: Math.min(Math.max(root.count, 1), 8)
+    readonly property int segIndex: root.count <= 8 ? root.questIndex
+                                    : Math.min(root.segCount - 1,
+                                               Math.floor(root.questIndex * root.segCount / root.count))
+    readonly property color stateColour: root.stateColourFor(root.quest ? root.str(root.quest.state) : "idle")
+
+    // ---- faces ------------------------------------------------------------
     Item {
         id: slot
         anchors.fill: parent
@@ -327,38 +462,49 @@ WidgetBase {
             id: faceNew
             anchors.fill: parent
             mode: root.mode
-            quest: root.quest
-            tag: root.mode === "rotate" ? (root.questIndex + 1) + "/" + root.count
-                 : (root.mode === "held" ? "1/1" : "")
+            titleText: root.titleFit
+            nextText: root.nextFit
+            hostText: root.hostText
+            ageText: root.ageText
+            pageText: root.pageText
+            stateColour: root.stateColour
+            segCount: root.segCount
+            segIndex: root.segIndex
             typedChars: root.typedCount
             cursorOn: root.cursorOn
             caretPx: root.caretPx
             caretHeightPx: root.caretHeightPx
-            lineP: root.lineP
-            paused: root.effPaused && root.shown
-            breath: root.pipBreath
-            iconsLit: root.pointerInside
         }
 
+        // The old card exists only as the seam's texture. It is NOT drawn at
+        // rest: an always visible under-layer showed the previous quest's text
+        // through the live card (the faces have no fill), and the text audit
+        // counted both faces. hideSource on the seam's source hides it while
+        // the stack draws; this keeps it off screen the rest of the time.
+        //
+        // It carries the previous card exactly as it was drawn while it was
+        // current: same word cut, same age, same pager. Feeding it the raw
+        // title instead made the old card re-wrap into two lines on the first
+        // frame of every seam, which read as a jump rather than a transition.
         QuestFace {
             id: faceOld
             anchors.fill: parent
-            mode: "rotate"
-            quest: root.prevQuest
-            tag: (root.prevIndex + 1) + "/" + root.count
+            visible: root.shown && root.seamRunning
+            mode: "held"
+            titleText: root.prevTitleFit
+            nextText: ""
+            hostText: root.prevHostText
+            ageText: root.prevAgeText
+            pageText: root.prevPageText
+            stateColour: root.prevStateColour
+            segCount: 0
+            segIndex: 0
             typedChars: 1000
             cursorOn: false
             caretPx: root.caretPx
             caretHeightPx: root.caretHeightPx
-            lineP: root.lineP
-            paused: false
-            breath: 1.0
-            iconsLit: false
         }
 
-        // The seam: two card textures in, one ShaderEffect out. It owns its own
-        // ShaderEffectSources (the old grab frozen, the new one live) so the
-        // widget only says which card is old and which is new.
         QuestsTransition {
             id: seam
             anchors.fill: parent
@@ -372,9 +518,6 @@ WidgetBase {
             slideNew: root.slideNewPx
         }
 
-        // The picker covers the card, and steps down to 0.10 while a name is
-        // previewed so the seam runs in plain sight. Loaded on demand: a closed
-        // panel creates no items, so the closed card costs exactly what r4 did.
         Loader {
             id: pickerLoader
             anchors.fill: parent
@@ -393,20 +536,19 @@ WidgetBase {
         }
 
         // The settings button: two hairlines with offset square knobs, no round
-        // shapes. Hidden while the picker is open (its right hand third would
-        // land inside the SHUFFLE chip); a tap anywhere the picker does not use
-        // closes the panel instead, via the deck's own click catcher below.
+        // shapes. Hidden while the picker is open; a tap anywhere the picker
+        // does not use closes the panel instead, via the deck's click catcher.
         Item {
             id: settingsButton
-            x: 368
+            x: 380
             y: 0
-            width: 22
+            width: 24
             height: 20
             visible: !root.pickerOpen
             opacity: root.pointerInside ? 0.95 : 0.62
 
-            Rectangle { x: 2; y: 5; width: 18; height: 1.4; color: Tokens.ice }
-            Rectangle { x: 2; y: 12; width: 18; height: 1.4; color: Tokens.ice }
+            Rectangle { x: 2; y: 5; width: 20; height: 1.4; color: Tokens.ice }
+            Rectangle { x: 2; y: 12; width: 20; height: 1.4; color: Tokens.ice }
             Rectangle {
                 x: settingsButton.width / 2 - 8
                 y: 2.5
@@ -431,64 +573,55 @@ WidgetBase {
         }
     }
 
+
     // ------------------------------------------------------------------ the face
-    // One quest card: label line, pip, typed title, reason, next step, age
-    // token, host chip, the two open icons, the 24 dot clock line. Every
-    // coordinate is glyphs.py's compact slot (C_TITLE..C_DOTS), so the rotating
-    // view keeps the r3 look.
+    // One quest card: label line (label, pager, host, age), the typed title, one
+    // next-step line, and the segmented pager rule at the foot. No dots
+    // anywhere: the state is the left bar, the clock is the segments.
     component QuestFace: Item {
         id: face
 
-        property var quest: null
         property string mode: "rotate"      // rotate | held | empty
-        property string tag: ""
+        property string titleText: ""
+        property string nextText: ""
+        property string hostText: ""
+        property string ageText: ""
+        property string pageText: ""
+        property color stateColour: Tokens.ice
+        property int segCount: 0
+        property int segIndex: 0
         property int typedChars: 0
         property bool cursorOn: true
-        // The caret: a thin line, same height as the text. Set by the widget so
-        // the review sheet and the live card come from one number.
         property real caretPx: 2
         property real caretHeightPx: 24
-        property real lineP: 0
-        property bool paused: false
-        property real breath: 1.0
-        property bool iconsLit: false
 
-        // r3 palette names (src/glyphs.py): LABEL, DIM, WH over the ICE/ACID/AMB tokens.
         readonly property color cLabel: "#dcebf0"
         readonly property color cDim: "#bcd6e0"
         readonly property color cWh: "#f7fbfd"
-        readonly property string st: face.quest ? String(face.quest.state || "parked") : "parked"
-        readonly property color pipCol: face.st === "active" ? Tokens.acid
-                                       : face.st === "blocked" ? Tokens.amber
-                                       : face.st === "done" ? face.cWh : Tokens.ice
-        readonly property string titleText: face.quest
-                ? String(face.quest.short || face.quest.title || "") : ""
-        readonly property int lastH: face.quest && face.quest.last_h !== undefined
-                ? Number(face.quest.last_h) : 0
-        readonly property string ageText: face.lastH < 48
-                ? Math.round(face.lastH) + "h" : Math.round(face.lastH / 24) + "d"
-        // r3 age bands: monotone cooling, thresholds in hours.
-        readonly property color ageCol: face.lastH <= 6 ? Tokens.ice
-                                       : face.lastH <= 48 ? Tokens.ice
-                                       : face.lastH <= 168 ? "#9ec6d2" : face.cDim
-        readonly property real ageOp: face.lastH <= 6 ? 0.95
-                                     : face.lastH <= 48 ? 0.62
-                                     : face.lastH <= 168 ? 0.42 : 0.28
-        readonly property Item pipItem: pip
-        // The caret item itself, so the test can assert its weight and height
+        readonly property bool empty: face.mode === "empty"
+        readonly property Item stateBar: bar
+        // The caret item itself, so a test can assert its weight and height
         // instead of trusting a number in a comment.
         readonly property Item caretItem: caret
+        readonly property real segWidth: face.segCount > 0
+                                         ? (388 - (face.segCount - 1) * 6) / face.segCount : 0
 
-        FontMetrics { id: fm30; font.family: Tokens.fontFamily; font.pixelSize: 30; font.weight: Tokens.weightMedium }
-        FontMetrics { id: fm18; font.family: Tokens.fontFamily; font.pixelSize: 18; font.weight: Tokens.weightMedium }
-        FontMetrics { id: fm17; font.family: Tokens.fontFamily; font.pixelSize: 17; font.weight: Tokens.weightMedium }
-        FontMetrics { id: fm16; font.family: Tokens.fontFamily; font.pixelSize: 16; font.weight: Tokens.weightBold }
-
-        // ---- label line ---------------------------------------------------------
-        Text {
+        // ---- the state bar: the card's left edge, 3 px -----------------------
+        Rectangle {
+            id: bar
             x: 0
             y: 0
-            text: "QUESTS" + (face.tag !== "" ? "  " + face.tag : "")
+            width: 3
+            height: face.height
+            color: face.stateColour
+            opacity: face.empty ? 0.35 : 0.95
+        }
+
+        // ---- label line: QUESTS, then the pager, the host and the age --------
+        Text {
+            x: 16
+            y: 0
+            text: "QUESTS"
             color: Tokens.textLabel
             font.family: Tokens.fontFamily
             font.pixelSize: 16
@@ -496,337 +629,135 @@ WidgetBase {
             font.letterSpacing: 16 * 0.26
         }
 
-        // Mode toggle glyph: a ring and a core is the rotation (r3 toggle_icon).
-        Item {
-            x: 400
+        Row {
+            id: metaRow
+            anchors.right: parent.right
+            anchors.rightMargin: 54
             y: 2
-            width: 16
-            height: 16
-            opacity: 0.62
-            Rectangle {
-                anchors.centerIn: parent
-                width: 10.8
-                height: 10.8
-                radius: 5.4
-                color: "transparent"
-                border.color: Tokens.ice
-                border.width: 1.3
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width: 4
-                height: 4
-                radius: 2
-                color: Tokens.ice
-            }
-        }
+            spacing: 12
 
-        // ---- empty: the hollow pin and two short lines ------------------------------
-        Shape {
-            visible: face.mode === "empty"
-            x: 15
-            y: 26
-            width: 18
-            height: 27
-            ShapePath {
-                strokeColor: Tokens.ice
-                strokeWidth: 1.4
-                fillColor: "transparent"
-                PathSvg {
-                    path: "M9 27C5.94 20.16 0 15.84 0 9A9 9 0 1 1 18 9C18 15.84 12.06 20.16 9 27Z"
-                }
-            }
-        }
-        Text {
-            visible: face.mode === "empty"
-            x: 56
-            y: 52 - fm30.ascent
-            text: "nothing tracked"
-            color: face.cWh
-            font.family: Tokens.fontFamily
-            font.pixelSize: 30
-            font.weight: Tokens.weightMedium
-            font.letterSpacing: 0.3
-        }
-        Text {
-            visible: face.mode === "empty"
-            x: 56
-            y: 78 - fm17.ascent
-            text: "pin a quest from the list to start the rotation"
-            color: face.cLabel
-            opacity: 0.84
-            font.family: Tokens.fontFamily
-            font.pixelSize: 17
-            font.weight: Tokens.weightMedium
-        }
-
-        // ---- pip: the SHAPE is the state, colour only supports it ---------------------
-        // r3 pip() at (24, 40) scale 1.7. The breath is the knot's 5.5 s.
-        Item {
-            id: pip
-            x: 24
-            y: 40
-            visible: face.mode !== "empty"
-            transform: Scale {
-                origin.x: 0
-                origin.y: 0
-                xScale: face.breath
-                yScale: face.breath
-            }
-
-            // active: core and a trail falling away (the comet)
-            Rectangle { visible: face.st === "active"; width: 15.6; height: 15.6; radius: 7.8; x: -7.8; y: -7.8; color: face.pipCol }
-            Rectangle { visible: face.st === "active"; width: 10.2; height: 10.2; radius: 5.1; x: 17 - 5.1; y: -5.1; opacity: 0.62; color: face.pipCol }
-            Rectangle { visible: face.st === "active"; width: 7.14; height: 7.14; radius: 3.57; x: 30.6 - 3.57; y: -3.57; opacity: 0.38; color: face.pipCol }
-
-            // blocked: core plus a stop pair set off the axis
-            Rectangle { visible: face.st === "blocked"; width: 15; height: 15; radius: 7.5; x: -7.5; y: -7.5; color: face.pipCol }
-            Rectangle { visible: face.st === "blocked"; width: 7.8; height: 7.8; radius: 3.9; x: 20.4 - 3.9; y: -10.2 - 3.9; opacity: 0.85; color: face.pipCol }
-            Rectangle { visible: face.st === "blocked"; width: 7.8; height: 7.8; radius: 3.9; x: 20.4 - 3.9; y: 10.2 - 3.9; opacity: 0.85; color: face.pipCol }
-            Rectangle { visible: face.st === "blocked"; width: 6.1; height: 6.1; radius: 3.05; x: 35.7 - 3.05; y: -3.05; opacity: 0.30; color: face.pipCol }
-
-            // stalled: core with a hole, the trail given up
-            Rectangle { visible: face.st === "stalled"; width: 12.6; height: 12.6; radius: 6.3; x: -6.3; y: -6.3; color: "transparent"; border.color: face.pipCol; border.width: 1.7; opacity: 0.85 }
-            Rectangle { visible: face.st === "stalled"; width: 7.14; height: 7.14; radius: 3.57; x: 28.9 - 3.57; y: -3.57; opacity: 0.32; color: face.pipCol }
-
-            // parked: two flat dots, no core
-            Rectangle { visible: face.st === "parked"; width: 8.84; height: 8.84; radius: 4.42; x: -4.42; y: -4.42; opacity: 0.55; color: face.pipCol }
-            Rectangle { visible: face.st === "parked"; width: 8.84; height: 8.84; radius: 4.42; x: 15.3 - 4.42; y: -4.42; opacity: 0.30; color: face.pipCol }
-
-            // done: the comet at rest
-            Rectangle { visible: face.st === "done"; width: 13.6; height: 13.6; radius: 6.8; x: -6.8; y: -6.8; opacity: 0.85; color: face.pipCol }
-            Rectangle { visible: face.st === "done"; width: 8.84; height: 8.84; radius: 4.42; x: 15.3 - 4.42; y: -4.42; opacity: 0.55; color: face.pipCol }
-            Rectangle { visible: face.st === "done"; width: 7.48; height: 7.48; radius: 3.74; x: 28.9 - 3.74; y: -3.74; opacity: 0.40; color: face.pipCol }
-        }
-
-        // ---- the name does not fade: it types, then the block cursor stops blinking ----
-        Row {
-            x: 56
-            y: 52 - fm30.ascent
-            visible: face.mode !== "empty"
-            spacing: 2
             Text {
-                text: face.titleText.substring(0, face.typedChars)
-                color: face.cWh
+                visible: !face.empty && face.pageText !== ""
+                text: face.pageText
+                color: face.cDim
+                opacity: 0.62
                 font.family: Tokens.fontFamily
-                font.pixelSize: 30
+                font.pixelSize: 16
                 font.weight: Tokens.weightMedium
-                font.letterSpacing: 0.3
-            }
-            // The caret: a thin line, as tall as the type, steady after the last
-            // character. 2 px is the default; the r4 14 x 32 block is gone.
-            Rectangle {
-                id: caret
-                visible: face.mode !== "empty" && face.titleText.length > 0 && face.cursorOn
-                width: face.caretPx
-                height: face.caretHeightPx
-                radius: 0
-                color: Tokens.ice
-                opacity: 0.9
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-
-        // ---- age token: 1h 11h 4d 6d, quiet, right aligned, cooling --------------------
-        Text {
-            visible: face.mode !== "empty"
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            y: 52 - fm18.ascent
-            text: face.ageText
-            color: face.ageCol
-            opacity: face.ageOp
-            font.family: Tokens.fontFamily
-            font.pixelSize: 18
-            font.weight: Tokens.weightMedium
-            font.letterSpacing: 0.36
-            horizontalAlignment: Text.AlignRight
-        }
-
-        // ---- the state reason in plain words ------------------------------------------
-        Text {
-            visible: face.mode !== "empty"
-            x: 56
-            y: 78 - fm17.ascent
-            width: 305
-            elide: Text.ElideRight
-            text: face.quest ? String(face.quest.reason || "") : ""
-            color: face.cLabel
-            opacity: 0.84
-            font.family: Tokens.fontFamily
-            font.pixelSize: 17
-            font.weight: Tokens.weightMedium
-        }
-
-        // ---- the next step -------------------------------------------------------------
-        Text {
-            visible: face.mode !== "empty"
-            x: 56
-            y: 106 - fm16.ascent
-            text: "NEXT"
-            color: face.cDim
-            opacity: 0.72
-            font.family: Tokens.fontFamily
-            font.pixelSize: 16
-            font.weight: Tokens.weightBold
-            font.letterSpacing: 16 * 0.20
-        }
-        Text {
-            visible: face.mode !== "empty"
-            x: 113
-            y: 106 - fm17.ascent
-            width: 236
-            elide: Text.ElideRight
-            text: face.quest ? String(face.quest.next || "") : ""
-            color: face.cLabel
-            opacity: 0.86
-            font.family: Tokens.fontFamily
-            font.pixelSize: 17
-            font.weight: Tokens.weightMedium
-        }
-
-        // ---- host chip: a small ice dot and the uppercased host -------------------------
-        Row {
-            visible: face.mode !== "empty"
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            y: 78 - fm16.ascent - 2
-            spacing: 7
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 6
-                height: 6
-                radius: 3
-                color: Tokens.ice
-                opacity: 0.8
+                font.letterSpacing: 0.32
             }
             Text {
-                text: face.quest ? String(face.quest.host || "").toUpperCase() : ""
-                color: face.cLabel
-                opacity: 0.9
+                visible: face.hostText !== ""
+                text: face.hostText
+                color: Tokens.textLabel
                 font.family: Tokens.fontFamily
                 font.pixelSize: 16
                 font.weight: Tokens.weightBold
                 font.letterSpacing: 16 * 0.18
             }
-        }
-
-        // ---- the two open icons: devin and hermes pack glyphs, lit on their own hover ---
-        Item {
-            visible: face.mode !== "empty"
-            x: 356
-            y: 114
-            width: 46
-            height: 20
-            opacity: 0.5 + 0.5 * (face.iconsLit ? 1 : 0)
-
-            // devin: the D with its cut, one path on OddEven fill
-            Item {
-                width: 20
-                height: 20
-                scale: 20.0 / 24.0
-                transformOrigin: Item.TopLeft
-                Shape {
-                    anchors.fill: parent
-                    ShapePath {
-                        fillColor: Tokens.ice
-                        strokeColor: "transparent"
-                        fillRule: ShapePath.OddEvenFill
-                        PathSvg {
-                            path: "M4.2 4.4h6.6a7.6 7.6 0 0 1 0 15.2H4.2zM8.2 8.2v7.6h2.6a3.8 3.8 0 0 0 0-7.6z"
-                        }
-                    }
-                }
-            }
-
-            // hermes: two upright bars and the diagonal stroke
-            Item {
-                x: 26
-                width: 20
-                height: 20
-                scale: 20.0 / 24.0
-                transformOrigin: Item.TopLeft
-                Rectangle { x: 3.8; y: 3.2; width: 4.2; height: 17.6; radius: 2.1; color: Tokens.ice }
-                Rectangle { x: 16; y: 3.2; width: 4.2; height: 17.6; radius: 2.1; color: Tokens.ice }
-                Shape {
-                    anchors.fill: parent
-                    ShapePath {
-                        strokeColor: Tokens.ice
-                        strokeWidth: 1
-                        fillColor: "transparent"
-                        PathSvg { path: "M7 14.6L17 8.6V12.6L7 18.6z" }
-                    }
-                }
+            Text {
+                visible: face.ageText !== ""
+                text: face.ageText
+                color: face.cDim
+                opacity: 0.66
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightMedium
             }
         }
 
-        // ---- the 24 dot line: the 45 s clock. One dot is 1.875 s. ------------------------
-        Item {
-            id: dotline
-            visible: face.mode === "rotate"
-            y: 136
-            opacity: face.paused ? 0.34 : 1.0
+        // ---- the name does not fade: it types, then the caret stops blinking ---
+        Text {
+            id: titleText
+            x: 16
+            y: 30
+            width: 372
+            height: 62
+            visible: !face.empty
+            text: face.titleText.substring(0, face.typedChars)
+            color: face.cWh
+            clip: true
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            maximumLineCount: 2
+            lineHeight: 0.98
+            font.family: Tokens.fontFamily
+            font.pixelSize: 26
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 0.3
+        }
+
+        // The caret rides the end of the typed text: the advance of the
+        // characters drawn so far, capped at the title's box, and on the first
+        // line. (QQuickText has no positionToRectangle on this Qt build; a
+        // TextMetrics advance is what is actually available, and the title is
+        // word-cut to fit one line, so the two agree.)
+        Rectangle {
+            id: caret
+            readonly property real typedPx: Math.min(titleText.width,
+                                                     fmTyped.advanceWidth(titleText.text))
+            x: titleText.x + typedPx
+            y: titleText.y + (32 - face.caretHeightPx) / 2
+            visible: !face.empty && face.titleText.length > 0 && face.cursorOn
+            width: face.caretPx
+            height: face.caretHeightPx
+            radius: 0
+            color: Tokens.ice
+            opacity: 0.9
+
+            FontMetrics {
+                id: fmTyped
+                font.family: Tokens.fontFamily
+                font.pixelSize: 26
+                font.weight: Tokens.weightMedium
+                font.letterSpacing: 0.3
+            }
+        }
+
+        // ---- empty: one short line, no invented data --------------------------
+        Text {
+            visible: face.empty
+            x: 16
+            y: 30
+            width: 372
+            text: face.titleText
+            color: face.cWh
+            font.family: Tokens.fontFamily
+            font.pixelSize: 26
+            font.weight: Tokens.weightMedium
+        }
+
+        // ---- the next step: one line, cut at a word boundary -------------------
+        Text {
+            x: 16
+            y: 104
+            visible: !face.empty && face.nextText !== ""
+            width: 372
+            text: face.nextText
+            color: face.cLabel
+            opacity: 0.84
+            font.family: Tokens.fontFamily
+            font.pixelSize: 17
+            font.weight: Tokens.weightMedium
+        }
+
+        // ---- the pager rule: one thin segment per quest, the current one lit ---
+        Row {
+            x: 16
+            y: 138
+            spacing: 6
+            visible: !face.empty && face.segCount > 0
 
             Repeater {
-                model: 24
-                delegate: Item {
+                model: face.segCount
+                delegate: Rectangle {
                     required property int index
-                    readonly property real lit: face.lineP * 23
-                    // spent dot, the ringed one under the clock, or a dot still to come
-                    readonly property int kind: index <= Math.floor(lit) ? 2
-                                                : (index - 1 < lit ? 1 : 0)
-                    x: 24 + index * (372.0 / 23.0) - 6
-                    width: 12
-                    height: 12
-                    Rectangle {
-                        visible: parent.kind === 1
-                        anchors.centerIn: parent
-                        width: 10
-                        height: 10
-                        radius: 5
-                        color: "transparent"
-                        border.color: Tokens.ice
-                        border.width: 1
-                        opacity: 0.40
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: parent.kind === 1 ? 5.2 : (parent.kind === 2 ? 4.8 : 3.6)
-                        height: width
-                        radius: width / 2
-                        color: Tokens.ice
-                        opacity: parent.kind === 1 ? 0.95 : (parent.kind === 2 ? 0.85 : 0.18)
-                    }
+                    width: face.segWidth
+                    height: 2
+                    radius: 0
+                    color: index === face.segIndex ? face.stateColour : Tokens.ice
+                    opacity: index === face.segIndex ? 0.9 : 0.22
                 }
             }
-        }
-
-        // PAUSED or HELD sits where the line would be, so nothing moves to make room.
-        Text {
-            visible: face.mode === "rotate" && face.paused
-            anchors.right: parent.right
-            anchors.rightMargin: 24
-            y: 128 - fm16.ascent
-            text: "PAUSED"
-            color: face.cDim
-            opacity: 0.5
-            font.family: Tokens.fontFamily
-            font.pixelSize: 16
-            font.weight: Tokens.weightBold
-            font.letterSpacing: 16 * 0.20
-        }
-        Text {
-            visible: face.mode === "held"
-            anchors.right: parent.right
-            anchors.rightMargin: 24
-            y: 128 - fm16.ascent
-            text: "HELD"
-            color: Tokens.textLabel
-            opacity: 0.8
-            font.family: Tokens.fontFamily
-            font.pixelSize: 16
-            font.weight: Tokens.weightBold
-            font.letterSpacing: 16 * 0.20
         }
     }
 }

@@ -6,8 +6,9 @@ import "../kit"
 // QuestsPicker.qml - the transition picker, compact, inside the card.
 //
 // Marcel 2026-10-26: "make it customisable with a little settings button on
-// what transitions i want". So: nine names (the eight digital transitions plus
-// the plain Slide) in two columns, and a header strip with the three switches.
+// what transitions i want". So: the eight digital transitions in two columns
+// of four, and a header strip with the three switches. Slide is not offered:
+// card QUESTS-LIVE asks for the eight, and its pack is still baked.
 // It fits in the 420 x 154 slot, so it opens no window and covers no neighbour
 // widget.
 //
@@ -16,8 +17,9 @@ import "../kit"
 // Timer, so an open picker still starts nothing on its own and the widget's
 // idle scan stays clean.
 //
-// One tap picks, two taps add or drop the name from the cycle set (the acid dot
-// marks the set, the ice rail marks the pick).
+// One tap picks, two taps add or drop the name from the cycle set (the acid
+// rail marks the set, the ice rail marks the pick). No dots: the cycle set is
+// a short bar under the name, and the pick is a rail at the left edge.
 //
 // Pure QtQuick, no Quickshell: the config object is injected.
 Item {
@@ -38,7 +40,7 @@ Item {
 
     readonly property int cols: 2
     readonly property int rowH: 21
-    // Nine names in two columns of five: no scrolling, no clipping.
+    // Eight names in two columns of four: no scrolling, no clipping.
     readonly property int gridTop: 34
 
     component Chip: Rectangle {
@@ -149,9 +151,9 @@ Item {
             }
             Rectangle {
                 x: -4
-                y: parent.height - 5
-                width: 3
-                height: 3
+                y: parent.height - 4
+                width: 18
+                height: 2
                 visible: cell.inSet && !cell.isPick
                 color: Tokens.acid
                 opacity: 0.85

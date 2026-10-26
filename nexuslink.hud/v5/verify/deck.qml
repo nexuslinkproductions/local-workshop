@@ -16,6 +16,76 @@ Item {
     width: 2560
     height: 1440
 
+    // ---- the quests still state ------------------------------------------
+    // tools/mac/render-quests-live.sh passes the output png as the last
+    // argument and this scene reads the state from its name, one grab per
+    // process (the offscreen box answers exactly one):
+    //   rest.png            the card at rest on the deck
+    //   seam-scanline.png   mid transition, ScanlineReveal at half the window
+    //   seam-datacolumn.png mid transition, DataColumnWipe
+    //   seam-holo.png       mid transition, HologramFlicker
+    //   list.png            the shared job list popup
+    //   detail.png          JobDetail for the first row
+    //   picker.png          the transition picker open on the card
+    // Any other name (audit.sh runs this file with no png argument) is rest.
+    readonly property string shotName: {
+        var a = Qt.application.arguments
+        for (var i = a.length - 1; i >= 0; i--)
+            if (a[i].indexOf(".png") > 0)
+                return String(a[i]).replace(/^.*\//, "").replace(/\.png$/, "")
+        return "rest"
+    }
+    readonly property bool wantsPopup: root.shotName === "list" || root.shotName === "detail"
+
+    QuestsConfig { id: questsCfg }
+
+    // The popup state has to be set without a Timer: under tools/qml-shot.sh
+    // the event loop does not run during the settle delay (measured: a 100 ms
+    // Timer never fired once in a 1400 ms window), so anything that waits for a
+    // tick never happens. A Loader creates its item synchronously, so the panel
+    // is there on the same call and the detail opens in Component.onCompleted.
+    function openDetailIfAsked() {
+        if (root.shotName !== "detail")
+            return
+        var p = deck.questsPanelItem
+        if (!p || !p.rows || p.rows.length === 0)
+            return
+        p.openJob(p.rows[0])
+        console.log("quests still: detail open=" + p.detailOpen + " h=" + p.panelH
+                    + " vis=" + p.visible + " op=" + p.opacity
+                    + " job=" + (p.selectedJob && p.selectedJob.id ? p.selectedJob.id : "?")
+                    + " view=" + deck.view + " instant=" + deck.instantFocus)
+    }
+
+    Component.onCompleted: {
+        var s = root.shotName
+        if (s.indexOf("seam-") === 0) {
+            var names = { "seam-scanline": "ScanlineReveal",
+                          "seam-datacolumn": "DataColumnWipe",
+                          "seam-holo": "HologramFlicker" }
+            var step = s === "seam-scanline" ? 1 : (s === "seam-datacolumn" ? 2 : 3)
+            questsCfg.transition = names[s] !== undefined ? names[s] : "ScanlineReveal"
+            deck.tick = 10
+            deck.questsWidget.stepTo(step)
+            // half way through the seam window, in eased terms near 0.5
+            deck.tick = 10 + 0.5 * questsCfg.transitionS
+        } else if (s.indexOf("at-") === 0) {
+            // at-2 / at-3: the card at rest on that rotation step, seam NOT
+            // armed. tools/mac/check-seam-mix.py compares a seam frame against
+            // the two rest frames it sits between.
+            var n = Number(s.substring(3))
+            deck.tick = 10
+            deck.questsWidget.stepTo(n)
+            deck.questsWidget.transArmed = false
+            deck.tick = 12
+        } else if (s === "picker") {
+            deck.questsWidget.openPicker()
+        } else if (root.wantsPopup) {
+            deck.view = "quests"
+            root.openDetailIfAsked()
+        }
+    }
+
     DeckView {
         id: deck
         anchors.fill: parent
@@ -24,6 +94,9 @@ Item {
         now: new Date(2026, 9, 23, 1, 2, 0)
         view: "VIEWSTATE"
         findOpen: FINDSTATE
+        // A popup still has to be at full opacity on the first grabbed frame.
+        instantFocus: root.wantsPopup
+        questsConfig: questsCfg
         findQuery: FINDSTATE ? "hud" : ""
         findResults: FINDSTATE ? [
             { title: "HUD main screen build", path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HUD/MAIN-SCREEN-BUILD.md", kind: "md", score: 9.1 },
@@ -34,6 +107,33 @@ Item {
             { title: "comp-r1 s3 README", path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HUD/hud-candidates/comp-r1/s3/README.md", kind: "md", score: 5.8 },
             { title: "AGENTS", path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HUD/AGENTS.md", kind: "md", score: 5.2 }
         ] : []
+        agents: ({ status: "error", running: 0, blocked: 0, waiting: 0 })
+        // The open pool the Quests card rotates (feeds/jobs.sh shape). Four
+        // rows: one running, one blocked with a reason, two waiting. Card ids
+        // match the qsb-independent part of the still: nothing here reads a
+        // pack or a board.
+        jobs: ({
+            "fetchedAt": 1792849000, "host": "both",
+            "jobs": [
+                { "id": "t_a1", "title": "Quests live card in the today slot", "state": "running",
+                  "host": "Mac", "age_s": 5400, "sub": "started 1h ago", "next": "",
+                  "jobPath": "/Users/marcelspatz/.local/state/nexuslink/packs/t_a1.job.json",
+                  "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD", "branch": "ws/v5-s10-quests-live",
+                  "commits": [{ "sha": "d5059e0", "subject": "quests r6" }],
+                  "acceptance": "branch + sha, tests green, renders", "files": ["nexuslink.hud/v5/live/QuestsWidget.qml"],
+                  "events": [] },
+                { "id": "t_b2", "title": "Verifier verdict on the repaired seam", "state": "blocked",
+                  "host": "Linux", "age_s": 190000, "sub": "blocked: two rulings fail as written",
+                  "next": "two rulings fail as written, rerun after the repair",
+                  "jobPath": "", "workspace": "", "branch": "", "commits": [], "files": [], "events": [] },
+                { "id": "t_c3", "title": "Storage popup utilities", "state": "waiting",
+                  "host": "Mac", "age_s": 900, "sub": "todo, not started", "next": "",
+                  "jobPath": "", "workspace": "", "branch": "", "commits": [], "files": [], "events": [] },
+                { "id": "t_d4", "title": "Fleet digest for the week", "state": "waiting",
+                  "host": "Linux", "age_s": 400000, "sub": "todo, not started", "next": "",
+                  "jobPath": "", "workspace": "", "branch": "", "commits": [], "files": [], "events": [] }
+            ]
+        })
         link: ({ route: "direct", tunnel: "active",
                  rtt_ms: { median: 7.5, last: 8, min: 5, max: 92,
                            samples: [8, 7, 7, 11, 5, 92, 11, 6, 8, 7, 7, 7, 71, 8, 6, 5, 9, 9, 17, 62, 5, 8, 6, 8] },

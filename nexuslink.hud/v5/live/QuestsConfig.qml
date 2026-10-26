@@ -7,10 +7,16 @@ import QtQuick
 // feeds/QuestsConfigShell.qml owns the process and the file watch.
 //
 // The store (Marcel, 2026-10-26) is ~/.config/nexuslink/quests.json, the same
-// config dir the deck already reads its hud-v5 marker from. The quests track
-// state does not live there yet (it comes from the feed), so this file owns the
+// config dir the deck already reads its hud-v5 marker from. This file owns the
 // whole document and keeps it small and forward compatible: unknown keys are
 // dropped, unknown values fall back to the defaults below.
+//
+// Two things live here:
+//   the seam      transition, speed, cycle, shuffle, the cycle set
+//   the track map card id -> true/false, the pin a row in the quests popup
+//                 writes (r3: "pin a quest from the list to start the
+//                 rotation"). A card with no entry is tracked, so a fresh
+//                 install rotates the pool it finds.
 //
 // Validation is the point of this file: the JSON is external input, so every
 // field is checked against the shipped set and a bad value must not silently
@@ -19,13 +25,13 @@ QtObject {
     id: root
 
     // ---- the shipped set, in picker order -------------------------------
-    // Exactly tools/gltr-build.py --list, in that order: the default first,
-    // then the two other recommendations, then the rest of the digital set,
-    // and Slide (a plain push) last. Slide is an option, never the default.
+    // Exactly tools/gltr-build.py --list minus Slide, the plain push: card
+    // QUESTS-LIVE asks for the eight digital candidates, and Slide is not one
+    // of them. Its pack is still on disk and one line in the generator brings
+    // it back, so nothing was deleted to get here.
     readonly property var names: [
         "ScanlineReveal", "DataColumnWipe", "LuminanceKey", "RGBSplitTear",
-        "HologramFlicker", "NoiseDissolve", "Hexagonalize", "GlitchDisplace",
-        "Slide"
+        "HologramFlicker", "NoiseDissolve", "Hexagonalize", "GlitchDisplace"
     ]
     // Marcel 2026-10-26: digital transitions, not editorial page turns. The
     // scanline reveal is the calmest of the set and the only one whose reveal
@@ -47,6 +53,8 @@ QtObject {
     // through a name with no pack would resolve to a missing .frag.qsb, so
     // tst_quests_transition asserts the whole set resolves.
     property var picks: [root.defaultTransition, "DataColumnWipe", "HologramFlicker"]
+    // card id -> tracked. Absent means tracked (see isTracked).
+    property var tracked: ({})
     // Injected writer: write(text) puts the document on disk. null in tests
     // that only exercise the model, and null in a tree with no shell.
     property var saver: null
@@ -106,6 +114,34 @@ QtObject {
         root.save()
     }
 
+    // ---- the track map --------------------------------------------------
+    // Untracked is the only state worth writing: a card that has never been
+    // touched is tracked, so an empty document means "rotate everything".
+    function isTracked(id) {
+        var key = String(id === undefined || id === null ? "" : id)
+        if (key === "")
+            return false
+        return root.tracked[key] !== false
+    }
+    function setTracked(id, on) {
+        var key = String(id === undefined || id === null ? "" : id)
+        if (key === "")
+            return false
+        var copy = {}
+        for (var k in root.tracked)
+            copy[k] = root.tracked[k]
+        if (on === false)
+            copy[key] = false
+        else
+            delete copy[key]
+        root.tracked = copy
+        root.save()
+        return true
+    }
+    function toggleTracked(id) {
+        return root.setTracked(id, !root.isTracked(id))
+    }
+
     // ---- the document ---------------------------------------------------
     function toJson() {
         return JSON.stringify({ "version": 1,
@@ -113,7 +149,8 @@ QtObject {
                                 "speed": root.speed,
                                 "cycle": root.cycle,
                                 "shuffle": root.shuffle,
-                                "picks": root.picks })
+                                "picks": root.picks,
+                                "tracked": root.tracked })
     }
 
     // Never throws: a corrupt or partial file leaves the defaults in place.
@@ -144,6 +181,13 @@ QtObject {
             }
             if (kept.length > 0)
                 root.picks = kept
+        }
+        if (doc.tracked && typeof doc.tracked === "object") {
+            var map = {}
+            for (var key in doc.tracked)
+                if (key !== "" && doc.tracked[key] === false)
+                    map[String(key)] = false
+            root.tracked = map
         }
         root.revision = root.revision + 1
         return true

@@ -36,11 +36,27 @@ Item {
     property real leftPad: 0
     property real rightPad: 0
     property string emptyText: "no jobs"
+    // Card QUESTS-LIVE: the quests popup pins a row in or out of the rotation.
+    // Off by default, so the Crew rows and the Agents popup are unchanged; when
+    // on, each row gets a small square at the right edge and a press on it
+    // toggles instead of opening the row.
+    property bool showTrack: false
+    // id -> tracked. The list never reads the config itself: the caller owns it.
+    property var trackedIds: ({})
 
     signal rowActivated(var row)
+    signal trackToggled(var row)
 
     readonly property int count: root.rows ? root.rows.length : 0
     readonly property bool isBotList: root.hasName()
+    // Width the track square takes off the right edge, 0 when it is off.
+    readonly property real trackW: root.showTrack ? 24 : 0
+    function tracked(key) {
+        var map = root.trackedIds
+        if (!map || typeof map !== "object")
+            return true
+        return map[key] !== false
+    }
 
     implicitWidth: 300
     implicitHeight: Math.max(1, root.count) * root.rowHeight
@@ -178,7 +194,7 @@ Item {
                 x: root.isBotList && row.modelData.name !== ""
                    ? root.leftPad + root.nameWidth + 10 : root.leftPad + 20
                 y: 6
-                width: row.width - x - root.rightPad - 64
+                width: row.width - x - root.rightPad - 64 - root.trackW
                 text: root.str(row.modelData.title)
                 color: Tokens.ink
                 elide: Text.ElideRight
@@ -190,7 +206,7 @@ Item {
             Text {
                 id: ageText
                 y: 7
-                x: row.width - root.rightPad - width
+                x: row.width - root.rightPad - width - root.trackW
                 text: root.str(row.modelData.age)
                 color: Tokens.textDim
                 font.family: Tokens.fontFamily
@@ -217,6 +233,35 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.rowActivated(row.modelData)
+            }
+
+            // The pin: a small square, filled when the card is in the rotation,
+            // an outline when it is not. Declared above the row's own MouseArea
+            // in paint order, so a press here toggles and does not open the row.
+            Item {
+                visible: root.showTrack
+                x: row.width - root.rightPad - 14
+                y: row.height / 2 - 7
+                width: 14
+                height: 14
+
+                readonly property bool on: root.tracked(row.modelData.key)
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 0
+                    color: parent.on ? Tokens.acid : "transparent"
+                    border.color: parent.on ? Tokens.acid : Tokens.textDim
+                    border.width: 1
+                    opacity: parent.on ? 0.9 : 0.55
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.trackToggled(row.modelData)
+                }
             }
 
             Rectangle {
