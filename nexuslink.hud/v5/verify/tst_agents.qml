@@ -133,8 +133,8 @@ TestCase {
 
         var t = textsOf(widget)
         verify(t.indexOf("5") >= 0, "the running sum is still drawn, got " + t)
-        verify(t.indexOf("nothing running") >= 0,
-               "no jobs wired: the empty face names itself, got " + t)
+        verify(t.indexOf("nothing running") < 0,
+               "no jobs feed read yet: the box makes no claim, got " + t)
         verify(t.indexOf("1 blocked,") < 0,
                "the old counts line is gone from the face, got " + t)
     }
@@ -208,8 +208,8 @@ TestCase {
         compare(widget.anyHost, false, "no per host data")
         var t = textsOf(widget)
         verify(t.indexOf("3") >= 0, "the old shape still shows its count, got " + t)
-        verify(t.indexOf("nothing running") >= 0,
-               "no job rows to list, got " + t)
+        verify(t.indexOf("nothing running") < 0,
+               "no jobs feed read yet, so no claim about the board, got " + t)
         verify(t.indexOf("2 blocked,") < 0, "the old status line is gone, got " + t)
     }
 

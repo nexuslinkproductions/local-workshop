@@ -19,6 +19,8 @@ import "../live"
 //   8. the popup row field: first non-empty event text wins, then `next`,
 //      then the literal "no update"
 //   9. the no-feeds deck number stays at or under the base 46
+//  10. cold start: a count without a jobs read yet makes no claim about the
+//      board (no "nothing running" under a non-zero numeral)
 //
 // Run: tools/mac/run-qml-tests.sh tst_agents_brief
 TestCase {
@@ -358,5 +360,26 @@ TestCase {
         wait(200)
         var n = drawnWords(bareDeck)
         verify(n <= 46, "no-feeds deck words <= base 46, got " + n)
+    }
+
+    // ---- 10. cold start: no jobs read yet, so no claim about the board -------
+    // The counts feed and the jobs feed poll on their own clocks, so for a beat
+    // the box knows 4 are running and nothing else. Saying "nothing running"
+    // there would be a line the feed cannot back; it says nothing instead.
+    function test_10_cold_start_makes_no_claim() {
+        widget.agents = test.counts(4, 0, 0)
+        widget.jobs = ({})
+        wait(60)
+        var t = textsOf(widget)
+        verify(t.indexOf("nothing running") < 0,
+               "no jobs read yet: no claim, got " + t)
+        verify(t.indexOf("4") >= 0, "the count is still drawn, got " + t)
+        compare(widget.footerText, "", "no footer line before the first read")
+
+        // a read that came back with zero rows and a real fetchedAt is a real
+        // empty board, and that one does get the honest line
+        widget.jobs = ({ "fetchedAt": test.now, "host": "both", "jobs": [] })
+        wait(60)
+        compare(widget.footerText, "nothing running", "a read board says it")
     }
 }

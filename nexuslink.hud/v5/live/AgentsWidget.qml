@@ -163,8 +163,13 @@ WidgetBase {
         return out
     }
     readonly property string numeralText: root.isError ? "--" : String(root.running)
+    // "nothing running" is a claim about the board, so it is only made once the
+    // jobs feed has answered (fetchedAt > 0). Before the first read, or after a
+    // failed one, the box says nothing rather than a line it cannot back up.
+    readonly property bool jobsRead: !!(root.jobs && Number(root.jobs.fetchedAt) > 0)
     readonly property string footerText: root.isError ? ""
-        : (root.boardRows.length === 0 ? "nothing running"
+        : (root.boardRows.length === 0
+           ? (root.jobsRead ? "nothing running" : "")
            : (root.extraRows > 0 ? "+" + root.extraRows + " more" : ""))
 
     // Words of the strings this face actually draws, like QuestsWidget's:

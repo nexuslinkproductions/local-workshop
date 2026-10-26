@@ -77,7 +77,8 @@ printf 'import "file://%s"\n%s {\n}\n' "$(dirname -- "$adapter")" "$(basename --
 suites=(tst_input_clicks tst_popup_stable tst_explorer tst_crew_list tst_crew_keys tst_job_detail tst_launcher_hover
         tst_launcher_magnify tst_launcher_symmetry tst_fileops tst_corner_controls
         tst_gamemode tst_knot_mark tst_mac_popup tst_storage_popup
-        tst_quests_rotate tst_quests_transition tst_quests_live)
+        tst_quests_rotate tst_quests_transition tst_quests_live
+        tst_agents tst_agents_brief)
 [ "$#" -gt 0 ] && suites=("$@")
 
 rows=()

@@ -5,10 +5,14 @@ import "../live"
 // agents-brief-still.qml - self-grabbing stills for card AGENTS-BRIEF, modelled
 // on corners-grab.qml. The output filename chooses the state:
 //
-//   tools/mac/render-still.sh <dir>/rest-3.png  nexuslink.hud/v5/verify/agents-brief-still.qml
-//   tools/mac/render-still.sh <dir>/rest-0.png  nexuslink.hud/v5/verify/agents-brief-still.qml
-//   tools/mac/render-still.sh <dir>/popup.png   nexuslink.hud/v5/verify/agents-brief-still.qml
+//   tools/mac/render-still.sh <dir>/rest-3.png  <abs>/nexuslink.hud/v5/verify/agents-brief-still.qml
+//   tools/mac/render-still.sh <dir>/rest-5.png  <abs>/nexuslink.hud/v5/verify/agents-brief-still.qml
+//   tools/mac/render-still.sh <dir>/rest-0.png  <abs>/nexuslink.hud/v5/verify/agents-brief-still.qml
+//   tools/mac/render-still.sh <dir>/popup.png   <abs>/nexuslink.hud/v5/verify/agents-brief-still.qml
 //
+// The scene path must be ABSOLUTE: render-still.sh tests -f "$scene" before it
+// cds into verify/, so a relative path fails with "QQmlApplicationEngine failed
+// to load component" (and the frame it writes is a stale/blank one).
 // rest-3: the doc fixture, exactly three running rows (counts 3/15/13, linux
 //         stale 7d): three job lines, no "+N more".
 // rest-5: five rows, two running then three blocked: the amber bar shows inside
@@ -152,7 +156,8 @@ Window {
         autoTick: false
         tick: 12.3
         now: new Date(2026, 9, 26, 12, 0, 0)
-        agents: win.isEmpty ? win.counts0 : (win.isPopup ? win.countsP : win.counts3)
+        agents: win.isEmpty ? win.counts0
+                : ((win.isPopup || win.isFive) ? win.countsP : win.counts3)
         jobs: win.isEmpty ? win.feed0
               : (win.isPopup ? win.feedP : (win.isFive ? win.feed5 : win.feed3))
         instantFocus: win.isPopup
