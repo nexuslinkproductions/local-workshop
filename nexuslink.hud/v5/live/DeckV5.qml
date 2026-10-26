@@ -167,6 +167,13 @@ Item {
         y: Math.round((root.height - 1440 * root.fit) / 2)
 
         shown: root.shown
+        // The host layer surface hides for the occlusion pause and for game
+        // mode, which is a remap the deck has to see: the knot's two cached
+        // captures do not come back by themselves. HudV4 binds its PanelWindow
+        // visible to exactly that; a plain window in a test harness has the
+        // same property, and the fallback keeps `true` when there is no window.
+        hostVisible: (root.hostWindow && root.hostWindow.visible !== undefined)
+                     ? root.hostWindow.visible : true
         underEnvironment: root.underEnvironment
         now: clock.date
         crew: root.crew

@@ -74,7 +74,15 @@ Item {
         asynchronous: false
     }
 
-    // static data, so the source renders once (live: false) and never again
+    // static data, so the source renders once (live: false) and never again.
+    // That one-shot capture is the knot's weak point: a layer texture released
+    // while the surface is unmapped (occlusion pause, game mode) or purged by
+    // the driver comes back BLANK, and a blank point texture makes every dot's
+    // radius 0 (knot.vert reads radius and luma from the asset), so the whole
+    // knot disappears while the rest of the deck keeps painting. Nothing
+    // re-renders it on its own, so refreshPoints() is the only way back.
+    // Measured live 2026-10-26: DP-2 knot box 0 lit px, every other widget
+    // lit and animating, no Qt warning in the journal.
     ShaderEffectSource {
         id: pointTexture
         sourceItem: points
@@ -88,6 +96,28 @@ Item {
         height: root.texRows
         textureSize: Qt.size(root.texWidth, root.texRows)
     }
+
+    // Re-grab the point texture. Called by DeckView on a remap, on a resume and
+    // by its 10 s heal; grabbing it needs no state, it just re-renders the
+    // 2048 x 106 asset into a fresh texture.
+    function refreshPoints() {
+        pointTexture.scheduleUpdate()
+        root.pointsGrabs++
+    }
+
+    // Evidence for the remap gate (tst_knot_remap.qml): counts every re-grab
+    // this item asked for. The deck starts at 1 from the load-time grab.
+    property int pointsGrabs: 0
+
+    // The shader time is wrapped to the common period of the two motion terms:
+    // breath 5.5 s, sweep 30 s, so 330 s. `t` itself grows with the wall clock
+    // and the uniform is a float32; at 6 h the phase is still exact (measured),
+    // at 11.5 days the sweep has drifted 4.7 percent of the lit area, and it
+    // only gets worse. Wrapping makes the phase exact forever.
+    readonly property real timeWrap: 330
+    readonly property real tw: t - Math.floor(t / timeWrap) * timeWrap
+
+    Component.onCompleted: root.refreshPoints()
 
     Repeater {
         model: root.sliceCount
@@ -111,7 +141,7 @@ Item {
             property real uOffset: index * root.sliceSize
             property real uWidth: root.texWidth
             property real uRows: root.texRows
-            property real t: root.t
+            property real t: root.tw
             property real knotPx: root.knotPx
             property real uW: root.width
             property real uH: root.height

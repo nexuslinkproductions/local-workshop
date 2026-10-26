@@ -29,6 +29,10 @@ Item {
     // stops the tick, the knot, the widgets, the focus blur and the launcher
     // pointer follow, while the deck keeps its state for the resume.
     readonly property bool live: root.shown && !GameMode.paused
+    // The host layer surface (DeckV5 binds it from the window). The occlusion
+    // pause and game mode unmap the surface without touching shown/live, so
+    // without this the deck cannot tell a remap from a steady frame.
+    property bool hostVisible: true
     // true when the Environment room sits under this view (full-bleed host):
     // the opaque base below steps aside so the room shows through.
     property bool underEnvironment: false
@@ -141,12 +145,58 @@ Item {
         property double t0: Date.now()
         interval: Math.round(1000 / Tokens.ambientHz)
         repeat: true
-        running: root.live && root.autoTick
+        running: root.live && root.autoTick && root.hostVisible
         onTriggered: {
             root.tick = (Date.now() - t0) / 1000
             if (knotCache.visible)
                 knotCache.scheduleUpdate()
         }
+    }
+
+    // ---- knot capture refresh -------------------------------------------
+    // The knot is the only part of the deck drawn through non-live captures
+    // (knotCache here, the point texture in KnotSwarm), so it is the only part
+    // with no CPU copy to rebuild from: a texture released while the surface is
+    // unmapped comes back blank for good. Measured live 2026-10-26: after DP-2
+    // was covered and uncovered, every widget was lit and animating while the
+    // knot box held 0 lit pixels. Both captures are re-rendered on a remap, on
+    // a resume and by the heal below.
+    function refreshKnot() {
+        if (knotSwarm)
+            knotSwarm.refreshPoints()
+        knotCache.scheduleUpdate()
+        root.knotRefreshes++
+    }
+    // evidence for tst_knot_remap.qml, never read by the deck itself
+    property int knotRefreshes: 0
+
+    // Keep the shader clock continuous across a pause: t0 is the wall clock
+    // origin, so without this every resume jumps t by the paused span.
+    function restartTick() { ticker.t0 = Date.now() - root.tick * 1000 }
+
+    onHostVisibleChanged: {
+        if (root.hostVisible) {
+            root.restartTick()
+            root.refreshKnot()
+        }
+    }
+    onLiveChanged: {
+        if (root.live) {
+            root.restartTick()
+            root.refreshKnot()
+        }
+    }
+
+    // A driver purge, a DPMS cycle or a monitor hotplug has no event to hook,
+    // and the loss is silent. One re-grab of the 2048 x 106 point asset every
+    // 10 s (about 0.09 MB/s) restores the knot within 10 s instead of leaving
+    // it gone until the shell restarts. Gated like the tick, and off whenever
+    // the harness drives the clock itself.
+    Timer {
+        interval: 10000
+        repeat: true
+        running: root.live && root.hostVisible && root.autoTick
+        onTriggered: root.refreshKnot()
     }
 
     // ---- field (never dimmed) --------------------------------------------
