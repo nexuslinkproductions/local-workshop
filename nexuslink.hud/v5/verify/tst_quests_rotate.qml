@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtTest
 import "../kit"
@@ -444,38 +445,96 @@ TestCase {
     function test_13_shader_matches_mirror() {
         // This host draws no ShaderEffect (software backend, grabToImage
         // returns nothing under rhi), so the shader gate is a source
-        // assertion: the file must index cells by
-        // floor(uv * vec2(cols, rows)), decide at the cell centre, sample
-        // the picked layer then the other then vec4(0.0), hold no texcoord
-        // clamp, and carry the same threshold field as cellThreshold. It is
-        // honest about being a source read, not a render check.
+        // assertion - and it reads the CODE, not the file: every // comment
+        // is stripped before matching, so a mutant that deletes code but
+        // keeps the prose still fails. The cell index and centre, the
+        // vec4(0.0) wall, the own-then-other sample order and the scattered
+        // threshold field must all be present as code lines, and the scatter
+        // is 0.75 on both sides so the shader and the mirror cannot drift.
+        // It is honest about being a source read, not a render check.
+        //
+        // Test seam, not shipped behaviour: when the file
+        // <temp>/quests-pixels-frag-src exists it names the frag to check,
+        // so a scratch harness can point this test at a mutated copy outside
+        // the repo. Absent or empty, the committed shader is checked. (QML
+        // exposes no env read on Qt 6.12, so the seam is a redirect file,
+        // not an environment variable - QT_QUESTS_FRAG in spirit.)
+        var frag = Qt.resolvedUrl("../live/shaders/quests-pixels.frag")
+        var rx = new XMLHttpRequest()
+        rx.open("GET", StandardPaths.standardLocations(StandardPaths.TempLocation)[0]
+                + "/quests-pixels-frag-src", false)
+        rx.send()
+        if (rx.status === 200 && rx.responseText.trim().length > 0) {
+            frag = rx.responseText.trim()
+            if (frag.indexOf("file://") !== 0)
+                frag = "file://" + frag
+        }
         var x = new XMLHttpRequest()
-        x.open("GET", Qt.resolvedUrl("../live/shaders/quests-pixels.frag"), false)
+        x.open("GET", frag, false)
         x.send()
-        verify(x.responseText.length > 0, "shader source readable")
-        var src = x.responseText
-        verify(src.indexOf("floor(uv * vec2(cols, rows))") >= 0,
-               "shader indexes cells as floor(uv * vec2(cols, rows))")
-        verify(src.indexOf("+ 0.5) / vec2(cols, rows)") >= 0,
-               "shader decides at the cell centre")
-        verify(src.indexOf("texture(srcNew") >= 0 && src.indexOf("texture(srcOld") >= 0,
-               "shader samples both layers")
-        verify(src.indexOf("vec4(0.0)") >= 0,
-               "shader keeps the transparent fallback branch")
-        verify(src.indexOf("clamp(") < 0, "no texcoord clamp in the shader")
+        verify(x.responseText.length > 0, "shader source readable: " + frag)
+
+        // Comments are not code: cut // to end of line on every line,
+        // collapse whitespace, drop blanks - then match whole code lines.
+        function codeLines(text) {
+            var out = []
+            var rows = text.split("\n")
+            for (var i = 0; i < rows.length; i++) {
+                var cut = rows[i].indexOf("//")
+                var l = cut >= 0 ? rows[i].substr(0, cut) : rows[i]
+                l = l.replace(/\s+/g, " ").replace(/^ | $/g, "")
+                if (l.length > 0)
+                    out.push(l)
+            }
+            return out
+        }
+
+        var code = codeLines(x.responseText)
+        var body = "\n" + code.join("\n") + "\n"
+        verify(body.indexOf("\nvec2 cell = floor(uv * vec2(cols, rows));\n") >= 0,
+               "cells index by uv * vec2(cols, rows) in code")
+        verify(body.indexOf(
+                   "\nvec2 c = (floor(uv * vec2(cols, rows)) + 0.5) / vec2(cols, rows);\n") >= 0,
+               "decisions evaluate at the cell centre in code")
+        verify(body.indexOf("\nvec2 tNew = vec2(c.x - slide.y / size.x, c.y);\n") >= 0
+               && body.indexOf("\nvec2 tOld = vec2(c.x - slide.x / size.x, c.y);\n") >= 0,
+               "both layer texcoords derive from the cell centre")
+        verify(body.indexOf("\nvec4 col = vec4(0.0);\n") >= 0,
+               "the vec4(0.0) wall exists in code")
+        verify(body.indexOf(
+                   "\nif (in01(tNew))\ncol = texture(srcNew, tNew);\n"
+                   + "else if (in01(tOld))\ncol = texture(srcOld, tOld);\n") >= 0,
+               "new cells sample own layer, then the old layer, in code")
+        verify(body.indexOf(
+                   "\nif (in01(tOld))\ncol = texture(srcOld, tOld);\n"
+                   + "else if (in01(tNew))\ncol = texture(srcNew, tNew);\n") >= 0,
+               "old cells sample own layer, then the new layer, in code")
+        verify(body.indexOf("clamp(") < 0, "no texcoord clamp in the shader")
         // the threshold field, term for term: same expression in the shader
         // source and in the QML mirror's cellThreshold
-        verify(src.indexOf("(1.0 - 0.75) * (cell.x / cols) + 0.75 * h") >= 0,
-               "shader threshold is the scattered field")
-        verify(src.indexOf("cell.x * 7.0 + cell.y * 13.0 + seed * 31.0") >= 0
-               && src.indexOf("0.618034") >= 0,
+        verify(body.indexOf(
+                   "\nfloat th = (1.0 - 0.75) * (cell.x / cols) + 0.75 * h;\n") >= 0,
+               "shader threshold is the scattered field, literal 0.75")
+        verify(body.indexOf(
+                   "\nfloat h = fract((cell.x * 7.0 + cell.y * 13.0 + seed * 31.0) * 0.618034);\n")
+               >= 0,
                "shader hash matches the mirror hash")
+        verify(body.indexOf("\nbool isNew = p >= th;\n") >= 0,
+               "the cell decision is p >= th in code")
+
+        compare(quests.cellScatter, 0.75, "QML cellScatter property is 0.75")
         var qx = new XMLHttpRequest()
         qx.open("GET", Qt.resolvedUrl("../live/QuestsWidget.qml"), false)
         qx.send()
-        verify(qx.responseText.indexOf(
-                   "(1 - root.cellScatter) * (cx / root.cellCols) + root.cellScatter * h") >= 0,
+        var qcode = codeLines(qx.responseText).join("\n")
+        verify(qcode.indexOf("readonly property real cellScatter: 0.75") >= 0,
+               "QML declares cellScatter: 0.75")
+        verify(qcode.indexOf(
+                   "return (1 - root.cellScatter) * (cx / root.cellCols) + root.cellScatter * h")
+               >= 0,
                "QML cellThreshold holds the same scattered field")
+        verify(qcode.indexOf("property real p: root.transitionEased") >= 0,
+               "the seam's p uniform is fed the eased progress")
         var h = (5 * 7 + 3 * 13 + quests.seed * 31) * 0.618034
         h = h - Math.floor(h)
         var thQml = (1 - quests.cellScatter) * (5 / quests.cellCols) + quests.cellScatter * h
