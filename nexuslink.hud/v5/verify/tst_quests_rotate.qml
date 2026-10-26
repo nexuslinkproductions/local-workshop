@@ -547,7 +547,7 @@ TestCase {
         // a falling trail is active, core plus a stop pair off the axis is
         // blocked, the core drawn as a ring is stalled, two flat dots is
         // parked, and the comet at rest is done. One tracked quest per state
-        // on the pool, then count the pip's visible children — the shapes
+        // on the pool, then count the pip's visible children -- the shapes
         // themselves, so a dead binding lands here, not in a screenshot.
         var expect = { "active": 3, "blocked": 4, "stalled": 2, "parked": 2,
                        "done": 3, "queued": 0 }
