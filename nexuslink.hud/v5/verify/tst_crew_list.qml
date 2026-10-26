@@ -476,6 +476,40 @@ TestCase {
         }
     }
 
+    // Marcel's rule: dots belong to the knot only. The rest form used to draw a
+    // 15 pitch diamond lattice of ~450 dots. It must be a numeral plus short
+    // text plus thin bars: no round mark anywhere in the widget.
+    function test_rest_widget_has_no_dots() {
+        test.loadFixtures()
+        verify(deckLoader.item !== null, "deck did not load")
+        var deck = deckLoader.item
+        deck.crew = test.crewFeed
+        wait(120)
+        var w = deck.crewWidget
+        verify(w !== null, "no crew widget")
+        var bad = []
+        var bars = 0
+        collectShapes(w, bad, function (r) { if (r.height > r.width) bars++ })
+        compare(bad.length, 0, "round marks in the rest widget: " + bad.join(", "))
+        verify(bars >= 1, "no thin bars in the rest widget")
+    }
+
+    function collectShapes(item, bad, onBar) {
+        if (item.children === undefined)
+            return
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (c.radius !== undefined && c.width !== undefined && c.visible) {
+                if (c.radius > 0)
+                    bad.push(Math.round(c.width) + "x" + Math.round(c.height)
+                             + " r" + c.radius)
+                else if (c.height > 12 && c.width <= 4)
+                    onBar(c)
+            }
+            collectShapes(c, bad, onBar)
+        }
+    }
+
     function collectRows(item, out) {
         if (item.children === undefined)
             return

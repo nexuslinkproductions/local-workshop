@@ -3,10 +3,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../kit"
 
-// CrewWidget.qml - v5 rest form, drawn to the approved s10 mockup: CREW label,
-// big session count, and a diamond lattice of dots (a square lattice cut to
-// |a| + |b| <= N, the s10 crew_svg shape). One node per session, busiest first,
-// on the five s10 cells; a live node is acid, the others white.
+// CrewWidget.qml - v5 rest form: CREW label, big session count, one line of
+// state, and a strip of thin bars, one per session, tallest for the busiest.
+// Marcel's rule: dots belong to the knot only. The s10 diamond lattice (about
+// 450 round dots) is gone: a rest view that is a dot matrix reads as a second
+// knot, and the count plus the bars already say how busy the crew is.
 //
 // Input: `crew` is the raw v4 crew object (~/.local/state/nexuslink/crew.json):
 //   { generated, bots: [{ name, model, provider, state, last_active,
@@ -15,11 +16,11 @@ import "../kit"
 // It also accepts a plain array of session rows (the Mac fleet cleaned shape,
 // v5/fixtures/sessions.json) or an object with a `sessions` array (the tokens
 // feed shape). Everything else (undefined, null, {}, junk entries) yields an
-// honest empty state: count 0, lattice dim, the word idle.
+// honest empty state: count 0, strip dim, the word idle.
 //
 // Freshness: crew.json carries `generated` (tokens/crew.py writes it every 60 s).
 //   fresh: age <= staleAfterS, or no timestamp in the input: count bright.
-//   stale: age > staleAfterS: count dim, lattice dim, age text "stale 10m".
+//   stale: age > staleAfterS: count dim, strip dim, age text "stale 10m".
 //   error: crew.error is a non-empty value: no number, amber "error: <reason>".
 //
 // live is decided as: the activity string says streaming/receiving/starting a
@@ -43,18 +44,15 @@ WidgetBase {
     // Crew box in s10-spacing.json: l 184.4, t 248, r 592, b 552. DeckView
     // places this widget at (184.2, 223.4); `stage` shifts deck px back into
     // widget px, so the drawn shape lands on its s10 box at rest. Tokens has no
-    // crew or lattice entries, so these s10 constants live here.
+    // crew or bar entries, so these s10 constants live here.
     readonly property real originX: 184.2
     readonly property real originY: 223.4
     readonly property real centreX: 440        // s10 GL, crew centre
     readonly property real centreY: 400
     readonly property real textRight: 250      // s10 TXL, text column edge
-    readonly property real pitch: 10           // s10 U, one lattice pitch
-    readonly property int latticeN: 15         // diamond half-diagonal, pitches
-    readonly property real dotScale: 1.1       // svg radius = 1.1 * r
     readonly property real staleAfterS: 180    // three crew.json cycles
-    // Node cells (a, b) in lattice pitches, busiest first (s10 crew_svg pos).
-    readonly property var slotCells: [[1, 0], [-5, -4], [6, -5], [-4, 6], [5, 6]]
+    readonly property real barStep: 14         // one bar pitch
+    readonly property real barBase: 20         // bars sit this far below centreY
 
     // ---- adapter ---------------------------------------------------------
     function str(v) {
@@ -206,10 +204,8 @@ WidgetBase {
         return h >>> 0
     }
 
-    // At most 10 nodes: live first, then by tokens (the count stays the real
-    // session count). The chosen nodes are then laid out busiest first on the
-    // s10 cells; sessions past the five cells take a hashed cell inside the
-    // diamond, so a node does not move when the feed reorders.
+    // At most 10 bars: live first, then by tokens (the count stays the real
+    // session count). A bar only needs its height and its colour.
     readonly property var nodes: {
         var all = root.sessions
         var mx = 0
@@ -226,83 +222,39 @@ WidgetBase {
             if (x.tokens !== y.tokens) return y.tokens - x.tokens
             return x.id < y.id ? -1 : 1
         })
-        var N = root.latticeN
         var out = []
         for (var j = 0; j < picked.length; j++) {
             var s = picked[j]
-            var cell
-            if (j < root.slotCells.length) {
-                cell = root.slotCells[j]
-            } else {
-                var h = root.hashId(s.id)
-                var a = (h % 17) - 8
-                var b = ((h >>> 9) % 17) - 8
-                if (Math.abs(a) + Math.abs(b) > N - 3) {
-                    a = Math.round(a * 0.6)
-                    b = Math.round(b * 0.6)
-                }
-                cell = [a, b]
-            }
-            var r = mx > 0 ? 3.8 + 3.4 * Math.sqrt(s.tokens / mx) : 3.8
-            out.push({ "a": cell[0], "b": cell[1], "r": r, "live": s.live })
+            var h = mx > 0 ? 30 + 28 * Math.sqrt(s.tokens / mx) : 30
+            out.push({ "h": h, "live": s.live })
         }
         return out
     }
 
-    // ---- dots: the whole diamond in one list -----------------------------
-    // Ambient dots brighten toward the upper left (light at -0.30, -0.35 of the
-    // half-diagonal). Edge dots are smaller and dimmer. Dots next to a node are
-    // white halo; a node cell is the node itself.
-    function buildDots(list) {
-        var N = root.latticeN
-        var p = root.pitch
-        var at = {}
-        var near = {}
-        for (var i = 0; i < list.length; i++) {
-            var nd = list[i]
-            at[nd.a + "," + nd.b] = i
-            for (var da = -2; da <= 2; da++)
-                for (var db = -2; db <= 2; db++)
-                    if (Math.abs(da) + Math.abs(db) <= 2)
-                        near[(nd.a + da) + "," + (nd.b + db)] = true
-        }
+    // ---- bars: the whole strip in one list --------------------------------
+    // One 3 px bar per session, right of the text column, on a shared baseline.
+    // A live session is acid, the rest white at 0.72; the tallest bar is the
+    // busiest bot. Nothing here is round.
+    readonly property var bars: {
+        var list = root.nodes
+        var n = list.length
         var out = []
-        for (var a = -N; a <= N; a++) {
-            var aa = Math.abs(a)
-            for (var b = -N + aa; b <= N - aa; b++) {
-                var key = a + "," + b
-                var k = Math.max(0, 1 - Math.hypot(a / N + 0.30, b / N + 0.35) / 1.45)
-                var r = 1.6 + 1.7 * k
-                var op = 0.50 + 0.48 * k
-                var c = Tokens.ice
-                var m = aa + Math.abs(b)
-                if (m >= N - 1) {
-                    r = 1.8
-                    op = (m === N) ? 0.64 : 0.52
-                }
-                if (near[key] === true) {
-                    r = 2.9
-                    op = 0.97
-                    c = Tokens.white
-                }
-                if (at[key] !== undefined) {
-                    var n2 = list[at[key]]
-                    r = n2.r
-                    op = 1
-                    c = n2.live ? Tokens.acid : Tokens.white
-                }
-                out.push({
-                    "cx": root.centreX + a * p,
-                    "cy": root.centreY + b * p,
-                    "d": 2 * root.dotScale * r,
-                    "c": c,
-                    "o": op
-                })
-            }
+        for (var i = 0; i < n; i++) {
+            var nd = list[i]
+            out.push({
+                "x": root.centreX + (i - (n - 1) / 2) * root.barStep - 1.5,
+                "y": root.centreY + root.barBase - nd.h,
+                "w": 3,
+                "h": nd.h,
+                "c": nd.live ? Tokens.acid : Tokens.white,
+                "o": nd.live ? 1 : 0.72
+            })
         }
         return out
     }
-    readonly property var dots: root.buildDots(root.nodes)
+    // the baseline the strip sits on: one hairline, the width of the strip
+    readonly property real stripW: Math.max(0, root.nodes.length) * root.barStep
+
 
     // ---- rest layout (deck px inside `stage`, see originX/originY) -------
     Item {
@@ -313,21 +265,29 @@ WidgetBase {
         height: 0
 
         Item {
-            id: latticeBox
+            id: barBox
             x: 0
             y: 0
             opacity: root.errored ? 0.45 : (root.stale ? 0.5
                    : (root.count === 0 ? 0.7 : 1))
 
+            Rectangle {
+                x: root.centreX - root.stripW / 2 - 6
+                y: root.centreY + root.barBase
+                width: root.stripW + 12
+                height: 1
+                color: Tokens.white
+                opacity: 0.14
+            }
+
             Repeater {
-                model: root.dots
+                model: root.bars
                 Rectangle {
                     required property var modelData
-                    x: modelData.cx - modelData.d / 2
-                    y: modelData.cy - modelData.d / 2
-                    width: modelData.d
-                    height: modelData.d
-                    radius: modelData.d / 2
+                    x: modelData.x
+                    y: modelData.y
+                    width: modelData.w
+                    height: modelData.h
                     color: modelData.c
                     opacity: modelData.o
                 }
