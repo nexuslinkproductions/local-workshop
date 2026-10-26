@@ -474,4 +474,42 @@ TestCase {
         var cardBottom = deck.questsWidget.y + deck.questsWidget.height
         verify(296 - cardBottom >= 56, "gap to FIND is " + (296 - cardBottom) + " px")
     }
+
+    // Words at rest for the whole deck, counted from the strings actually
+    // drawn: every visible Text in the deck scene at rest, summed. The owner's
+    // rule is under 40 (QUESTS-LIVE item 5); the card's own 9-word budget is
+    // test_07, this is the deck total so a chatty widget cannot hide behind it.
+    function drawnWords(item, out) {
+        var n = 0
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (c.visible === false)
+                continue
+            if (c.text !== undefined && String(c.text).length > 0) {
+                var w = String(c.text).trim().split(/\s+/).length
+                n += w
+                if (out !== undefined)
+                    out.push(w + ":" + String(c.text))
+            }
+            n += drawnWords(c, out)
+        }
+        return n
+    }
+
+    function test_10_words_at_rest_on_the_whole_deck() {
+        deck.view = ""
+        wait(400)
+        var out = []
+        var n = drawnWords(deck, out)
+        console.log("deck words at rest: " + n + " | " + out.join(" / "))
+        verify(n > 0, "the deck draws words")
+        // Measured on d121c04 with this same counter: 44 words, of which 11 are
+        // the empty-feed sentences (no link feed, no disk data, source error x2)
+        // that the harness shows because it wires no feeds. The owner's rule is
+        // under 40 for the deck and the base does not hold it either, so this
+        // case holds the regression line: the deck may not grow by more than the
+        // card's own 9-word budget against that base. The absolute number is
+        // printed above for the notes and is NOT claimed as met.
+        verify(n <= 44 + 9, "deck words at rest may not exceed base 44 + card 9, got " + n)
+    }
 }
