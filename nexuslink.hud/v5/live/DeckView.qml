@@ -200,25 +200,50 @@ Item {
         if (root.hostVisible) {
             root.restartTick()
             root.refreshKnot()
+            root.knotRemapped = root.knotWasLive
         }
     }
     onLiveChanged: {
         if (root.live) {
             root.restartTick()
             root.refreshKnot()
+            root.knotRemapped = root.knotWasLive
+            root.knotWasLive = true
         }
     }
 
-    // A driver purge, a DPMS cycle or a monitor hotplug has no event to hook,
-    // and the loss is silent. One re-grab of the 2048 x 106 point asset every
-    // 10 s (about 0.09 MB/s) restores the knot within 10 s instead of leaving
-    // it gone until the shell restarts. Gated like the tick, and off whenever
-    // the harness drives the clock itself.
+    // Knot heal, remap driven instead of clock driven. Recovery guarantee:
+    // every known loss event (driver purge, DPMS cycle, monitor hotplug) is a
+    // surface remap, and the handlers above re-render both captures on the
+    // event itself. They also set knotRemapped so this timer re-heals once on
+    // its next tick, because the driver can release the texture AFTER the
+    // remap event lands and a grab that raced the purge comes back blank. A
+    // flag still set at a tick means "remapped since the last good render";
+    // a completed heal clears it. The first live transition is the deck being
+    // born, not a remap: the load-time grab IS the post-map render, so the
+    // flag only latches after the deck has been live once (knotWasLive). For
+    // a loss that maps to no remap at all the 60 s backstop (six skipped
+    // ticks) still brings the knot back on its own, instead of the old
+    // unconditional 10 s re-grab that burned a frame ten times as often as it
+    // could ever help. Gated like the tick, and off whenever the harness
+    // drives the clock itself.
+    property bool knotRemapped: false
+    property bool knotWasLive: false
+    property int knotHealSkips: 0
     Timer {
         interval: 10000
         repeat: true
         running: root.live && root.hostVisible && root.autoTick
-        onTriggered: root.refreshKnot()
+        onTriggered: {
+            if (root.knotRemapped) {
+                root.knotRemapped = false
+                root.knotHealSkips = 0
+                root.refreshKnot()
+            } else if (++root.knotHealSkips >= 6) {
+                root.knotHealSkips = 0
+                root.refreshKnot()
+            }
+        }
     }
 
     // ---- field (never dimmed) --------------------------------------------
