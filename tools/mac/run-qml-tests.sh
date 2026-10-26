@@ -45,6 +45,9 @@ if [ "${HUD_NICE:-19}" != 0 ]; then
     nicecmd=(nice -n "${HUD_NICE:-19}")
 fi
 
+# Detected once: the shell half of FileOps is Linux only (SKIP below on macOS).
+platform_os=$(uname -s)
+
 # Offscreen platform, no windows. Suites that assert animation timing need the
 # GPU backend (rhi + Metal); the rest match the backend their own header names,
 # which on Linux is software. The offscreen platform has no vsync source, so Qt's
@@ -76,7 +79,8 @@ printf 'import "file://%s"\n%s {\n}\n' "$(dirname -- "$adapter")" "$(basename --
 # popup it opens is the shared component held by tst_job_detail.
 suites=(tst_input_clicks tst_popup_stable tst_explorer tst_crew_list tst_crew_keys tst_job_detail tst_launcher_hover
         tst_launcher_magnify tst_launcher_symmetry tst_fileops tst_corner_controls
-        tst_gamemode tst_knot_mark tst_mac_popup tst_storage_popup)
+        tst_gamemode tst_knot_mark tst_mac_popup tst_storage_popup
+        tst_caption_clearance)
 [ "$#" -gt 0 ] && suites=("$@")
 
 rows=()
@@ -144,19 +148,33 @@ done
 if [ "$#" -eq 0 ]; then
     echo
     name=test_fileops_sh
-    log=$logs/$name.log
-    start=$(date +%s)
-    ( cd "$verify" && PATH="$here/shim:$qt/bin:$PATH" bash test_fileops.sh ) > "$log" 2>&1
-    rc=$?
-    secs=$(( $(date +%s) - start ))
-    okn=$(grep -cE '^(ok|PASS)' "$log")
-    if [ $rc -eq 0 ]; then
-        printf '%s\tok\t%d cases\t%ss\n' "$name" "$okn" "$secs"
-        rows+=("$name|$(tail -n 1 "$log")|${secs}s|ok")
+    if [ "$platform_os" = "Darwin" ]; then
+        # The shell half of FileOps cannot run on macOS (tools/mac/NOTES.md):
+        # it needs gio trash and undo-of-trash, GNU stat -c and flock for the
+        # copy/mtime/mode and collision cases, the XDG ~/.config protected-path
+        # layout, and GNU cp (live/feeds/fileops.sh calls cp -a --reflink=auto,
+        # which BSD cp rejects with rc 64); the unicode and path-quoting cases
+        # build fixtures through the same worker. The row stays visible as SKIP
+        # and is not counted as a failure; the QML half (tst_fileops) still runs
+        # and counts. On Linux the suite runs normally below.
+        reason="linux only: gio trash, GNU stat -c, flock, XDG layout, GNU cp --reflink=auto"
+        printf '%s\tSKIP\t%s\n' "$name" "$reason"
+        rows+=("$name|SKIP: $reason|-|n/a|SKIP")
     else
-        failed=$((failed + 1))
-        printf '%s\tFAIL\t%d ok, rc=%d\t%ss\n' "$name" "$okn" "$rc" "$secs"
-        rows+=("$name|rc=$rc|${secs}s|FAIL")
+        log=$logs/$name.log
+        start=$(date +%s)
+        ( cd "$verify" && PATH="$here/shim:$qt/bin:$PATH" bash test_fileops.sh ) > "$log" 2>&1
+        rc=$?
+        secs=$(( $(date +%s) - start ))
+        okn=$(grep -cE '^(ok|PASS)' "$log")
+        if [ $rc -eq 0 ]; then
+            printf '%s\tok\t%d cases\t%ss\n' "$name" "$okn" "$secs"
+            rows+=("$name|$(tail -n 1 "$log")|${secs}s|ok")
+        else
+            failed=$((failed + 1))
+            printf '%s\tFAIL\t%d ok, rc=%d\t%ss\n' "$name" "$okn" "$rc" "$secs"
+            rows+=("$name|rc=$rc|${secs}s|FAIL")
+        fi
     fi
 
     if [ "${HUD_SKIP_PY:-0}" != 1 ] && [ -f "$tokens/test_gauges.py" ]; then
