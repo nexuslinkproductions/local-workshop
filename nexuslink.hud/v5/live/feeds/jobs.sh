@@ -53,6 +53,9 @@ set -u
 SEP=$(printf '\037')
 NOW=$(date +%s)
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# $0 is bare when the file is run as `bash jobs.sh ...`, which no PATH resolves:
+# the self-check re-execs itself, so it needs a path that exists.
+SELF="$HERE/$(basename -- "${BASH_SOURCE[0]}")"
 
 # ---- args ----------------------------------------------------------------
 HOSTARG=""
@@ -80,9 +83,13 @@ case "$HOSTARG" in
     linux|Linux) OWN=linux; HOSTARG=linux ;;
     *)           OWN=mac; HOSTARG=mac ;;
 esac
+# HOSTW is only the word a row carries. HOSTARG is the mode and must survive:
+# resetting it to linux here is what made --host both read this box's idle
+# board alone on Linux, because the merge below gates on HOSTARG=both and the
+# Mac took the other branch (OWN=mac never reached this line).
 case "$OWN" in
     mac)   HOSTW=Mac ;;
-    *)     HOSTW=Linux; HOSTARG=linux ;;
+    *)     HOSTW=Linux ;;
 esac
 if [ "$OWN" = mac ]; then
     OTHER=${JOBS_OTHER_HOST:-}
@@ -262,7 +269,7 @@ if [ "$SELFCHECK" = 1 ]; then
           ('t_old','blocked','{\"reason\": \"long gone\"}', strftime('%s','now')-40*86400);
     " || exit 1
 
-    OUT=$(JOBS_DB=$DB XDG_STATE_HOME=$T/state "$0" --host mac)
+    OUT=$(JOBS_DB=$DB XDG_STATE_HOME=$T/state "$SELF" --host mac)
     RC=$?
     PK=$T/state/nexuslink/packs
     fail=0
@@ -296,7 +303,7 @@ if [ "$SELFCHECK" = 1 ]; then
         printf 'ok   pack file is balanced JSON with the right id and path\n'
     else printf 'FAIL pack file does not parse as the t_run job\n'; fail=1; fi
 
-    DOUT=$(JOBS_DB=$T/no-such.db XDG_STATE_HOME=$T/state2 "$0" --host mac)
+    DOUT=$(JOBS_DB=$T/no-such.db XDG_STATE_HOME=$T/state2 "$SELF" --host mac)
     DRC=$?
     if [ "$DRC" = 0 ]; then printf 'ok   dead board exits 0\n'
     else printf 'FAIL dead board exited %s\n' "$DRC"; fail=1; fi
@@ -320,7 +327,7 @@ if [ "$SELFCHECK" = 1 ]; then
             strftime('%s','now')-40*86400, NULL, '','','','ibiki');" || exit 1
     REMOTE="sqlite3 -separator '$SEP' '$DB2' \"SELECT 'T', id, status, title, started_at, created_at, workspace_path, branch_name, last_failure_error, COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), COALESCE(created_at,0)), '', assignee FROM tasks WHERE status IN ('running','blocked','todo','ready','scheduled','triage') AND (status <> 'blocked' OR COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), created_at) >= strftime('%s','now') - 604800);\""
     BOUT=$(JOBS_DB=$DB JOBS_OTHER_HOST=otherbox JOBS_REMOTE_CMD="$REMOTE" \
-           XDG_STATE_HOME=$T/state3 "$0" --host both)
+           XDG_STATE_HOME=$T/state3 "$SELF" --host both)
     BRC=$?
     if [ "$BRC" = 0 ]; then printf 'ok   --host both exits 0\n'
     else printf 'FAIL --host both exited %s\n' "$BRC"; fail=1; fi
@@ -330,9 +337,17 @@ if [ "$SELFCHECK" = 1 ]; then
     else printf 'FAIL both mode has %s rows, want 4\n     %s\n' "$bcnt" "$BOUT"; fail=1; fi
     ok '"id":"t_far"' "$BOUT" "a card from the other board appears"
     nok '"id":"t_far_old"' "$BOUT" "the other board's 40 day old blocked card stays out"
-    ok "\"id\":\"t_far\",\"title\":\"Mac side card\",\"state\":\"running\",\"host\":\"Linux\"" "$BOUT" \
-       "the far row carries the other host's word"
-    ok '"id":"t_far"' "$BOUT" "the far row is in the list"
+    # The words follow the box the suite runs on: the far row is the OTHER host,
+    # which is Linux on a Mac and Mac on the Linux deck. Hardcoding Linux here
+    # made the suite pass only where it was written.
+    ok "\"id\":\"t_far\",\"title\":\"Mac side card\",\"state\":\"running\",\"host\":\"$OTHERW\"" "$BOUT" \
+       "the far row carries the other host's word ($OTHERW)"
+    ok "\"id\":\"t_far\"" "$BOUT" "the far row is in the list"
+    # Regression ws/v5-s10-jobsfix: on Linux the merge never ran because HOSTARG
+    # was reset to linux before the gate, so --host both returned this box's
+    # rows alone. Both words must be in the list, one per board actually read.
+    ok "\"host\":\"$HOSTW\"" "$BOUT" "the local rows carry this box's word ($HOSTW)"
+    ok "\"host\":\"$OTHERW\"" "$BOUT" "the far rows carry the other box's word ($OTHERW)"
     # the far row must not hand the popup a package this host cannot open
     farline=$(printf '%s' "$BOUT" | tr '}' '\n' | grep '"id":"t_far"')
     case "$farline" in
