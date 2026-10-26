@@ -201,16 +201,17 @@ TestCase {
                    "default pick is selectable: " + freshCfg.picks[pi])
         compare(freshCfg.transition, "ScanlineReveal", "the default transition is the pick")
 
-        // The picker order is the generator's order, term for term. Length and
-        // the two ends were not enough: a name added to NAMES in
-        // tools/gltr-build.py and forgotten in QuestsConfig would pass those
-        // three checks and still be a transition the picker cannot offer
-        // (or, in the other direction, a picker row with no pack behind it).
+        // The picker order must equal the generator's order. This literal is a
+        // hand copy of tools/gltr-build.py NAMES (nothing under verify/ can read
+        // that file), so it is only as good as the person who added a shader:
+        // length and the two ends were not enough, a name renamed in the middle
+        // passed those three checks and left the picker offering a transition
+        // with no pack (or hiding one that ships).
         var generatorOrder = ["ScanlineReveal", "DataColumnWipe", "LuminanceKey",
                               "RGBSplitTear", "HologramFlicker", "NoiseDissolve",
                               "Hexagonalize", "GlitchDisplace", "Slide"]
         compare(conf.names.join(","), generatorOrder.join(","),
-                "names equal tools/gltr-build.py --list in order")
+                "names equal the generator order recorded in this test")
         // every selectable name resolves to a baked pack of a believable size
         for (var i = 0; i < conf.names.length; i++) {
             var n = conf.names[i]
@@ -477,7 +478,7 @@ TestCase {
         compare(caret.width, 3, "the width follows the setting")
         quests.caretPx = 2
 
-        // the r4 block was 15 x 32: nothing that shape is left
+        // the r4 block was 15 x 26 (14 x 32 in the mockup): nothing that shape is left
         var block = findShape(quests, 15, 26)
         compare(block, "", "no 15 x 26 block cursor in the tree")
     }

@@ -360,10 +360,10 @@ The r5 shortlist (push, wipe, slices, horizontal open, warps) is gone: Marcel
 called it a page flip. `NAMES` in `tools/gltr-build.py` is now the digital set,
 in picker order:
 
-    1 ScanlineReveal     DEFAULT     lines switch bottom up behind one bright
+    1 ScanlineReveal     DEFAULT, rec  lines switch bottom up behind one bright
                                     leading line; a line of type stays whole
     2 DataColumnWipe     recommend   21 columns, own clocks, alternating edges
-    3 LuminanceKey       recommend   bright first: the title turns before the field
+    3 LuminanceKey                   bright first: the title turns before the field
     4 RGBSplitTear                   channel split plus a hard band tear
     5 HologramFlicker    recommend   additive scan comb, chromatic ghost
     6 NoiseDissolve                  aligned 4 px static, no jitter
@@ -389,7 +389,7 @@ Two of the eight candidates are true crossfades by construction
 (`Hexagonalize` and `GlitchDisplace` mix the two cards). The contact sheet
 prints, on every row, the measured shares of the mid frame: pixels that are one
 card, pixels that are a blend of the two, pixels that are one card modulated by
-the effect. `GlitchDisplace` reads 34 / 5.2 / 61. It is listed because Marcel
+the effect. `GlitchDisplace` reads 34 / 14 / 52. It is listed because Marcel
 named it and it is not recommended. The six written bodies are hard selections:
 three of them read exactly 100 / 0 / 0 (`DataColumnWipe`, `LuminanceKey`,
 `NoiseDissolve`), the rest tint (a scan comb, a channel split) without ever
@@ -398,8 +398,10 @@ blending the two cards.
 Row-ordered reveals (`ScanlineReveal`, `HologramFlicker`) keep a line of type
 whole, which is why they are one and five. Cell-based reveals (`NoiseDissolve`,
 `LuminanceKey`, `Hexagonalize`, `GlitchDisplace`) cut the title into cells at
-mid seam. That is the nature of a cell reveal and it is not a fade (opacity
-never drops), but it is the reason none of them is the default.
+mid seam. That is the nature of a cell reveal and it is not a fade for the six
+written bodies (their opacity never drops), but it is the reason none of them is
+the default. The two vendored glitch bodies do crossfade by construction, which
+is why neither is recommended and why every row prints its measured blend share.
 
 ### 4. Numbers on this Mac, r6
 
@@ -447,15 +449,18 @@ never drops), but it is the reason none of them is the default.
 
 ### 6. What the second independent round of this card caught (REPAIR, then fixed)
 
-- `HologramFlicker` still shredded the title. The round 1 fix stopped the card
-  being crushed to black (the comb adds light now), but the per line sideways
-  nudge was `0.03 * env`, which is up to 12 px of shear on a 22 px cap height:
-  measured over the rows that are still the old card at 400 ms, sd 6.14 px, max
-  12 px, against sd 0.0 for ScanlineReveal. So the sheet's "a line of type stays
-  whole" was false for a recommended candidate, which is worse than a bad
-  transition: it is a wrong claim next to a picture. The nudge is `0.004` now,
-  measured sd 1.04 px, max 4 px, and the same three frames read 7.5 to 9 of 10
-  for legibility. The sheet reason states the 4 px bound instead of a claim.
+- `HologramFlicker` sheared the title. The round 1 fix stopped the card being
+  crushed to black (the comb adds light now), but the per line sideways nudge
+  was `0.03 * env`: +-0.015 of uv, i.e. +-6.3 px of shift per line on the 420 x
+  154 card, 12.6 px peak to peak. Measured on that strip by fitting each 4 row
+  band of the old card against layer A: sd 7.70 px, dx -12 to +11. So the sheet's
+  "a line of type stays whole" was false for a recommended candidate, which is
+  worse than a bad transition: a wrong claim printed next to a picture.
+  The nudge is `0.004` now (+-0.84 px per line, 1.68 px peak to peak on the card)
+  and the measurement is a controlled A/B: the same body rendered with the nudge
+  forced to `0.0`, then each 4 row band of the mid seam fitted against it. Max
+  2 px, sd 1.03 over 47 bands, and 0 to +-1 px on the other frames. The sheet
+  reason states the 4 px bound, which the measurement now meets with margin.
 - Numbers in comments and in `font-proof.json` that were wrong or invented: the
   probe string's advance (1066/955 written, 1886/1694 measured in Chrome,
   1826.86/1805.19 in Qt), and two face counters for the still that nothing

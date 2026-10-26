@@ -67,7 +67,6 @@ WidgetBase {
     // 900 ms slow (Marcel's default), 700 ms normal, chosen in the picker and
     // stored in ~/.config/nexuslink/quests.json. With no config object the
     // widget keeps the slow default, which is what the strip reviews.
-    readonly property real idleTransitionS: 0.9
     readonly property real transitionS: root.cfg.transitionS
     // The caret is a thin line now: 2 px wide (the default), as tall as the
     // text. The r4 14 x 32 block is gone; 1 and 3 px are in the review sheet.

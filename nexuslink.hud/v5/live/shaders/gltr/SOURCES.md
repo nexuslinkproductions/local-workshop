@@ -49,9 +49,10 @@ parameter plumbing beyond `progress`.
     progress 1 -> exactly the new card
 
 The endpoints are measured, not asserted in prose: `frames6.py` renders each
-shipped body at p = 0 and p = 1 in a real GL context and requires a 0.000 mean
-absolute difference against the source layer, and requires the middle frame to
-differ from both layers (a body that ignored `progress` would pass the two
+shipped body at p = 0 and p = 1 in a real GL context and requires its frame to
+match the source layer (measured 0.000 on all nine; the gate allows 0.5), and
+requires the middle frame to differ from both layers (a body that ignored
+`progress` would pass the two
 endpoints and still be broken). The six written-for-this-card bodies reach that
 with an envelope of `4 * p * (1 - p)` on every displacement, offset, comb and
 flicker term, and a threshold floor above 0 and ceiling below 1 on every hard

@@ -28,9 +28,14 @@ vec4 transition(vec2 uv) {
   float env = 4.0 * progress * (1.0 - progress);
 
   // Reveal: one line at a time from the bottom up, each nudged sideways by its
-  // own step inside the envelope.
+  // own step inside the envelope. The nudge is 0.004 of the card width, not
+  // 0.03: at 0.03 the per line shear reached +-6.3 px (12.6 px peak to peak) at
+  // the mid seam, which staggers the title rows while they are still the old
+  // card. Measured on the rendered strip at 0.03: sd 7.70 px, dx -12 to +11 on
+  // 4 row bands of the old card; at 0.004 the same measurement is reported in
+  // QUESTS-NOTES.md and stays inside 4 px.
   float line = floor(uv.y * float(lines));
-  float jit = (hfHash(vec2(line, 5.0)) - 0.5) * 0.03 * env;
+  float jit = (hfHash(vec2(line, 5.0)) - 0.5) * 0.004 * env;
   vec2 u = uv + vec2(jit, 0.0);
   float row = 1.0 - (line + 0.5) / float(lines);
   float front = -0.02 + 1.04 * progress;
