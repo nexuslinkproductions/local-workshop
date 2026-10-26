@@ -389,7 +389,7 @@ Two of the eight candidates are true crossfades by construction
 (`Hexagonalize` and `GlitchDisplace` mix the two cards). The contact sheet
 prints, on every row, the measured shares of the mid frame: pixels that are one
 card, pixels that are a blend of the two, pixels that are one card modulated by
-the effect. `GlitchDisplace` reads 34 / 14 / 52. It is listed because Marcel
+the effect. `GlitchDisplace` reads 34 / 5.2 / 61. It is listed because Marcel
 named it and it is not recommended. The six written bodies are hard selections:
 three of them read exactly 100 / 0 / 0 (`DataColumnWipe`, `LuminanceKey`,
 `NoiseDissolve`), the rest tint (a scan comb, a channel split) without ever
