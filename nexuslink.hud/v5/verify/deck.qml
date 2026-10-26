@@ -22,6 +22,8 @@ Item {
         autoTick: false
         tick: 12.3
         now: new Date(2026, 9, 23, 1, 2, 0)
+        // audit the shipped open state: panels at scale 1, not mid transition
+        instantFocus: true
         view: "VIEWSTATE"
         findOpen: FINDSTATE
         findQuery: FINDSTATE ? "hud" : ""

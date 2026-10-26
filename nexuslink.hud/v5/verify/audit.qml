@@ -18,8 +18,10 @@ import QtQuick
 // Multi line texts fall back to the content rect. The 2 px tolerance is unchanged.
 // An opaque item painted later in the walk (the focus panel fill over the dimmed
 // deck) hides the ink it fully contains, so pairs where either side is covered
-// cannot collide on screen and are skipped. Exits 1 when violations remain, so
-// audit.sh is a real gate.
+// cannot collide on screen and are skipped. A cover may only suppress ink it
+// truly paints over: one that spans the scene root is a backdrop under every
+// text, so it is never registered and cannot reach the pairs above it.
+// Exits 1 when violations remain, so audit.sh is a real gate.
 Item {
     id: root
     width: 2560
@@ -102,17 +104,26 @@ Item {
             // whose ink is fully inside this cover cannot collide on screen
             var c0 = it.mapToItem(root, 0, 0)
             var c1 = it.mapToItem(root, it.width, it.height)
-            ctx.covers.push({ x0: Math.min(c0.x, c1.x), y0: Math.min(c0.y, c1.y),
-                              x1: Math.max(c0.x, c1.x), y1: Math.max(c0.y, c1.y),
-                              order: order })
+            var cx0 = Math.min(c0.x, c1.x), cy0 = Math.min(c0.y, c1.y)
+            var cx1 = Math.max(c0.x, c1.x), cy1 = Math.max(c0.y, c1.y)
+            // never the backdrop: a rect spanning the scene root is painted
+            // under the whole deck, so it can hide nothing painted over it and
+            // registering it could only silence real pairs
+            if (!(cx0 <= 0 && cy0 <= 0 && cx1 >= root.width && cy1 >= root.height))
+                ctx.covers.push({ x0: cx0, y0: cy0, x1: cx1, y1: cy1,
+                                  order: order })
         }
-        // paint order is z first, then child order
+        // paint order is z first, then declaration order. The engine's sort is
+        // not stable, so a bare z compare shuffles equal-z siblings and
+        // ctx.order stops meaning "painted later" (the field fill, painted
+        // first in DeckView.qml, once came out above the crew panel it sits
+        // under). Sort { item, i } pairs by z with the child index as tiebreak.
         var kids = []
         for (var i = 0; i < it.children.length; i++)
-            kids.push(it.children[i])
-        kids.sort(function (a, b) { return a.z - b.z })
+            kids.push({ item: it.children[i], i: i })
+        kids.sort(function (a, b) { return (a.item.z - b.item.z) || (a.i - b.i) })
         for (var j = 0; j < kids.length; j++)
-            collect(kids[j], o, ctx)
+            collect(kids[j].item, o, ctx)
     }
 
     Timer {
