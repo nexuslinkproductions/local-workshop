@@ -716,6 +716,12 @@ TestCase {
     // ---- undo discipline --------------------------------------------------
     function test_25_undo_twice_says_nothing_to_undo() {
         var src = work + "/undo-twice.txt"
+        // One entry only: the journal is per run, but the steps before this one
+        // left entries behind, and a second undo is allowed to walk back to
+        // those. Start from a known stack of exactly one so "nothing left" is
+        // the only honest answer to the second undo.
+        var j = runDir + "/xdg-state/nexuslink/fileops-journal.jsonl"
+        sh(["bash", "-c", ": > \"$1\"", "bash", j])
         nav(work)
         ex.filterText = "undo-twice"
         wait(250)
@@ -735,6 +741,10 @@ TestCase {
         compare(ops.lastResult.ok, true, "first undo removed the copy")
         compare(exists(out + "/undo-twice.txt"), false)
 
+        var j = runDir + "/xdg-state/nexuslink/fileops-journal.jsonl"
+        var marks = String(readFile(j)).split('"undone":"').length - 1
+        verify(marks > 0, "the first undo left its undone marker in the journal")
+
         // the same undo pressed twice must not reverse the same journal entry
         key(Qt.Key_Z, Qt.ControlModifier)
         verify(waitFor(function () { return !ops.busy }, 20000), "second undo answered")
@@ -743,6 +753,8 @@ TestCase {
                "second undo says nothing to undo, got: " + ex.toast
                + " (journal marker written: "
                + (readFile(runDir + "/xdg-state/nexuslink/fileops-journal.jsonl").indexOf("undone") >= 0) + ")")
+        compare(String(readFile(j)).split('"undone":"').length - 1, marks,
+                "the futile second undo wrote no marker of its own")
     }
 
     // ---- drag between folders --------------------------------------------
@@ -761,5 +773,65 @@ TestCase {
                "dragging a file onto a folder moves it there "
                + "(no drag handling in FileExplorer.qml: no Drag, DragHandler or drop target)")
         compare(exists(p), false, "source gone after the drag move")
+    }
+
+    // ---- no selection, no operation ----------------------------------------
+    // Regression: copy, cut and trash fell back to the row under the keyboard
+    // cursor, so Ctrl+C with nothing selected copied a whole folder.
+    function test_26_copy_and_cut_need_an_explicit_selection() {
+        nav(work)
+        ex.clearSel()
+        ops.clearClipboard()
+        ex.current = ex.rowIndex(work + "/alpha")
+        wait(150)
+        compare(ex.rowAt(ex.current).name, "alpha", "the cursor sits on a folder")
+        compare(ex.selCount, 0, "nothing is selected")
+
+        compare(key(Qt.Key_C, Qt.ControlModifier), true)
+        compare(ops.clipboard.mode, "", "Ctrl+C with no selection fills no clipboard")
+        compare(ops.clipboard.paths.length, 0)
+        verify(ex.toast.indexOf("nothing selected") >= 0, "copy toast: " + ex.toast)
+
+        compare(key(Qt.Key_X, Qt.ControlModifier), true)
+        compare(ops.clipboard.mode, "", "Ctrl+X with no selection fills no clipboard")
+        verify(ex.toast.indexOf("nothing selected") >= 0, "cut toast: " + ex.toast)
+
+        // a paste right after must not drop that folder anywhere
+        nav(out)
+        var before = dirNames(out).length
+        key(Qt.Key_V, Qt.ControlModifier)
+        wait(600)
+        compare(dirNames(out).length, before, "nothing was pasted")
+        compare(exists(work + "/alpha/nested/deep/deep.txt"), true, "the folder is untouched")
+
+        // stale selection: the selected row is no longer in the listing
+        nav(work)
+        clickRow(work + "/alpha")
+        compare(ex.selCount, 1, "alpha selected")
+        ex.filterText = "beta"
+        wait(250)
+        key(Qt.Key_C, Qt.ControlModifier)
+        compare(ops.clipboard.mode, "", "a selection that is no longer listed copies nothing")
+        verify(ex.toast.indexOf("nothing selected") >= 0, "stale copy toast: " + ex.toast)
+        ex.filterText = ""
+        wait(200)
+    }
+
+    function test_27_delete_needs_an_explicit_selection() {
+        nav(work)
+        ex.clearSel()
+        ex.current = ex.rowIndex(work + "/beta")
+        wait(150)
+        compare(ex.rowAt(ex.current).name, "beta", "the cursor sits on a folder")
+        var trashBefore = trashNames().length
+        var rowsBefore = ex.rowCount
+
+        compare(key(Qt.Key_Delete), true)
+        wait(600)
+        compare(ex.confirmTrash, 0, "no confirm prompt for an empty selection")
+        compare(trashNames().length, trashBefore, "nothing went to the trash")
+        compare(ex.rowCount, rowsBefore, "the folder under the cursor is still listed")
+        compare(exists(work + "/beta/beta.txt"), true, "and still on disk")
+        verify(ex.toast.indexOf("nothing selected") >= 0, "delete toast: " + ex.toast)
     }
 }

@@ -207,6 +207,41 @@ run move "$D/definitely-missing.txt" "$F/other"
 [ "$(grep -c 'definitely-missing' "$JOURNAL")" = 0 ] && ok "a failed op writes no journal entry" ||
     no "a failed op writes no journal entry" "$(grep -c 'definitely-missing' "$JOURNAL")"
 
+# ---- 8b undo twice: the marker lands, each undo consumes one entry ---------
+# Regression: the undo record carries no "ok" field, so the journal guard for
+# failed ops dropped it and a second Ctrl+Z reversed the same entry again,
+# answering "gone already" instead of stepping back or saying nothing is left.
+: >"$JOURNAL"
+mk "$D/u2.txt" u2
+run move "$D/u2.txt" "$F/other"
+mk "$D/u3.txt" u3
+run copy "$D/u3.txt" "$F/other"
+run undo
+if grep -q '"op":"undo"' "$JOURNAL" && [ "$(grep -c '"undone":"' "$JOURNAL")" = 1 ]; then
+    ok "a successful undo writes its marker line"
+else
+    no "a successful undo writes its marker line" "$(cat "$JOURNAL")"
+fi
+if [ ! -e "$F/other/u3.txt" ] && [ -e "$F/other/u2.txt" ] && [ ! -e "$D/u2.txt" ]; then
+    ok "the first undo reversed the newest entry only"
+else
+    no "the first undo reversed the newest entry only" "$OUT"
+fi
+run undo
+if [ "$CODE" = 0 ] && [ ! -e "$F/other/u2.txt" ] && [ -f "$D/u2.txt" ] &&
+    [ "$(grep -c '"undone":"' "$JOURNAL")" = 2 ]; then
+    ok "the second undo steps back to the entry before it"
+else
+    no "the second undo steps back to the entry before it" "code=$CODE $(cat "$JOURNAL")"
+fi
+run undo
+MARKERS="$(grep -c '"undone":"' "$JOURNAL")"
+if [ "$CODE" = 1 ] && has 'nothing to undo' && [ "$MARKERS" = 2 ]; then
+    ok "an undo with nothing left says nothing to undo and writes no marker"
+else
+    no "an undo with nothing left says nothing to undo and writes no marker" "code=$CODE markers=$MARKERS $OUT"
+fi
+
 # ---- 9 protected paths ------------------------------------------------------
 export FILEOPS_PROTECT_EXTRA="$F/keepout"
 mk "$F/keepout/keep.txt" keep

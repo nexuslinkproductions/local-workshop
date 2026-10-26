@@ -1321,6 +1321,9 @@ Item {
         sel = m
     }
 
+    // Only what the user actually selected. No fallback to the current row: on
+    // a stale or empty selection that fallback aimed Ctrl+C, Ctrl+X and Delete
+    // at a whole folder nobody picked.
     function selectionPaths() {
         var out = []
         for (var i = 0; i < rows.count; i++) {
@@ -1328,12 +1331,11 @@ Item {
             if (r.isHeader !== true && sel[r.path] === true)
                 out.push(r.path)
         }
-        if (out.length === 0) {
-            var c = rows.get(current)
-            if (c && c.isHeader !== true)
-                out.push(c.path)
-        }
         return out
+    }
+
+    function noSelection() {
+        toast = "nothing selected"
     }
 
     // ---- file operations (FileOps.qml owns the filesystem) ------------------
@@ -1342,14 +1344,14 @@ Item {
     function opsCopy() {
         if (!opsReady) { note = "File operations are not wired"; return }
         var p = selectionPaths()
-        if (p.length === 0) return
+        if (p.length === 0) { noSelection(); return }
         fileOps.copyToClipboard(p)
         note = (p.length === 1 ? "1 item" : p.length + " items") + " ready to paste"
     }
     function opsCut() {
         if (!opsReady) { note = "File operations are not wired"; return }
         var p = selectionPaths()
-        if (p.length === 0) return
+        if (p.length === 0) { noSelection(); return }
         fileOps.cut(p)
         note = (p.length === 1 ? "1 item" : p.length + " items") + " ready to move"
     }
@@ -1380,7 +1382,7 @@ Item {
     function opsTrash() {
         if (!opsReady) { note = "File operations are not wired"; return }
         var p = selectionPaths()
-        if (p.length === 0) return
+        if (p.length === 0) { noSelection(); return }
         if (fileOps.trashNeedsConfirm && fileOps.trashNeedsConfirm(p)) {
             confirmTrash = p.length
             pendingTrash = p

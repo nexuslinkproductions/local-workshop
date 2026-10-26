@@ -112,8 +112,13 @@ unique_dest() {
 
 # ---- journal ----------------------------------------------------------------
 # One append per op. Lines: {"id":..,"ts":..,"op":..,"items":[..]}
-journal_append() { # journal_append OP ITEMS_JSON
-    case "$2" in *'"ok":true'*) : ;; *) return 0 ;; esac
+journal_append() { # journal_append OP ITEMS_JSON [force]
+    # an op where every item failed is not worth a step to undo. An undo record
+    # is bookkeeping, not an outcome: it carries no "ok" and must always land,
+    # or the same entry is reversed again on the next Ctrl+Z.
+    if [ "${3:-}" != "force" ]; then
+        case "$2" in *'"ok":true'*) : ;; *) return 0 ;; esac
+    fi
     local ts id
     ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     id="$(date +%s%N)"
@@ -419,7 +424,7 @@ cmd_undo() {
         esac
     done
 
-    journal_append undo "[{\"undone\":\"$(jesc "$id")\"}]"
+    journal_append undo "[{\"undone\":\"$(jesc "$id")\"}]" force
     return "$rc"
 }
 
