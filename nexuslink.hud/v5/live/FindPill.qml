@@ -58,6 +58,9 @@ Item {
     readonly property int pillH: 68
     readonly property int openX: 830
     readonly property int openY: 226
+    // Where the field sits while the explorer is on screen: above the 1840 x
+    // 1137 panel, which starts at y 151, so the search field is never covered.
+    readonly property int topY: 60
     readonly property int openW: 900
     readonly property int topHitX: 432
     readonly property int topHitY: 510
@@ -257,19 +260,48 @@ Item {
         input.focus = false
     }
 
+    // ---- view state ------------------------------------------------------
+    // An open Find rests on the directory: an empty query shows the explorer,
+    // a typed query shows the yuri results. That is the whole rule, so nothing
+    // (no key, no chip, no host call) can leave the overlay blank with an empty
+    // query. Clearing the query comes back to the same listing because the
+    // loader stays alive for as long as Find is open.
+    property string lastFolder: ""
+    property string lastPlace: "local"
+    // Loader.item is a plain QObject to qmllint, so the seams are wired through a
+    // var accessor: same object, no static type, no missing-property noise.
+    readonly property var exItem: explorerLoader.item
+
+    function syncView() {
+        root.explorerOpen = root.open && String(root.query).length === 0
+        // The name filter belongs to the listing while it is on screen. Behind
+        // the results view it stays empty, so typing never rebuilds the rows and
+        // the scroll position survives.
+        if (root.exItem)
+            root.exItem.filterText = root.explorerOpen ? String(root.query) : ""
+    }
+    function clearQuery() {
+        if (String(root.query).length > 0)
+            root.queryEdited("")
+    }
+
     onOpenChanged: {
+        syncView()
         if (open) {
             clampSelection()
             focusInput()
         } else {
             releaseFocus()
             selected = 0
-            explorerOpen = false
         }
     }
     onResultsChanged: selected = 0
-    onQueryChanged: clampSelection()
+    onQueryChanged: {
+        syncView()
+        clampSelection()
+    }
     Component.onCompleted: {
+        syncView()
         if (open)
             focusInput()
     }
@@ -292,7 +324,9 @@ Item {
         id: pill
         z: 30
         x: root.open ? root.openX : root.restX
-        y: root.open ? root.openY : root.restY
+        // With the explorer on screen the field steps above the panel so the
+        // query stays visible and typeable while the listing is up.
+        y: root.open ? (root.explorerOpen ? root.topY : root.openY) : root.restY
         width: root.open ? root.openW : root.restW
         height: root.pillH
         radius: height / 2
@@ -407,6 +441,21 @@ Item {
             }
         }
 
+        // Empty field hint: the listing answers "what is here", this says what
+        // typing does. Only ever shown while the field is empty.
+        Text {
+            visible: root.open && String(root.query).length === 0
+            x: input.x
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Search files, or browse below"
+            color: Tokens.textDim
+            opacity: 0.62
+            font.family: Tokens.fontFamily
+            font.pixelSize: 26
+            font.weight: 400
+            renderType: Text.NativeRendering
+        }
+
         // Typed query.
         TextInput {
             id: input
@@ -444,21 +493,22 @@ Item {
             }
 
             Keys.onPressed: function(event) {
-                // Explorer first: it takes Up, Down, Enter and Backspace; Escape steps back to Find.
-                if (root.explorerOpen) {
-                    if (event.key === Qt.Key_Escape) {
-                        event.accepted = true
-                        root.explorerOpen = false
-                        return
-                    }
-                    if (explorerLoader.item && explorerLoader.item.handleKey(event.key)) {
-                        event.accepted = true
-                        return
-                    }
-                } else if (event.key === Qt.Key_Down && root.query.length === 0) {
-                    // empty query: Down opens the explorer (there are no hits to move through)
+                // Explorer first: it takes Up, Down, Enter, Backspace and its own
+                // menus. It is only asked while it is the visible view.
+                if (root.explorerOpen && root.exItem && root.exItem.handleKey(event.key)) {
                     event.accepted = true
-                    root.explorerOpen = true
+                    return
+                }
+                // Escape clears the query first, then closes: one press never
+                // drops the search and the overlay at the same time.
+                if (event.key === Qt.Key_Escape) {
+                    event.accepted = true
+                    if (String(root.query).length > 0) {
+                        root.clearQuery()
+                        return
+                    }
+                    root.releaseFocus()
+                    root.closeRequested()
                     return
                 }
                 if (event.key === Qt.Key_Left) {
@@ -476,10 +526,6 @@ Item {
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     event.accepted = true
                     root.activateSelected()
-                } else if (event.key === Qt.Key_Escape) {
-                    event.accepted = true
-                    root.releaseFocus()
-                    root.closeRequested()
                 }
             }
         }
@@ -705,7 +751,10 @@ Item {
                         onClicked: {
                             root.selected = 0
                             if (chip.modelData.key === "explorer") {
-                                root.explorerOpen = !root.explorerOpen
+                                // Back to the directory: an empty query is the
+                                // directory, so clearing it is the whole action.
+                                root.clearQuery()
+                                root.explorerOpen = true
                                 return
                             }
                             root.explorerOpen = false
@@ -1065,38 +1114,57 @@ Item {
     // Read-only handle for tests and the deck (null while closed).
     readonly property alias explorer: explorerLoader.item
 
-    // ---- explorer (loaded only while open: no models, no reads when closed)
+    // ---- explorer (loaded for as long as Find is open) ---------------------
     Loader {
         id: explorerLoader
         // Above the pill (z 30) and the chip row (z 25): the panel covers them
-        // while it is open, and the typed key still reaches the input's focus.
+        // while it is the visible view, and the typed key still reaches the
+        // input's focus.
         z: 40
         // s11 mockup panel 1840 x 1137, centred: (2560-1840)/2, (1440-1137)/2
         x: 360
         y: 151
-        active: root.open && root.explorerOpen
+        // Alive while Find is open, visible only on an empty query. Keeping it
+        // alive is what makes clearing the query come back to the same folder
+        // and scroll position; closed, the loader owns nothing (no models, no
+        // timers), which is the cost rule.
+        active: root.open
+        visible: root.explorerOpen
         source: Qt.resolvedUrl("FileExplorer.qml")
         onLoaded: root.selected = 0
         onItemChanged: {
-            if (item) {
-                item.home = Qt.binding(function () { return root.home })
-                item.launch = Qt.binding(function () { return root.launch })
-                item.macFeed = Qt.binding(function () { return root.macFeed })
-                item.feeds = Qt.binding(function () { return root.feeds })
-                item.fileOps = Qt.binding(function () { return root.fileOps })
-                item.searchResults = Qt.binding(function () { return root.results })
-                item.activity.connect(function () {
+            // A var local: the item is a plain QObject to qmllint, and at
+            // itemChanged time the exItem binding has not caught up yet.
+            var it = item
+            if (it) {
+                it.home = Qt.binding(function () { return root.home })
+                it.launch = Qt.binding(function () { return root.launch })
+                it.macFeed = Qt.binding(function () { return root.macFeed })
+                it.feeds = Qt.binding(function () { return root.feeds })
+                it.fileOps = Qt.binding(function () { return root.fileOps })
+                it.searchResults = Qt.binding(function () { return root.results })
+                it.activity.connect(function () {
                     root.activityN++
                     root.activity()
                 })
-                item.filterText = Qt.binding(function () { return root.query })
-                item.tick = Qt.binding(function () { return root.tick })
-                item.currentPicked.connect(function (i) { root.selected = i })
-                item.fileOpened.connect(function (p) {
+                // The filter text is assigned by syncView on every query and
+                // open change, never bound, so the listing can be driven on its
+                // own (tests and stills set ex.filterText directly).
+                it.filterText = root.explorerOpen ? String(root.query) : ""
+                it.tick = Qt.binding(function () { return root.tick })
+                it.currentPicked.connect(function (i) { root.selected = i })
+                it.fileOpened.connect(function (p) {
                     root.explorerOpen = false
                     root.releaseFocus()
                     root.closeRequested()
                 })
+                // Reopening Find returns to the place last visited, not to Home.
+                it.folderChanged.connect(function () { root.lastFolder = it.folder })
+                it.placeChanged.connect(function () { root.lastPlace = it.place })
+                if (root.lastPlace === "mac")
+                    it.setPlace("mac")
+                else if (root.lastFolder !== "")
+                    it.folder = root.lastFolder
             }
         }
     }
