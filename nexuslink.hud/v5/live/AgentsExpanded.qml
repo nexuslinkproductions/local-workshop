@@ -6,6 +6,10 @@ import "../kit"
 // AgentsExpanded.qml - the AGENTS popup, and the job detail behind it, as ONE
 // component. Source of truth, read only: hud-candidates/crew-v3/agents-popup.jpg
 //
+// Numbers come from the same agents object the deck widget draws (both boards,
+// summed); the rows come from the jobs feed for both boards too. The numeral
+// follows the open tab, so the number and the list can never disagree.
+//
 // Shape: label AGENTS, the hero numeral for the open tab, the word for that tab,
 // then a tab row (BLOCKED, RUNNING, WAITING; the open one underlined in acid),
 // then the shared JobList rows, then a "+N more" line when the list is cut. The
@@ -22,6 +26,12 @@ Item {
     id: root
 
     property var jobs: ({})
+    // The same object the Agents widget on the deck draws (AgentsFeed.agents:
+    // both boards, summed). The popup's numeral and its tab counts come from
+    // HERE, not from the row list, so the box and the popup can never disagree
+    // again (measured 2026-10-26: the popup read the deck's own idle board and
+    // said "0 blocked, 0 running, 0 waiting" over a widget saying 9/15/17).
+    property var agents: ({})
     property var runner: null
     property string packCommand: "job-pack"
     property real tick: 0
@@ -83,16 +93,34 @@ Item {
     }
     readonly property var rowsAll: root.buckets[root.tab] !== undefined ? root.buckets[root.tab] : []
     readonly property int total: root.rowsAll.length
+    // The count the widget shows, for the tab that is open. Falls back to the
+    // rows when no agents object is wired (a still, or a popup opened before the
+    // first count read), so the popup always says something it can back up.
+    function feedCount(tab) {
+        var a = root.agents
+        if (a && typeof a === "object" && a.status !== undefined) {
+            var n = Number(a[tab])
+            if (isFinite(n) && n >= 0)
+                return Math.floor(n)
+        }
+        return root.buckets[tab] !== undefined ? root.buckets[tab].length : 0
+    }
+    readonly property int heroCount: root.feedCount(root.tab)
     readonly property var rows: {
         var out = []
         for (var i = 0; i < Math.min(root.total, root.maxRows); i++) {
             var j = root.rowsAll[i]
+            // host word first, then who holds it, then the one thing to do next
+            // (the blocked reason, else the state line)
+            var meta = (root.str(j.host) !== "" ? root.str(j.host) : "")
+                       + (root.str(j.assignee) !== "" ? "  " + root.str(j.assignee) : "")
+            var next = root.str(j.next) !== "" ? root.str(j.next) : root.str(j.sub)
+            if (next !== "")
+                meta += "  " + next
             out.push({
                 "id": root.str(j.id),
                 "title": root.str(j.title),
-                "meta": (root.str(j.host) !== "" ? root.str(j.host) : "")
-                        + (root.str(j.assignee) !== "" ? "  " + root.str(j.assignee) : "")
-                        + (root.str(j.sub) !== "" ? "  " + root.str(j.sub) : ""),
+                "meta": meta,
                 "age": root.ageWords(j.age_s),
                 "age_s": j.age_s,
                 "state": root.stateOf(j.state),
@@ -193,7 +221,7 @@ Item {
         x: root.gut
         y: 30
         visible: !root.detailOpen
-        text: String(root.total)
+        text: String(root.heroCount)
         color: Tokens.white
         font.family: Tokens.fontFamily
         font.pixelSize: 68
@@ -254,8 +282,7 @@ Item {
                 Text {
                     id: tabLabel
                     text: String(tabItem.modelData).toUpperCase() + " "
-                          + (root.buckets[tabItem.modelData] !== undefined
-                             ? root.buckets[tabItem.modelData].length : 0)
+                          + root.feedCount(tabItem.modelData)
                     color: tabItem.open ? Tokens.ink : Tokens.textDim
                     font.family: Tokens.fontFamily
                     font.pixelSize: 18
@@ -321,7 +348,7 @@ Item {
         Text {
             x: root.gut
             y: 14
-            text: root.moreLine !== "" ? root.moreLine : (root.total + " " + root.tab)
+            text: root.moreLine !== "" ? root.moreLine : (root.heroCount + " " + root.tab)
             color: Tokens.textDim
             font.family: Tokens.fontFamily
             font.pixelSize: 16

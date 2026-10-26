@@ -31,6 +31,12 @@ Item {
     // Radians. Each widget passes its own number so drift phases differ.
     property real phase: 0
     property bool interactive: true
+    // true while the deck must hold still: a focus view (a popup, or Find) is
+    // open. The idle drift stops, so opening a popup moves nothing behind it.
+    // The 2 px wander ends on one frame instead of easing out; it does so under
+    // the same 420 ms dim that hides the deck, so the step is not visible and
+    // the deck pays no extra animation for it.
+    property bool hold: false
     // Content scale at full grow (1.12 means 12 percent bigger).
     property real hoverScale: 1.12
     property bool expandable: false
@@ -72,7 +78,7 @@ Item {
 
     // Drift: amplitude and periods come from Motion. Grow holds the drift at
     // Motion.driftHeldScale so a grown widget does not slide under the pointer.
-    readonly property real driftAmp: Motion.driftAmpMax *
+    readonly property real driftAmp: root.hold ? 0 : Motion.driftAmpMax *
         (1 - (1 - Motion.driftHeldScale) * Math.min(1, Math.max(0, root.grow)))
     readonly property real driftX: root.driftAmp * Math.sin(root.tick * 2 * Math.PI / Motion.driftPeriodMax + root.phase)
     readonly property real driftY: root.driftAmp * 0.7 * Math.sin(root.tick * 2 * Math.PI / Motion.driftPeriodMin + root.phase * 1.7 + 0.9)

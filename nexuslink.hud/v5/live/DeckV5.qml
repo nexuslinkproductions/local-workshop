@@ -98,7 +98,6 @@ Item {
     // No feed polls while a fullscreen game owns the output (root.live).
     LinkFeed { id: linkFeed; active: root.live }
     StorageFeed { id: storageFeed; active: root.live }
-    LocalAiFeed { id: localFeed; active: root.live }
     // Mac place listing for the Explorer (read-only ssh, no timer; see MacFolderFeed.qml)
     MacFolderFeed { id: macFolder }
     // Smart counts, listings, metadata, poster frames, text previews and folder
@@ -190,7 +189,6 @@ Item {
         now: clock.date
         crew: root.crew
         link: linkFeed.link
-        localAi: localFeed.localAi
         disks: storageFeed.disks
         agents: agentsFeed.agents
         jobs: jobsFeed.jobs

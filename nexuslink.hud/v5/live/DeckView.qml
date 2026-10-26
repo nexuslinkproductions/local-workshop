@@ -40,7 +40,6 @@ Item {
     property date now: new Date()
     property var crew: ({})
     property var link: null
-    property var localAi: null
     property var disks: []
     // P2 feed outputs (DeckV5 binds AgentsFeed.agents, NowPlayingFeed.nowPlaying,
     // TodayFeed.today). Empty default: each widget shows its own error state.
@@ -98,9 +97,12 @@ Item {
     readonly property real knotCy: Tokens.knotCentreY
     readonly property real leftBandX: 420
     readonly property real rightBandX: 2150
-    // s10 P2 slots (wired below): agents 161.2,1084 to 507.5,1213; now_playing 80,84
-    // to 480,160; today 2060,84 to 2480,200. Corners (chief/more, s10 corners_l/r) are
-    // not a live widget.
+    // s10 P2 slots as they stand after POPUP-POLISH: agents in the old LOCAL box
+    // (1991.3, 451.7, 470.2 x 222.2), now_playing 80,84 to 480,160, today
+    // 2060,84 to 2480,200. The old AGENTS box (161.2, 1084, 346.3 x 129) is
+    // deliberately empty: the Quests widget takes the Today slot later, and
+    // nothing moves into the space under the launcher band in this card.
+    // Corners (chief/more, s10 corners_l/r) are not a live widget.
 
     // ---- pointer (deck coordinates) ---------------------------------------
     // One passive hover handler, no Timer. It only feeds the proximity field;
@@ -114,6 +116,13 @@ Item {
     // edge it left through instead of from nowhere.
     property real lastPointerX: -1000000
     property real lastPointerY: -1000000
+    // Tests and stills: take the focus shell's target values instead of
+    // animating to them. The offscreen render harness drives about three frames,
+    // so a Behavior whose animation has not ticked yet still reads its start
+    // value and a popup renders at opacity 0 (measured 2026-10-26: every popup
+    // still came out empty while the panel itself was alive at opacity 1). With
+    // this true the same state renders, one frame later, with no waiting.
+    property bool instantFocus: false
     // Tests and stills: drive the field from fixed numbers.
     property bool pointerOverride: false
     property real pointerForcedX: -1000000
@@ -219,6 +228,7 @@ Item {
         // a focus view that was open when the game took the output must not
         // keep a layer and a MultiEffect alive
         active: root.focusActive && root.live
+        instant: root.instantFocus
 
         // s10 wall labels (build_s10.py .wl: 700, 16 px, tracking .26em,
         // rgba(143,216,232,.40), line box 16 px at left 722 / 1718, top 546).
@@ -307,6 +317,7 @@ Item {
             height: 330
             tick: root.tick
             shown: root.live
+            hold: root.focusActive
             phase: 0.4
             crew: root.crew
             onExpandRequested: root.view = "crew"
@@ -320,24 +331,10 @@ Item {
             height: 340
             tick: root.tick
             shown: root.live
+            hold: root.focusActive
             phase: 1.9
             link: root.link
             onExpandRequested: root.view = "mac"
-        }
-
-        LocalWidget {
-            id: localW
-            x: 1991.3 - 0.9
-            y: 451.7 - 4.1
-            width: 470.2
-            height: 222.2
-            tick: root.tick
-            shown: root.live
-            phase: 3.1
-            localAi: root.localAi
-            // the Find results panel opens over this band
-            opacity: root.findOpen ? 0 : 1
-            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         }
 
         StorageWidget {
@@ -348,6 +345,7 @@ Item {
             height: 235
             tick: root.tick
             shown: root.live
+            hold: root.focusActive
             phase: 4.4
             disks: root.disks
             opacity: root.findOpen ? 0 : 1
@@ -355,18 +353,24 @@ Item {
             onExpandRequested: root.view = "storage"
         }
 
-        // P2 widgets at the s10 box positions and sizes from the P2 widget reports.
+        // AGENTS at the s10 LOCAL slot (right column, l 1991.3 t 451.7 r 2461.5
+        // b 673.9 in s10-spacing.json): the LOCAL widget retired with card
+        // POPUP-POLISH and this box took its place, one size up.
         AgentsWidget {
             id: agentsW
             objectName: "agentsWidget"
-            x: 161.2
-            y: 1084
-            width: 346.3
-            height: 129
+            x: 1991.3
+            y: 451.7
+            width: 470.2
+            height: 222.2
             tick: root.tick
             shown: root.live
+            hold: root.focusActive
             phase: 5.6
             agents: root.agents
+            // the Find results panel opens over this band
+            opacity: root.findOpen ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             // tap opens the popup list: blocked, running, waiting, and one row
             // per card, which opens JobDetail in the same panel
             expandable: true
@@ -381,6 +385,7 @@ Item {
             height: 76
             tick: root.tick
             shown: root.live
+            hold: root.focusActive
             phase: 0.9
             np: root.nowPlaying
         }
@@ -393,6 +398,7 @@ Item {
             height: 116
             tick: root.tick
             shown: root.live
+            hold: root.focusActive
             phase: 2.4
             today: root.today
         }
@@ -409,6 +415,9 @@ Item {
             shown: root.live
             apps: root.apps
             runningApps: root.runningApps
+            // the glyph wash (its own layer.effect) cannot live inside the
+            // layered focus stage: it steps aside while a popup or Find is open
+            flat: root.focusActive
             onLaunchRequested: app => root.launchRequested(app)
         }
 
@@ -425,15 +434,17 @@ Item {
 
     // ---- proximity field --------------------------------------------------
     // One invisible field, no Timer. It reads the pointer and writes proximity,
-    // pushX and pushY into the four widgets; the knot is not in the list, so it
+    // pushX and pushY into the widgets; the knot is not in the list, so it
     // is never pushed. FindPill is left out because its rest pill opens the
     // search by click and it is being rewritten in parallel.
+    // While a focus view is open the field is told the pointer is not on the
+    // deck: popups never push, and nothing behind one grows or slides.
     ProximityField {
         id: proxField
         pointerX: root.pointerX
         pointerY: root.pointerY
-        inside: root.pointerInside
-        widgets: [crewW, macW, localW, storageW]
+        inside: root.pointerInside && !root.focusActive
+        widgets: [crewW, macW, storageW, agentsW]
     }
 
     // Read-only handles for tests and measurement (proximity, pushX, pushY,
@@ -446,8 +457,10 @@ Item {
     readonly property var agentsPanelItem: agentsPanel.item
     readonly property Item macWidget: macW
     readonly property Item macPanelItem: macPanel.item
-    readonly property Item localWidget: localW
     readonly property Item storageWidget: storageW
+    readonly property Item agentsWidget: agentsW
+    readonly property Item nowPlayingWidget: nowPlayingW
+    readonly property Item todayWidget: todayW
     readonly property Item launcherBand: launcherArc
     readonly property Item cornerControls: corners
     // pause evidence (tst_gamemode.qml): the four things a game mode has to stop
@@ -535,9 +548,10 @@ Item {
         opacity: root.view === "crew" ? 1 : 0
         // expand: 0.96 -> 1.045 (200 ms) -> 1.0 (120 ms), 320 ms total. Close:
         // one 460 ms step back to 0.96, no overshoot. BezierSpline only.
-        property real crewScale: 0.96
+        property real crewScale: root.instantFocus ? 1.0 : 0.96
         scale: crewScale
         Behavior on opacity {
+            enabled: !root.instantFocus
             NumberAnimation {
                 duration: root.view === "crew" ? root.crewInMillis : root.crewOutMillis
                 easing.type: Easing.BezierSpline
@@ -586,6 +600,11 @@ Item {
                     crewOut.restart()
             }
         }
+        // The panel takes the keys when it opens: Up/Down/Enter/Escape are its
+        // own navigation (CrewExpanded.Keys), and an item only receives them
+        // with active focus.
+        onLoaded: if (item)
+                      item.forceActiveFocus()
         sourceComponent: Component {
             CrewExpanded {
                 crew: root.crew
@@ -609,6 +628,7 @@ Item {
         opacity: root.view === "agents" ? 1 : 0
         scale: root.view === "agents" ? 1 : 0.96
         Behavior on opacity {
+            enabled: !root.instantFocus
             NumberAnimation {
                 duration: root.view === "agents" ? root.crewInMillis : root.crewOutMillis
                 easing.type: Easing.BezierSpline
@@ -616,15 +636,20 @@ Item {
             }
         }
         Behavior on scale {
+            enabled: !root.instantFocus
             NumberAnimation {
                 duration: root.view === "agents" ? root.crewInMillis : root.crewOutMillis
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.view === "agents" ? root.crewInCurve : root.crewOutCurve
             }
         }
+        onLoaded: if (item)
+                      item.forceActiveFocus()
         sourceComponent: Component {
             AgentsExpanded {
                 jobs: root.jobs
+                // the counts the widget draws, not a second reading of the board
+                agents: root.agents
                 tick: root.tick
                 runner: root.jobRun
                 packCommand: root.packCommand
@@ -644,8 +669,9 @@ Item {
         active: root.view === "mac" || opacity > 0.01
         opacity: root.view === "mac" ? 1 : 0
         scale: root.view === "mac" ? 1 : 0.94
-        Behavior on opacity { NumberAnimation { duration: root.view === "mac" ? Motion.stageInMillis : Motion.stageOutMillis; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: !root.instantFocus; NumberAnimation { duration: root.view === "mac" ? Motion.stageInMillis : Motion.stageOutMillis; easing.type: Easing.OutCubic } }
         Behavior on scale {
+            enabled: !root.instantFocus
             NumberAnimation {
                 duration: root.view === "mac" ? Motion.expandMillis : Motion.returnMillis
                 easing.type: root.view === "mac" ? Easing.OutBack : Easing.InOutQuad
@@ -670,8 +696,9 @@ Item {
         active: root.view === "storage" || opacity > 0.01
         opacity: root.view === "storage" ? 1 : 0
         scale: root.view === "storage" ? 1 : 0.94
-        Behavior on opacity { NumberAnimation { duration: root.view === "storage" ? Motion.stageInMillis : Motion.stageOutMillis; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: !root.instantFocus; NumberAnimation { duration: root.view === "storage" ? Motion.stageInMillis : Motion.stageOutMillis; easing.type: Easing.OutCubic } }
         Behavior on scale {
+            enabled: !root.instantFocus
             NumberAnimation {
                 duration: root.view === "storage" ? Motion.expandMillis : Motion.returnMillis
                 easing.type: root.view === "storage" ? Easing.OutBack : Easing.InOutQuad

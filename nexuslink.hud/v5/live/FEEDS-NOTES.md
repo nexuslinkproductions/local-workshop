@@ -66,15 +66,11 @@ sets active true. Outputs are read-only properties shaped as listed below.
   suitable (no per-disk fs/mount shape), so df is parsed directly.
 - Live: ROOT btrfs 48%, T7 exfat 82%, 82CC5F65CC5F5311 ntfs3 72%, DATA ntfs3 1%.
 
-## LocalAiFeed.localAi
-- Source: FileView (`watchChanges: true`, atomicWrites) on
-  `/run/user/1000/chief/metrics.json`. No timer at all.
-- Keys mapped: `model` -> model/active, `vram_used_mib` -> vramGb and sizeGb (GB,
-  one decimal; model file size is not published by the poller), `tokens_per_s` -> tokS,
-  `queue` > 0 -> activity 1 else min(1, tokS/40).
-- File absent (today it is, chief-overlay service disabled): present false, active false,
-  zeros, the widget shows "idle". onLoadFailed resets to that state.
-- Cost: zero when absent; one inotify watch when the poller starts writing.
+## LocalAiFeed / LocalWidget: retired (card POPUP-POLISH, 2026-10-26)
+- The LOCAL widget and its feed are gone from the deck. The chief-overlay metrics file
+  never appeared (service disabled), so the box read "idle" for the life of the build,
+  and Marcel asked for the Agents panel in its place. The s10 LOCAL slot now holds the
+  AGENTS widget (DeckView.qml).
 
 ## FindFeed (query, filter, results, busy, note)
 - 120 ms single-shot Timer restarted on every query edit or filter change; spawns
@@ -92,4 +88,4 @@ sets active true. Outputs are read-only properties shaped as listed below.
 - LINK: tunnel active, route direct, rtt last 4 ms, median 9, samples 5 deep, mac batt
   100 charged, load [8.88,12.59,16.4], up_min 19034.
 - DISKS: 4 rows as listed above. LOCAL: present false (no metrics.json). FIND: 8 md hits.
-- Downloads path and localAi present path exercised in a second scene (values above).
+- Downloads path exercised in a second scene (values above).

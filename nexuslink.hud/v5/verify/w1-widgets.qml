@@ -2,7 +2,8 @@ import QtQuick
 import "../kit"
 import "../live"
 
-// W1 verify scene: clock, mac link (live and empty), local ai (loaded, active, idle).
+// W1 verify scene: clock, mac link (live and empty). The LOCAL box retired with
+// card POPUP-POLISH, so its cases are gone with the widget.
 Window {
     id: root
     width: 1240
@@ -48,26 +49,6 @@ Window {
         link: root.sampleLink
     }
 
-    LocalWidget {
-        x: 500
-        y: 230
-        width: 320
-        height: 220
-        tick: root.tick
-        localAi: ({ present: true, active: false, model: "embeddinggemma",
-                    sizeGb: 0.33, vramGb: 0, tokS: 0, activity: 0 })
-    }
-
-    LocalWidget {
-        x: 880
-        y: 230
-        width: 320
-        height: 220
-        tick: root.tick
-        localAi: ({ present: true, active: true, model: "embeddinggemma",
-                    sizeGb: 2.4, vramGb: 0, tokS: 18, activity: 0.7 })
-    }
-
     // Empty state row
     MacWidget {
         x: 60
@@ -76,15 +57,6 @@ Window {
         height: 220
         tick: root.tick
         link: null
-    }
-
-    LocalWidget {
-        x: 500
-        y: 500
-        width: 320
-        height: 220
-        tick: root.tick
-        localAi: ({ present: false, active: false, model: "", sizeGb: 0, vramGb: 0, tokS: 0, activity: 0 })
     }
 
     Timer {

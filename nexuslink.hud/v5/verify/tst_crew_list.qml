@@ -94,6 +94,34 @@ TestCase {
         return 3 * Math.pow(1 - u, 2) * u * y1 + 3 * (1 - u) * Math.pow(u, 2) * y2 + Math.pow(u, 3)
     }
 
+    // Marcel's case: 30 bots must fit. The saved fixture is a real snapshot of
+    // 15, so the height contract is measured on a 30 bot feed built here.
+    function thirtyBots() {
+        var now = Math.floor(Date.now() / 1000)
+        // 4 planners, 5 builders, 7 verifiers, 14 utility: the real shape, and
+        // the tail lane is the one that has to scroll
+        var roles = []
+        var want = [["planners", 4], ["builders", 5], ["verifiers", 7], ["utility", 14]]
+        for (var r = 0; r < want.length; r++)
+            for (var k = 0; k < want[r][1]; k++)
+                roles.push(want[r][0])
+        var bots = []
+        for (var i = 0; i < 30; i++) {
+            bots.push({
+                "name": "bot" + (i < 9 ? "0" : "") + (i + 1),
+                "role": roles[i],
+                "state": "active",
+                "current_title": "task line number " + (i + 1) + " for the deck",
+                "last_active": now - (30 + i * 40),
+                "host": i % 3 === 0 ? "mac" : "linux",
+                "blocked": false,
+                "tokens_24h": 100 - i,
+                "events": []
+            })
+        }
+        return { "generated": now, "host": "linux", "bots": bots }
+    }
+
     function collectTexts(node, out) {
         var kids = node.children
         for (var i = 0; i < kids.length; i++) {
@@ -242,6 +270,11 @@ TestCase {
             if (p.lanes[i].idle.length > 0 && role === "")
                 role = p.lanes[i].role
         verify(role !== "", "no lane with idle bots")
+        // only the selected role is drawn, so the case opens that role first
+        p.selectedRole = role
+        p.expandedRoles = []
+        wait(60)
+        rowsBefore = p.rowsShown
         compare(p.toggleRole(role), true, "first tap expands")
         tryCompare(p, "rowsShown", rowsBefore + countIdleOf(p, role), 1000)
         compare(p.toggleRole(role), false, "second tap collapses")
@@ -515,7 +548,8 @@ TestCase {
             return
         for (var i = 0; i < item.children.length; i++) {
             var c = item.children[i]
-            if (c.rowHeight !== undefined && c.rows !== undefined && c.rows.length > 0)
+            // the compact list draws one delegate per row, named crewRow
+            if (c.objectName === "crewRow")
                 out.push(c)
             collectRows(c, out)
         }
@@ -551,5 +585,145 @@ TestCase {
         tryCompare(agentsPanel, "active", true, 2000)
         deck.view = ""
         deckLoader.visible = false
+    }
+
+    // ---- POPUP-POLISH: the compact, navigable crew view -------------------
+    // Marcel: "the crew view list is very long, i want my things to be compact
+    // and navigatable". These cases hold the four roles as a rail with counts,
+    // one role drawn at a time, at most 8 rows visible, and the keys.
+
+    function test_role_rail_carries_every_role_with_its_count() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        tryCompare(p, "memberCount", test.crewFeed.bots.length, 1000)
+        compare(p.rail.length, Roles.ORDER.length, "one rail line per role")
+        var open = 0
+        for (var i = 0; i < p.rail.length; i++) {
+            var entry = p.rail[i]
+            compare(entry.role, Roles.ORDER[i], "rail order follows CrewRoles.js")
+            var lane = p.laneOf(entry.role)
+            compare(entry.count, lane.count, "rail count for " + entry.role)
+            verify(entry.label.length > 0, "rail line needs a word")
+            if (entry.open) open++
+        }
+        compare(open, 1, "exactly one role is open")
+        // the sum over the rail is the deck's roster: nothing is lost in the split
+        var sum = 0
+        for (i = 0; i < p.rail.length; i++)
+            sum += p.rail[i].count
+        compare(sum, p.memberCount, "rail counts add up to the roster")
+    }
+
+    function test_only_the_selected_role_is_drawn() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        tryCompare(p, "memberCount", test.crewFeed.bots.length, 1000)
+        for (var r = 0; r < Roles.ORDER.length; r++) {
+            var role = Roles.ORDER[r]
+            p.selectRole(role)
+            compare(p.selectedRole, role)
+            for (var i = 0; i < p.listModel.length; i++) {
+                var e = p.listModel[i]
+                if (e.kind !== "row" && e.kind !== "idle")
+                    continue
+                compare(e.role, role, "a " + e.kind + " line from another role is in the list")
+                if (e.kind === "row")
+                    compare(e.member.role, role, "row from another role")
+            }
+        }
+    }
+
+    function test_at_most_eight_rows_and_panel_under_560() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.thirtyBots()
+        tryCompare(p, "memberCount", 30, 1000)
+        var widest = 0
+        for (var r = 0; r < Roles.ORDER.length; r++) {
+            p.selectRole(Roles.ORDER[r])
+            verify(p.listHeight <= p.maxVisibleRows * p.rowH,
+                   "viewport is taller than 8 rows: " + p.listHeight)
+            verify(p.height <= 560, "panel taller than 560 px: " + p.height + " for "
+                   + Roles.ORDER[r])
+            if (p.rowsShown > widest)
+                widest = p.scrollMax > 0 ? Math.max(widest, p.rowsShown) : widest
+        }
+        verify(widest > 8, "the 30 bot feed must overflow at least one lane, saw " + widest)
+        // and the whole panel is under 560 px with 30 bots, not just the viewport
+        for (r = 0; r < Roles.ORDER.length; r++) {
+            p.selectRole(Roles.ORDER[r])
+            verify(p.height <= 560, "30 bots: panel is " + p.height + " px for " + Roles.ORDER[r])
+        }
+        p.crew = test.crewFeed
+    }
+
+    function test_the_list_scrolls_when_it_overflows() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.thirtyBots()
+        tryCompare(p, "memberCount", 30, 1000)
+        // find a role that carries more rows than the viewport holds
+        var role = ""
+        for (var r = 0; r < Roles.ORDER.length; r++) {
+            p.selectRole(Roles.ORDER[r])
+            if (p.scrollable) {
+                role = Roles.ORDER[r]
+                break
+            }
+        }
+        verify(role !== "", "no role overflows: the fixture must carry a long lane")
+        p.selectRole(role)
+        verify(p.scrollMax > 0, "scrollMax must be positive for " + role)
+        var indicator = findChild(p, "scrollIndicator")
+        verify(indicator !== null, "no scroll indicator")
+        verify(indicator.visible, "the indicator must show while the list overflows")
+        verify(indicator.width <= 3, "the indicator must be thin, saw " + indicator.width)
+        // scrolling the list moves the indicator, not the panel
+        wait(700)                       // the 600 ms height morph has to settle
+        var y0 = indicator.y
+        var h0 = p.height
+        p.contentY = p.scrollMax
+        wait(30)
+        verify(indicator.y > y0, "the indicator must travel with the scroll")
+        compare(p.height, h0, "scrolling must not resize the panel")
+        // a role that fits shows no indicator
+        for (r = 0; r < Roles.ORDER.length; r++) {
+            p.selectRole(Roles.ORDER[r])
+            if (!p.scrollable) {
+                verify(!indicator.visible, "no indicator for a list that fits: " + Roles.ORDER[r])
+                break
+            }
+        }
+    }
+
+    function test_selection_scrolls_into_view() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.thirtyBots()
+        tryCompare(p, "memberCount", 30, 1000)
+        var role = ""
+        for (var r = 0; r < Roles.ORDER.length; r++) {
+            p.selectRole(Roles.ORDER[r])
+            if (p.scrollable) {
+                role = Roles.ORDER[r]
+                break
+            }
+        }
+        verify(role !== "", "no overflowing role in the fixture")
+        p.selectRole(role)
+        var n = p.listModel.length
+        for (var i = 0; i < n; i++)
+            p.moveSel(1)
+        compare(p.sel, n - 1, "the selection reaches the last row")
+        verify(p.contentY > 0, "the list must have scrolled to show it")
+        var e = p.listModel[p.sel]
+        verify(e.y >= p.contentY && e.y + p.rowH <= p.contentY + p.listHeight + 1,
+               "the selected row is outside the viewport: y=" + e.y
+               + " contentY=" + p.contentY + " h=" + p.listHeight)
+        p.moveSel(-99)
+        compare(p.sel, 0, "up stops at the first row")
+        compare(p.contentY, 0, "and scrolls back to the top")
     }
 }

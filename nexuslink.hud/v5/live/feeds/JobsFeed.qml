@@ -3,12 +3,19 @@ import Quickshell
 import Quickshell.Io
 
 // Jobs feed: the open board rows the crew list and the Agents popup draw, from
-// feeds/jobs.sh, one JSON line per run.
+// feeds/jobs.sh --host both, one JSON line per run.
 //
 // Why a separate feed and not a field on the Agents counts: the counts answer
 // "how many", the popup needs "which card, where does it work, what is the
 // blocker, what did it commit". Same board, two shapes; a count feed that grew
 // a job array would pay the whole row cost on every 30 s count poll.
+//
+// Both boards, not just this one: card POPUP-POLISH. The deck's own box is idle
+// while the Mac board does the work, so one board alone made the popup read
+// "0 blocked, 0 running, 0 waiting" over a widget that sums both hosts. The
+// second host is one bounded ssh, and this feed only runs while a popup is open,
+// so the deck still pays nothing at rest. Rows from the other host carry no
+// package path (job-pack only reads this host's packs) and say so in the detail.
 //
 // Poll 60 s while the deck is shown. The board moves on a human timescale, and
 // every run re-reads a git log per workspace, so a faster beat would buy
@@ -75,7 +82,7 @@ Item {
 
     Process {
         id: proc
-        command: ["bash", Qt.resolvedUrl("jobs.sh").toString().replace("file://", ""), "--host", "linux"]
+        command: ["bash", Qt.resolvedUrl("jobs.sh").toString().replace("file://", ""), "--host", "both"]
         running: false
         stdout: StdioCollector {
             waitForEnd: true

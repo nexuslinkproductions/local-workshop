@@ -67,10 +67,30 @@ done
 SELFCHECK=${SELFCHECK:-0}
 
 [ -n "$HOSTARG" ] || { if [ -d /Users ]; then HOSTARG=mac; else HOSTARG=linux; fi; }
+# both: this host's board AND the other one's, merged into one line. The live
+# deck runs on the Linux box, where the other host is the Mac (the deck's own
+# board is idle there, so one board alone read as a dead popup). On a Mac the
+# other host has no default alias: set JOBS_OTHER_HOST or only the local board
+# is read. JOBS_REMOTE_CMD is the test seam: a command that prints the same
+# T/E/B rows the ssh payload prints, so a suite can prove the merge with no
+# network and no second machine.
+OWN=""
 case "$HOSTARG" in
-    linux|Linux) HOSTW=Linux ;;
-    *)           HOSTW=Mac; HOSTARG=mac ;;
+    both)        if [ -d /Users ]; then OWN=mac; else OWN=linux; fi ;;
+    linux|Linux) OWN=linux; HOSTARG=linux ;;
+    *)           OWN=mac; HOSTARG=mac ;;
 esac
+case "$OWN" in
+    mac)   HOSTW=Mac ;;
+    *)     HOSTW=Linux; HOSTARG=linux ;;
+esac
+if [ "$OWN" = mac ]; then
+    OTHER=${JOBS_OTHER_HOST:-}
+    OTHERW=Linux
+else
+    OTHER=${JOBS_OTHER_HOST:-mac}
+    OTHERW=Mac
+fi
 
 PACKS="${XDG_STATE_HOME:-$HOME/.local/state}/nexuslink/packs"
 
@@ -161,6 +181,27 @@ read_board() {  # $1 db -> rows on stdout; nonzero when unreadable
     printf '%s\n' "$out"
 }
 
+# ---- the other host's payload (--host both) ------------------------------
+# The same balance of work as the local read: T rows, up to 5 events per card
+# and the body lines. The SQL travels base64 encoded so the two levels of
+# quoting (this shell, then the remote bash) cannot eat each other, and the
+# payload column is detected on the far side because older boards name it
+# payload_json.
+REMOTE_PAYLOAD=$(cat <<EOF
+D=
+for C in "\$HOME/.hermes/kanban/boards/vari8/kanban.db" "\$HOME/.hermes/kanban.db"; do
+    [ -f "\$C" ] && { D=\$C; break; }
+done
+[ -n "\$D" ] || exit 3
+COL=\$(sqlite3 -cmd 'PRAGMA query_only=1' "\$D" "SELECT name FROM pragma_table_info('task_events') WHERE name IN ('payload','payload_json') ORDER BY name='payload' DESC LIMIT 1;" 2>/dev/null)
+[ -n "\$COL" ] || COL=payload
+SEP=\$(printf '\037')
+SQL=\$(printf '%s' '$(build_sql __PAYLOAD__ | base64 | tr -d '\n')' | base64 -d)
+SQL=\${SQL//__PAYLOAD__/\$COL}
+exec sqlite3 -separator "\$SEP" -cmd '.timeout 3000' -cmd 'PRAGMA query_only=1' "\$D" "\$SQL"
+EOF
+)
+
 # ---- the row builder -----------------------------------------------------
 # Reads T and E rows on stdin, writes the job objects (one per line) to $2 and
 # the single feed line to $3. $1 is a work dir holding branch/commits maps.
@@ -170,13 +211,14 @@ rows_to_json() {
     # reason or an event payload carries a quote, and one bad escape reads on
     # the deck as a dead feed (measured 2026-10-26). Python is already a
     # dependency of this box (tokens/crew.py) and stdlib only here.
-    local work=$1 jobs=$2 final=$3
+    # $1 work dir, $2 jobs out, $3 feed line out, $4 host word, $5 packs dir
+    local work=$1 jobs=$2 final=$3 hostw=${4:-$HOSTW} packs=${5:-$PACKS}
     : > "$jobs"
     python3 "$HERE/jobs_emit.py" "$SEP" "$work" "$jobs" "$final" \
-        "$NOW" "$HOSTW" "$PACKS" "$HOSTARG" || : > "$final"
+        "$NOW" "$hostw" "$packs" "$HOSTARG" || : > "$final"
     if [ ! -s "$final" ]; then
         printf '{"fetchedAt":%s,"host":"%s","packs":"%s","jobs":[]}\n' \
-            "$NOW" "$HOSTARG" "$PACKS" > "$final"
+            "$NOW" "$HOSTARG" "$packs" > "$final"
     fi
 }
 
@@ -261,40 +303,180 @@ if [ "$SELFCHECK" = 1 ]; then
     ok '"jobs":[]' "$DOUT" "dead board prints an empty jobs list"
     ok '"fetchedAt":' "$DOUT" "dead board still prints a full feed line"
 
+    # ---- --host both: two boards, one list (card POPUP-POLISH) ------------
+    # The remote half is the test seam JOBS_REMOTE_CMD, so this proves the merge
+    # with no ssh and no second machine: same row contract, other host word, and
+    # no package path (job-pack reads this host's packs only).
+    DB2=$T/board2.db
+    sqlite3 "$DB2" "
+        CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT,
+                           created_at INTEGER, started_at INTEGER, workspace_path TEXT,
+                           branch_name TEXT, last_failure_error TEXT, assignee TEXT);
+        CREATE TABLE task_events(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT,
+                                 kind TEXT, payload TEXT, created_at INTEGER);
+        INSERT INTO tasks VALUES ('t_far','Mac side card','','running',
+            strftime('%s','now')-300, strftime('%s','now')-200, '','','','levi');
+        INSERT INTO tasks VALUES ('t_far_old','Far old blocked','','blocked',
+            strftime('%s','now')-40*86400, NULL, '','','','ibiki');" || exit 1
+    REMOTE="sqlite3 -separator '$SEP' '$DB2' \"SELECT 'T', id, status, title, started_at, created_at, workspace_path, branch_name, last_failure_error, COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), COALESCE(created_at,0)), '', assignee FROM tasks WHERE status IN ('running','blocked','todo','ready','scheduled','triage') AND (status <> 'blocked' OR COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), created_at) >= strftime('%s','now') - 604800);\""
+    BOUT=$(JOBS_DB=$DB JOBS_OTHER_HOST=otherbox JOBS_REMOTE_CMD="$REMOTE" \
+           XDG_STATE_HOME=$T/state3 "$0" --host both)
+    BRC=$?
+    if [ "$BRC" = 0 ]; then printf 'ok   --host both exits 0\n'
+    else printf 'FAIL --host both exited %s\n' "$BRC"; fail=1; fi
+    ok '"host":"both"' "$BOUT" "both mode says both"
+    bcnt=$(printf '%s' "$BOUT" | grep -o '"id":"' | wc -l | tr -d ' ')
+    if [ "$bcnt" = 4 ]; then printf 'ok   four rows: three local plus one far (old blocked out)\n'
+    else printf 'FAIL both mode has %s rows, want 4\n     %s\n' "$bcnt" "$BOUT"; fail=1; fi
+    ok '"id":"t_far"' "$BOUT" "a card from the other board appears"
+    nok '"id":"t_far_old"' "$BOUT" "the other board's 40 day old blocked card stays out"
+    ok "\"id\":\"t_far\",\"title\":\"Mac side card\",\"state\":\"running\",\"host\":\"Linux\"" "$BOUT" \
+       "the far row carries the other host's word"
+    ok '"id":"t_far"' "$BOUT" "the far row is in the list"
+    # the far row must not hand the popup a package this host cannot open
+    farline=$(printf '%s' "$BOUT" | tr '}' '\n' | grep '"id":"t_far"')
+    case "$farline" in
+        *'"jobPath":""'*) printf 'ok   the far row carries no package path\n' ;;
+        *) printf 'FAIL far row jobPath is not empty\n     %s\n' "$farline"; fail=1 ;;
+    esac
+    # the local card keeps its package, and it is on disk
+    case "$BOUT" in
+        *'"id":"t_run"'*) printf 'ok   the local card is still listed\n' ;;
+        *) printf 'FAIL both mode dropped the local card\n'; fail=1 ;;
+    esac
+    case "$BOUT" in
+        *"$T/state3/nexuslink/packs/t_run.job.json"*) printf 'ok   the local card keeps its package path\n' ;;
+        *) printf 'FAIL local row lost jobPath\n'; fail=1 ;;
+    esac
+    if [ -f "$T/state3/nexuslink/packs/t_run.job.json" ]; then printf 'ok   both mode still writes the local pack\n'
+    else printf 'FAIL both mode wrote no local pack\n'; fail=1; fi
+    if [ -f "$T/state3/nexuslink/packs/t_far.job.json" ]; then printf 'FAIL both mode wrote a pack for a far card\n'; fail=1
+    else printf 'ok   no pack written for a far card\n'; fi
+    ob=$(printf '%s' "$BOUT" | tr -cd '{' | wc -c); cb=$(printf '%s' "$BOUT" | tr -cd '}' | wc -c)
+    if [ "$ob" = "$cb" ] && [ "$ob" -gt 0 ]; then printf 'ok   both mode JSON is balanced\n'
+    else printf 'FAIL both mode JSON open=%s close=%s\n' "$ob" "$cb"; fail=1; fi
+
     [ "$fail" = 0 ] && printf 'self-check PASS\n'
     exit "$fail"
 fi
 
 # ---- read path -----------------------------------------------------------
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/jobs.XXXXXX") || exit 1
+trap 'rm -rf -- "$WORK"' EXIT
+
+# branch and commits for every workspace the rows name: read here, on the host
+# that owns those folders, never over the wire
+git_maps() {  # $1 raw rows, $2 work dir
+    : > "$2/branch"
+    : > "$2/commits"
+    [ -n "$1" ] || return 0
+    printf '%s\n' "$1" | awk -F"$SEP" '$1=="T" && $7!="" {print $7}' | sort -u |
+    while IFS= read -r w; do
+        [ -d "$w" ] || continue
+        git -C "$w" rev-parse --git-dir >/dev/null 2>&1 || continue
+        printf '%s\037%s\n' "$w" "$(git -C "$w" rev-parse --abbrev-ref HEAD 2>/dev/null)" >> "$2/branch"
+        git -C "$w" log -3 --pretty='%h|%s' 2>/dev/null | while IFS= read -r c; do
+            printf '%s\037%s\037%s\n' "$w" "${c%%|*}" "${c#*|}" >> "$2/commits"
+        done
+    done
+}
+
+# this host's board, read twice at most (a live WAL board can refuse a read
+# mid checkpoint)
 RAW=""
 DB=$(board_db)
 for _ in 1 2; do
     RAW=$(read_board "$DB") && break
     RAW=""
 done
+mkdir -p "$WORK/local"
+git_maps "$RAW" "$WORK/local"
+printf '%s\n' "$RAW" | rows_to_json "$WORK/local" "$WORK/local/jobs.ndjson" \
+    "$WORK/local/final.json" "$HOSTW" "$PACKS"
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/jobs.XXXXXX") || exit 1
-trap 'rm -rf -- "$WORK"' EXIT
-: > "$WORK/branch"
-: > "$WORK/commits"
-
-if [ -n "$RAW" ]; then
-    printf '%s\n' "$RAW" | awk -F"$SEP" '$1=="T" && $7!="" {print $7}' | sort -u |
-    while IFS= read -r w; do
-        [ -d "$w" ] || continue
-        git -C "$w" rev-parse --git-dir >/dev/null 2>&1 || continue
-        printf '%s\037%s\n' "$w" "$(git -C "$w" rev-parse --abbrev-ref HEAD 2>/dev/null)" >> "$WORK/branch"
-        git -C "$w" log -3 --pretty='%h|%s' 2>/dev/null | while IFS= read -r c; do
-            printf '%s\037%s\037%s\n' "$w" "${c%%|*}" "${c#*|}" >> "$WORK/commits"
-        done
-    done
+# the other host's rows, for --host both only: ONE ssh (or the test seam),
+# bounded, read only, and never at rest (the feed runs only while a popup is
+# open). No branch, no commits, no pack from there: those live on that host.
+if [ "$HOSTARG" = both ] && [ -n "$OTHER" ]; then
+    mkdir -p "$WORK/other"
+    : > "$WORK/other/rows"
+    if [ -n "${JOBS_REMOTE_CMD:-}" ]; then
+        eval "$JOBS_REMOTE_CMD" > "$WORK/other/rows" 2>/dev/null || : > "$WORK/other/rows"
+    else
+        bounded 12 ssh -T -o BatchMode=yes -o ConnectTimeout=4 "${OTHER//[^A-Za-z0-9._-]/}" \
+            bash -s <<<"$REMOTE_PAYLOAD" > "$WORK/other/rows" 2>/dev/null || : > "$WORK/other/rows"
+    fi
+    git_maps "" "$WORK/other"
+    rows_to_json "$WORK/other" "$WORK/other/jobs.ndjson" "$WORK/other/final.json" \
+        "$OTHERW" "$WORK/other/packs" < "$WORK/other/rows"
 fi
 
-printf '%s\n' "$RAW" | rows_to_json "$WORK" "$WORK/jobs.ndjson" "$WORK/final.json"
+# ---- output --------------------------------------------------------------
+if [ "$HOSTARG" != both ]; then
+    # packs: the one write, one per job, tmp plus mv
+    if [ -s "$WORK/local/jobs.ndjson" ]; then
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            jid=$(printf '%s' "$line" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
+            [ -n "$jid" ] || continue
+            if printf '%s\n' "$line" > "$PACKS/$jid.job.json.tmp" 2>/dev/null; then
+                mv "$PACKS/$jid.job.json.tmp" "$PACKS/$jid.job.json" 2>/dev/null
+            fi
+        done < "$WORK/local/jobs.ndjson"
+    fi
+    cat "$WORK/local/final.json"
+    exit 0
+fi
 
-# The one write: one pack per job, tmp plus mv.
-mkdir -p "$PACKS" 2>/dev/null
-if [ -d "$PACKS" ] && [ -s "$WORK/jobs.ndjson" ]; then
+# both: one list, running first, then blocked, then waiting, newest first inside
+# a group, de-duplicated by card id (a card can be on one board only, but a
+# stale pack must never shadow a live row) and capped at 40 rows. The remote
+# rows carry no package path: job-pack reads this host's packs only, so a row
+# from the other host says so instead of handing over a path that cannot open.
+python3 - "$WORK" "$NOW" "$PACKS" <<'PY'
+import json
+import os
+import sys
+
+work, now, packs = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+rank = {"running": 0, "blocked": 1, "waiting": 2}
+rows = []
+for name, host in (("local", None), ("other", None)):
+    path = os.path.join(work, name, "jobs.ndjson")
+    if not os.path.isfile(path):
+        continue
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                job = json.loads(line)
+            except ValueError:
+                continue
+            if name == "other":
+                job["jobPath"] = ""
+                job["why"] = "no package on this host: the card runs on " + str(job.get("host") or "")
+            rows.append(job)
+
+rows.sort(key=lambda j: (rank.get(j.get("state"), 3), -(j.get("age_s") or 0)))
+seen = set()
+out = []
+for job in rows:
+    key = job.get("id") or job.get("title")
+    if key in seen:
+        continue
+    seen.add(key)
+    out.append(job)
+out = out[:40]
+
+with open(os.path.join(work, "both.json"), "w", encoding="utf-8") as fh:
+    fh.write(json.dumps({"fetchedAt": now, "host": "both", "packs": packs, "jobs": out},
+                        ensure_ascii=False, separators=(",", ":")) + "\n")
+PY
+
+# the local packs are the only packs: written here, for this host's cards
+if [ -s "$WORK/local/jobs.ndjson" ]; then
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         jid=$(printf '%s' "$line" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
@@ -302,8 +484,7 @@ if [ -d "$PACKS" ] && [ -s "$WORK/jobs.ndjson" ]; then
         if printf '%s\n' "$line" > "$PACKS/$jid.job.json.tmp" 2>/dev/null; then
             mv "$PACKS/$jid.job.json.tmp" "$PACKS/$jid.job.json" 2>/dev/null
         fi
-    done < "$WORK/jobs.ndjson"
+    done < "$WORK/local/jobs.ndjson"
 fi
-
-cat "$WORK/final.json"
+cat "$WORK/both.json"
 exit 0
