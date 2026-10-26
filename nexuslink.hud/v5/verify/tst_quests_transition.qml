@@ -29,6 +29,8 @@ import "../live"
 //   7. reduced motion: no seam at all
 //   8. nothing runs at rest: no QQuickTimer and no running animation under the
 //      widget, open picker included
+//  10. a real window press reaches the settings button and a picker row (the
+//      deck's own click catcher must not sit on top of the controls)
 //   9. the caret is a thin line: 2 px wide and 24 px tall by default, tracking
 //      the widget's caretPx, and the r4 14 x 32 block is not in the tree
 //
@@ -66,7 +68,7 @@ TestCase {
         Rectangle { anchors.fill: parent; color: Tokens.field }
 
         QuestsConfig {
-            id: cfg
+            id: conf
             saver: diskStub
         }
 
@@ -80,7 +82,7 @@ TestCase {
             x: 40
             y: 40
             tick: 0
-            config: cfg
+            config: conf
         }
     }
 
@@ -101,11 +103,11 @@ TestCase {
             pool3 = trackedList(3)
         }
         diskStub.writes = []
-        cfg.transition = "DirectionalEased"
-        cfg.speed = "slow"
-        cfg.cycle = false
-        cfg.shuffle = false
-        cfg.picks = ["DirectionalEased", "HorizontalOpen", "WindowSlices"]
+        conf.transition = "DirectionalEased"
+        conf.speed = "slow"
+        conf.cycle = false
+        conf.shuffle = false
+        conf.picks = ["DirectionalEased", "HorizontalOpen", "WindowSlices"]
         quests.reducedMotion = false
         quests.paused = false
         quests.shown = true
@@ -165,17 +167,17 @@ TestCase {
     }
 
     function test_01_defaults_and_every_pack_on_disk() {
-        compare(cfg.transition, "DirectionalEased", "Marcel's default pick")
-        compare(cfg.speed, "slow", "slow by default")
-        compare(cfg.transitionS, 0.9, "slow is 900 ms")
-        compare(cfg.names.length, 9, "eight ported transitions plus the r4 dissolve")
-        compare(cfg.names[0], "DirectionalEased")
-        verify(cfg.names.indexOf("Pixels") === 8, "the r4 square dissolve stays selectable")
+        compare(conf.transition, "DirectionalEased", "Marcel's default pick")
+        compare(conf.speed, "slow", "slow by default")
+        compare(conf.transitionS, 0.9, "slow is 900 ms")
+        compare(conf.names.length, 9, "eight ported transitions plus the r4 dissolve")
+        compare(conf.names[0], "DirectionalEased")
+        verify(conf.names.indexOf("Pixels") === 8, "the r4 square dissolve stays selectable")
         compare(quests.transitionS, 0.9, "the widget reads the config")
 
         // every selectable name resolves to a baked pack of a believable size
-        for (var i = 0; i < cfg.names.length; i++) {
-            var n = cfg.names[i]
+        for (var i = 0; i < conf.names.length; i++) {
+            var n = conf.names[i]
             var rel = n === "Pixels" ? "../live/shaders/quests-pixels.frag.qsb"
                                      : "../live/shaders/gltr/" + n + ".frag.qsb"
             var size = fileSize(rel)
@@ -212,8 +214,8 @@ TestCase {
     }
 
     function test_03_speed_normal_is_520ms_and_validated() {
-        cfg.setSpeed("normal")
-        compare(cfg.transitionS, 0.52)
+        conf.setSpeed("normal")
+        compare(conf.transitionS, 0.52)
         compare(quests.transitionS, 0.52, "the widget follows")
         quests.tick = 45.0 + 0.52
         compare(quests.transitionActive, false, "the seam is over at 520 ms")
@@ -221,14 +223,14 @@ TestCase {
         quests.tick = 45.0 + 0.52 - 0.002
         compare(quests.transitionActive, true)
         // garbage falls back to slow, it never leaves the seam with no duration
-        cfg.setSpeed("fastest")
-        compare(cfg.speed, "slow", "an unknown speed falls back to slow")
-        compare(cfg.transitionS, 0.9)
+        conf.setSpeed("fastest")
+        compare(conf.speed, "slow", "an unknown speed falls back to slow")
+        compare(conf.transitionS, 0.9)
     }
 
     function test_04_pick_persists_through_the_saver() {
-        compare(cfg.setTransition("WindowSlices"), true)
-        compare(cfg.transition, "WindowSlices")
+        compare(conf.setTransition("WindowSlices"), true)
+        compare(conf.transition, "WindowSlices")
         compare(diskStub.writes.length, 1, "one write per accepted pick")
         var doc = JSON.parse(diskStub.writes[0])
         compare(doc.version, 1)
@@ -242,8 +244,8 @@ TestCase {
         compare(freshCfg.speed, "slow")
 
         // an unknown name is refused, not stored
-        compare(cfg.setTransition("Crossfade9000"), false, "no such transition")
-        compare(cfg.transition, "WindowSlices", "unchanged after a refused pick")
+        compare(conf.setTransition("Crossfade9000"), false, "no such transition")
+        compare(conf.transition, "WindowSlices", "unchanged after a refused pick")
 
         // corrupt input leaves the defaults in place
         compare(junkCfg.loadText("{ this is not json"), false)
@@ -255,24 +257,24 @@ TestCase {
     }
 
     function test_05_cycle_and_shuffle_are_deterministic() {
-        cfg.transition = "DirectionalEased"
-        cfg.picks = ["DirectionalEased", "HorizontalOpen", "WindowSlices"]
-        cfg.cycle = false
-        cfg.shuffle = false
-        compare(cfg.nameForStep(0), "DirectionalEased", "no cycle: the pick")
+        conf.transition = "DirectionalEased"
+        conf.picks = ["DirectionalEased", "HorizontalOpen", "WindowSlices"]
+        conf.cycle = false
+        conf.shuffle = false
+        compare(conf.nameForStep(0), "DirectionalEased", "no cycle: the pick")
 
-        cfg.cycle = true
-        compare(cfg.nameForStep(0), "DirectionalEased")
-        compare(cfg.nameForStep(1), "HorizontalOpen")
-        compare(cfg.nameForStep(2), "WindowSlices")
-        compare(cfg.nameForStep(3), "DirectionalEased", "wraps")
+        conf.cycle = true
+        compare(conf.nameForStep(0), "DirectionalEased")
+        compare(conf.nameForStep(1), "HorizontalOpen")
+        compare(conf.nameForStep(2), "WindowSlices")
+        compare(conf.nameForStep(3), "DirectionalEased", "wraps")
 
-        cfg.shuffle = true
+        conf.shuffle = true
         var seen = []
         for (var s = 0; s < 12; s++) {
-            var n = cfg.nameForStep(s)
-            verify(cfg.picks.indexOf(n) >= 0, "shuffle stays inside the pick set: " + n)
-            compare(cfg.nameForStep(s), n, "the same step resolves to the same name")
+            var n = conf.nameForStep(s)
+            verify(conf.picks.indexOf(n) >= 0, "shuffle stays inside the pick set: " + n)
+            compare(conf.nameForStep(s), n, "the same step resolves to the same name")
             if (seen.indexOf(n) < 0)
                 seen.push(n)
         }
@@ -304,7 +306,7 @@ TestCase {
         compare(quests.previewOn, false)
 
         // picking a name stores it and closes the panel
-        cfg.setTransition("CrossWarp")
+        conf.setTransition("CrossWarp")
         quests.closePicker()
         compare(quests.pickerOpen, false)
         compare(quests.paused, false, "the rotation resumes")
@@ -345,6 +347,38 @@ TestCase {
         compare(scanIdle(quests).length, 0, "open picker with a preview running: "
                 + scanIdle(quests).join(", "))
         quests.closePicker()
+    }
+
+    // The proof a still cannot give and a scripted openPicker() call cannot
+    // give either: a real press through the window must land on the settings
+    // button and on a picker row. WidgetBase places its full bounds click
+    // catcher BELOW the content for exactly this, and this case is what stops
+    // that from regressing into decoration that looks wired.
+    function test_10_mouse_opens_previews_and_picks() {
+        var before = quests.rotT
+        var gear = quests.mapToItem(win.contentItem, 368 + 11, 10)
+        mouseClick(win.contentItem, gear.x, gear.y, Qt.LeftButton)
+        compare(quests.pickerOpen, true, "a press on the settings button opens the picker")
+        compare(quests.rotT, before, "and the same press did not advance the quest")
+
+        // row index 5 is CrossWarp: second column, third line
+        var rowX = 10 + 200 + 20
+        var rowY = 34 + 2 * 21 + 8
+        var cell = quests.mapToItem(win.contentItem, rowX, rowY)
+        mouseMove(win.contentItem, cell.x, cell.y)
+        compare(quests.previewName, "CrossWarp", "hover previews the row under the pointer")
+        compare(quests.previewOn, true, "and the preview is running on the card")
+
+        mouseClick(win.contentItem, cell.x, cell.y, Qt.LeftButton)
+        compare(conf.transition, "CrossWarp", "a press on a row picks it")
+        compare(quests.pickerOpen, false, "and closes the panel")
+
+        // the deck tap still works over the card body
+        quests.tick = quests.tick + 0.5
+        var body = quests.mapToItem(win.contentItem, 200, 90)
+        var rotBefore = quests.rotT
+        mouseClick(win.contentItem, body.x, body.y, Qt.LeftButton)
+        verify(quests.rotT > rotBefore, "a press on the card body still advances the rotation")
     }
 
     function test_09_caret_is_a_thin_line() {

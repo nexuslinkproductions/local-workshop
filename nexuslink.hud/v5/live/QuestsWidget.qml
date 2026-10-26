@@ -49,10 +49,13 @@ WidgetBase {
     property bool reducedMotion: false
     // One seed per run: the pixel shuffle is reproducible for a given value.
     property real seed: 7
-    // The settings object (QuestsConfig.qml). Null is a valid tree: the picks
-    // fall back to the shipped defaults, so a deck with no config file behaves
-    // exactly like the reviewed strip.
+    // The settings object (QuestsConfig.qml), injected by the integrator with a
+    // disk shell behind it. Left null, the widget still gets a full picker and
+    // the shipped defaults from `cfg` below; only persistence is missing.
     property var config: null
+    property QuestsConfig fallback: QuestsConfig { }
+    readonly property var cfg: root.config !== null && root.config !== undefined
+                               ? root.config : root.fallback
 
     // ---- r3 numbers --------------------------------------------------------
     readonly property real rotateS: 45.0
@@ -66,7 +69,7 @@ WidgetBase {
     // stored in ~/.config/nexuslink/quests.json. With no config object the
     // widget keeps the slow default, which is what the strip reviews.
     readonly property real idleTransitionS: 0.9
-    readonly property real transitionS: root.config ? root.config.transitionS : root.idleTransitionS
+    readonly property real transitionS: root.cfg.transitionS
     // The caret is a thin line now: 2 px wide (the default), as tall as the
     // text. The r4 14 x 32 block is gone; 1 and 3 px are in the review sheet.
     property real caretPx: 2
@@ -150,9 +153,7 @@ WidgetBase {
     // Which transition this seam runs. The config owns the pick, the cycle set
     // and the shuffle; the step index is the rotation step that just closed, so
     // a cycle walks one entry per quest and a restart replays the same order.
-    readonly property string rotationTransition: root.config
-                                                 ? root.config.nameForStep(root.rotStep - 1)
-                                                 : "DirectionalEased"
+    readonly property string rotationTransition: root.cfg.nameForStep(root.rotStep - 1)
 
     // ---- the picker ----------------------------------------------------------
     // A small settings button on the card opens it. No window, no timer: the
@@ -197,6 +198,7 @@ WidgetBase {
     // ShaderEffectSource left visible paints a stale texture over the card.
     readonly property bool seamDrawing: seam.drawing
     readonly property Item pipItem: faceNew.pipItem
+    readonly property Item pickerItem: pickerLoader.item
 
     // Dissolve geometry: the layers overlap, both stay inside the card for the
     // whole sweep, so the mask is what picks each cell's layer. The old card
@@ -358,26 +360,36 @@ WidgetBase {
         }
 
         // The picker covers the card, and steps down to 0.10 while a name is
-        // previewed so the seam runs in plain sight.
-        QuestsPicker {
-            id: picker
+        // previewed so the seam runs in plain sight. Loaded on demand: a closed
+        // panel creates no items, so the closed card costs exactly what r4 did.
+        Loader {
+            id: pickerLoader
             anchors.fill: parent
-            visible: root.pickerOpen
+            active: root.pickerOpen
             opacity: root.previewOn ? 0.10 : 1.0
-            config: root.config
-            tick: root.tick
-            onPreviewRequested: function (name) { root.previewTransition(name) }
-            onPicked: root.closePicker()
+            sourceComponent: pickerComponent
+        }
+        Component {
+            id: pickerComponent
+            QuestsPicker {
+                config: root.cfg
+                tick: root.tick
+                onPreviewRequested: function (name) { root.previewTransition(name) }
+                onPicked: root.closePicker()
+            }
         }
 
         // The settings button: two hairlines with offset square knobs, no round
-        // shapes. It sits above the picker so the same tap closes it again.
+        // shapes. Hidden while the picker is open (its right hand third would
+        // land inside the SHUFFLE chip); a tap anywhere the picker does not use
+        // closes the panel instead, via the deck's own click catcher below.
         Item {
             id: settingsButton
             x: 368
             y: 0
             width: 22
             height: 20
+            visible: !root.pickerOpen
             opacity: root.hovered ? 0.95 : 0.62
 
             Rectangle { x: 2; y: 5; width: 18; height: 1.4; color: Tokens.ice }

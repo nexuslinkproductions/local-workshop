@@ -236,3 +236,51 @@ defaults and the picker still opens, it just cannot persist. Wire it with
     }
 
 in the same integrator-owned file that places the widget.
+
+## What the first independent round caught (REPAIR, then fixed)
+
+The verifier drove a real pointer at the card and the picker never responded: the
+settings button did nothing and a tap on a row closed the panel without changing
+the pick. Root cause was one line of the shared shell, `live/WidgetBase.qml`: its
+full bounds `MouseArea` was declared after the content holder, so it sat ABOVE
+every child and swallowed every press meant for a control. `NowPlayingWidget.qml`
+had already written that limitation down ("glyph clicks are not wired: WidgetBase's
+full-bounds MouseArea sits above the content").
+
+Fix: that area now carries `z: -1`. It is the widget's tap target, not a shield.
+A press over plain card content still falls through to it, so the deck click is
+unchanged; a press over a real control now reaches the control. `tst_input_clicks`
+(9 cases), `tst_corner_controls` and the launcher suites stay green with it, and
+the new `test_10_mouse_opens_previews_and_picks` in this round's suite drives
+window level presses at the settings button, at a picker row and at the card body.
+
+Two more from the same round:
+
+- `QuestsConfigShell.write` used to return false while a write was in flight, so
+  two fast setting taps lost the first. One queued slot now holds the later
+  document, and it is written when the running process exits.
+- `config: null` used to mean "no picker rows", which contradicted the note that a
+  tree without a config file still behaves. The widget now carries a private
+  `QuestsConfig` fallback; only persistence is missing without the shell.
+
+Two more from looking at the still at 2x:
+
+- The picker panel was 0.97 opaque and the card's own text ghosted through it,
+  which reads as a rendering fault. It is opaque now.
+- The settings button sat under the SHUFFLE chip while the picker was open (its
+  acid "open" colour showed up as a stray green mark in the chip). It hides while
+  the picker is open; a tap anywhere the panel does not use closes the panel
+  through the deck's click catcher.
+- The picker loads through a `Loader` on open, so a closed card creates no picker
+  items at all.
+
+## Known flakes and pre-existing failures, measured
+
+- `tst_easing_curves::test_hover_ramp_matches_bezier`: fails identically on the
+  base commit cef6bf6 (5 pass 1 fail there and here).
+- `tst_corner_controls::test_press_dip`: flaky on both. Base 1 failure in 6 runs,
+  this branch 2 in 7. The assertion is a spring press-dip sampled at 110 ms under
+  load; the failing values were 0.9904, 0.9972 and 0.9989 against a 0.99 gate.
+- `tst_explorer::test_08_middle_click_copies_path` and `test_fileops_sh`: fail
+  intermittently and on the base too (clipboard and shell environment), not
+  touched by this card.

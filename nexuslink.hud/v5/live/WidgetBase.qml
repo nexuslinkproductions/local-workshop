@@ -120,9 +120,16 @@ Item {
         }
     }
 
+    // The deck's click catcher sits BELOW the content (z -1) on purpose. It is
+    // the widget's own tap target, not a shield: a widget that carries real
+    // controls (the quests settings button, the transition rows) has to be able
+    // to hit them, and an untargeted MouseArea declared last used to sit above
+    // every child and swallow those clicks. Items without their own MouseArea
+    // still get this one, because a click over them falls through.
     MouseArea {
         id: area
         anchors.fill: parent
+        z: -1
         hoverEnabled: true
         enabled: root.interactive && root.shown
         cursorShape: root.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor

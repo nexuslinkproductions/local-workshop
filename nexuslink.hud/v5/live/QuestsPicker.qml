@@ -70,10 +70,11 @@ Item {
         }
     }
 
+    // Opaque on purpose: a translucent panel lets the card's own text ghost
+    // through the list, which reads as a rendering fault, not as depth.
     Rectangle {
         anchors.fill: parent
         color: "#0a1013"
-        opacity: 0.97
         border.color: Tokens.ice
         border.width: 1
     }

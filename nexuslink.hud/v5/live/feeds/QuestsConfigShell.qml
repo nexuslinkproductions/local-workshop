@@ -26,9 +26,16 @@ QtObject {
     signal loaded(string text)
 
     // Injected into QuestsConfig as `saver`: QuestsConfig.save() calls write().
+    // A write that lands while one is in flight is queued, not dropped: two
+    // settings taps in the same second must both reach the disk, and the last
+    // one wins. One slot is enough because the document is whole each time.
+    property string queued: ""
+
     function write(text) {
-        if (proc.running)
-            return false
+        if (proc.running) {
+            root.queued = String(text)
+            return true
+        }
         proc.command = ["bash", "-c",
                         'mkdir -p "$1" && printf %s "$3" > "$1/.quests.json.tmp" '
                         + '&& mv -f "$1/.quests.json.tmp" "$2"', "_", root.dir, root.path,
@@ -53,6 +60,11 @@ QtObject {
         onExited: function (exitCode) {
             if (exitCode !== 0)
                 console.warn("quests config: write failed (" + exitCode + ")")
+            if (root.queued !== "") {
+                var next = root.queued
+                root.queued = ""
+                root.write(next)
+            }
         }
     }
 }
