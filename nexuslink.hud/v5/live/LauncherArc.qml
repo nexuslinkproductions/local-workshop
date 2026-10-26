@@ -170,6 +170,10 @@ Item {
     // false while the deck is paused (game mode): the 8 ms pointer follow loop
     // is the only timer this band owns, and a dark surface has no pointer.
     property bool shown: true
+    // true while a focus view owns the deck: the glyph wash drops its own layer
+    // (see ToneGlyph.qml), because a layer.effect inside the layered focus stage
+    // does not composite on this Qt build and three tiles drew blank.
+    property bool flat: false
     signal launchRequested(var app)
     // Tests only: forces the hovered tile index and freezes it there.
     property int hoverIndexOverride: -1
@@ -1061,6 +1065,7 @@ Item {
             launchFade: root.launchFadeAt(tile.index)
             breath: root.breathAt(tile.index)
             hovered: root.hovered && root.hoverIndex === tile.index
+            flat: root.flat
             x: root.tileX(index) - 32
             y: root.tileY(index) - 32
             scale: root.tileScale(index) * pressVis

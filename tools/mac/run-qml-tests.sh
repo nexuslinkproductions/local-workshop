@@ -68,10 +68,13 @@ printf 'module HudLauncherSut\nLauncherSut 1.0 LauncherSut.qml\n' > "$gen/HudLau
 printf 'import "file://%s"\n%s {\n}\n' "$(dirname -- "$adapter")" "$(basename -- "$adapter" .qml)" \
     > "$gen/HudLauncherSut/LauncherSut.qml"
 
+# tst_crew_list runs on the cocoa platform (see gui_suites) so the keyboard path
+# of the compact list is real; it needs no GPU, so it stays on the software backend.
+#
 # tst_crew_expanded retired with the s12 token panel it described (card
 # t_73c2dc9f): the crew view is now the v3 list, held by tst_crew_list, and the
 # popup it opens is the shared component held by tst_job_detail.
-suites=(tst_input_clicks tst_explorer tst_crew_list tst_job_detail tst_launcher_hover
+suites=(tst_input_clicks tst_popup_stable tst_explorer tst_crew_list tst_crew_keys tst_job_detail tst_launcher_hover
         tst_launcher_magnify tst_launcher_symmetry tst_fileops tst_corner_controls
         tst_gamemode tst_knot_mark)
 [ "$#" -gt 0 ] && suites=("$@")
@@ -113,7 +116,10 @@ gpu_suites=(tst_launcher_hover tst_launcher_magnify tst_corner_controls)
 # the offscreen platform six of its cases see delegate layout a frame late and
 # fail; on the cocoa platform it matches the Linux run exactly (35/35). It maps
 # real windows for the length of the run, which is the one visible cost here.
-gui_suites=(tst_explorer)
+# tst_crew_list joined it for the same reason: the offscreen platform never
+# grants active focus, so a key click reaches no item and the compact crew list
+# could not be driven with the keyboard in a test (measured 2026-10-26).
+gui_suites=(tst_explorer tst_crew_list tst_crew_keys)
 
 echo "mac qml suites: qt=$("$qt/bin/qmake" -query QT_VERSION 2>/dev/null || echo unknown)"
 echo "default backend=$default_backend platform=offscreen loop=basic nice=${HUD_NICE:-19}"

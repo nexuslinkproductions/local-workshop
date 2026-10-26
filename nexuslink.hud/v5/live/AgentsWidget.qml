@@ -138,160 +138,179 @@ WidgetBase {
     }
 
     // ---- left column ------------------------------------------------------
-    Text {
-        id: label
-        x: root.leftX
-        y: 14
-        text: "AGENTS"
-        color: Tokens.textLabel
-        font.family: Tokens.fontFamily
-        font.pixelSize: 16
-        font.weight: Tokens.weightMedium
-        font.letterSpacing: 16 * Tokens.trackLabel
-    }
+    // The s10 LOCAL slot this widget now sits in (470.2 x 222.2) is larger than
+    // the 346 x 129 box the composition was measured in. The block keeps its own
+    // geometry and scales to fit instead of stretching its columns: one number,
+    // no re-tuned spacing, and the word budget is unchanged.
+    readonly property real designW: 346
+    readonly property real designH: 129
+    readonly property real fit: Math.min(root.width / root.designW,
+                                         root.height / root.designH)
 
-    Text {
-        id: numeral
-        x: root.countRightX - width
-        y: 22
-        text: root.isError ? "--" : String(root.running)
-        color: root.isError ? Tokens.amber : Tokens.ink
-        opacity: root.dimmed
-        font.family: Tokens.fontFamily
-        font.pixelSize: 60
-        font.weight: Tokens.weightRegular
-    }
+    Item {
+        id: block
+        width: root.designW
+        height: root.designH
+        scale: root.fit
+        transformOrigin: Item.Center
+        x: (root.width - root.designW) / 2
+        y: (root.height - root.designH) / 2
 
-    Text {
-        id: runningWord
-        x: root.countRightX - width
-        y: 96
-        text: "running"
-        color: root.isError ? Tokens.amber : Tokens.textCaption
-        opacity: root.dimmed
-        font.family: Tokens.fontFamily
-        font.pixelSize: 18
-        font.weight: Tokens.weightRegular
-    }
+        Text {
+            id: label
+            x: root.leftX
+            y: 14
+            text: "AGENTS"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
 
-    // ---- right column: one dot per running task ----------------------------
-    Repeater {
-        model: root.dotCount
-
-        delegate: Rectangle {
-            required property int index
-            x: root.rightX + index * 13
-            y: 53
-            width: 8
-            height: 8
-            radius: 4
-            color: Tokens.cyan
+        Text {
+            id: numeral
+            x: root.countRightX - width
+            y: 22
+            text: root.isError ? "--" : String(root.running)
+            color: root.isError ? Tokens.amber : Tokens.ink
             opacity: root.dimmed
-        }
-    }
-
-    // ---- status line: host sums -------------------------------------------
-    // The line starts at rightX like the dots above it, and slides left only as
-    // far as it must to stay inside the box (x is clamped at width - 4). With
-    // the real board sums ("15 blocked, 12 waiting", 176 px) it sits at 166 and
-    // ends at 342; with single digit sums it stays put at 173. Three digit sums
-    // would slide further and, past about 320 px of text, still run over: that
-    // geometry is inherited from d7c2727, and the 7 day blocked window is what
-    // keeps the counts out of that range.
-    Text {
-        id: errorLine
-        x: root.rightX
-        y: 83
-        visible: root.isError
-        text: "source error"
-        color: Tokens.amber
-        font.family: Tokens.fontFamily
-        font.pixelSize: 16
-        font.weight: Tokens.weightRegular
-    }
-
-    Row {
-        id: statusLine
-        x: Math.min(root.rightX, root.width - 4 - width)
-        y: 83
-        spacing: 3
-        visible: !root.isError
-        opacity: root.dimmed
-
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 6
-            height: 6
-            radius: 3
-            color: Tokens.amber
-        }
-        Text {
-            text: root.blocked + " blocked,"
-            color: Tokens.ink
             font.family: Tokens.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: 60
             font.weight: Tokens.weightRegular
         }
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 6
-            height: 6
-            radius: 3
-            color: Tokens.white
-        }
+
         Text {
-            text: root.waiting + " waiting"
-            color: Tokens.ink
+            id: runningWord
+            x: root.countRightX - width
+            y: 96
+            text: "running"
+            color: root.isError ? Tokens.amber : Tokens.textCaption
+            opacity: root.dimmed
             font.family: Tokens.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: 18
             font.weight: Tokens.weightRegular
         }
-    }
 
-    // ---- per host split: dot + letter + running count ----------------------
-    Row {
-        id: hostRow
-        x: root.rightX
-        y: 104
-        spacing: 12
-        visible: root.hosts.length > 0
-
+        // ---- right column: one dot per running task ----------------------------
         Repeater {
-            model: root.hosts
+            model: root.dotCount
 
-            delegate: Row {
-                id: mark
-                required property string modelData
-                readonly property string host: mark.modelData
-                spacing: 4
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 6
-                    height: 6
-                    radius: 3
-                    color: root.hostColor(mark.host, Tokens.cyan)
-                    opacity: root.hostOpacity(mark.host)
-                }
-                Text {
-                    text: root.letter(mark.host) + " " + root.hostRunning(mark.host)
-                    color: root.hostState(mark.host) === "fresh" ? Tokens.ink : Tokens.amber
-                    opacity: root.hostOpacity(mark.host)
-                    font.family: Tokens.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Tokens.weightRegular
-                }
+            delegate: Rectangle {
+                required property int index
+                x: root.rightX + index * 13
+                y: 53
+                width: 8
+                height: 8
+                radius: 4
+                color: Tokens.cyan
+                opacity: root.dimmed
             }
         }
 
+        // ---- status line: host sums -------------------------------------------
+        // The line starts at rightX like the dots above it, and slides left only as
+        // far as it must to stay inside the box (x is clamped at width - 4). With
+        // the real board sums ("15 blocked, 12 waiting", 176 px) it sits at 166 and
+        // ends at 342; with single digit sums it stays put at 173. Three digit sums
+        // would slide further and, past about 320 px of text, still run over: that
+        // geometry is inherited from d7c2727, and the 7 day blocked window is what
+        // keeps the counts out of that range.
         Text {
-            id: staleText
-            visible: root.staleNote !== ""
-            text: root.staleNote
+            id: errorLine
+            x: root.rightX
+            y: 83
+            visible: root.isError
+            text: "source error"
             color: Tokens.amber
             font.family: Tokens.fontFamily
             font.pixelSize: 16
             font.weight: Tokens.weightRegular
+        }
+
+        Row {
+            id: statusLine
+            x: Math.min(root.rightX, root.width - 4 - width)
+            y: 83
+            spacing: 3
+            visible: !root.isError
+            opacity: root.dimmed
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6
+                height: 6
+                radius: 3
+                color: Tokens.amber
+            }
+            Text {
+                text: root.blocked + " blocked,"
+                color: Tokens.ink
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightRegular
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6
+                height: 6
+                radius: 3
+                color: Tokens.white
+            }
+            Text {
+                text: root.waiting + " waiting"
+                color: Tokens.ink
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightRegular
+            }
+        }
+
+        // ---- per host split: dot + letter + running count ----------------------
+        Row {
+            id: hostRow
+            x: root.rightX
+            y: 104
+            spacing: 12
+            visible: root.hosts.length > 0
+
+            Repeater {
+                model: root.hosts
+
+                delegate: Row {
+                    id: mark
+                    required property string modelData
+                    readonly property string host: mark.modelData
+                    spacing: 4
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: root.hostColor(mark.host, Tokens.cyan)
+                        opacity: root.hostOpacity(mark.host)
+                    }
+                    Text {
+                        text: root.letter(mark.host) + " " + root.hostRunning(mark.host)
+                        color: root.hostState(mark.host) === "fresh" ? Tokens.ink : Tokens.amber
+                        opacity: root.hostOpacity(mark.host)
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Tokens.weightRegular
+                    }
+                }
+            }
+
+            Text {
+                id: staleText
+                visible: root.staleNote !== ""
+                text: root.staleNote
+                color: Tokens.amber
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightRegular
+            }
         }
     }
 }

@@ -24,6 +24,10 @@ Item {
 
     // ---- inputs ----------------------------------------------------------
     property bool active: false
+    // Stills: take the target dim and scrim instead of animating to them. The
+    // offscreen render harness drives about three frames, so a Behavior that has
+    // not ticked yet still reads its start value (see DeckView.instantFocus).
+    property bool instant: false
 
     // ---- content ---------------------------------------------------------
     // Children declared inside FocusDim are the HUD content that dims.
@@ -44,6 +48,7 @@ Item {
     property real scrim: active ? 1 : 0
 
     Behavior on dimAmount {
+        enabled: !root.instant
         NumberAnimation {
             duration: root.active ? Motion.focusInMillis : Motion.focusOutMillis
             easing.type: root.active ? Easing.OutCubic : Easing.InOutQuad
@@ -52,6 +57,7 @@ Item {
     }
 
     Behavior on scrim {
+        enabled: !root.instant
         NumberAnimation {
             duration: root.active ? Motion.scrimMillis : Motion.focusOutMillis
             easing.type: root.active ? Easing.OutCubic : Easing.InOutQuad

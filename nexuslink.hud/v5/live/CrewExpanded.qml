@@ -6,31 +6,39 @@ import "CrewRoles.js" as Roles
 
 // CrewExpanded.qml - the crew view and the job popup as ONE component.
 //
-// This file replaces the s12 token-and-hero panel (Crew v3, card t_2bef4b7d) and
-// keeps its shape language, not its drawing. Sources, read only:
-//   hud-candidates/crew-v3/crew-v3-expanded.jpg   the list: lane header with a
-//       bot count, one row per active bot (full name, one clause of task, age,
-//       solid 3 px state rail), idle bots collapsed to "N idle, tap to open"
-//   hud-candidates/crew-v3/agents-popup.jpg       the same row component, reused
+// Shape (card POPUP-POLISH, 2026-10-26): a compact, navigable view instead of
+// one long list of all 30 bots. A left rail of the four roles with their counts,
+// the selected role's rows to the right, running first, at most 8 rows on show
+// and the rest one scroll away. Sources, read only:
+//   hud-candidates/crew-v3/crew-v3-expanded.jpg   the row language: full name,
+//       one line of task, age, a solid 3 px state rail
+//   hud-candidates/crew-v3/agents-popup.jpg       the same row component
 //   hud-candidates/jobdetail/*.jpg                the detail column
 //
 // Three states, one component, one width (860 px, Marcel's ruling):
 //   rest    the crew widget on the deck (not this file)
-//   list    this panel: header, role lanes, timeline, footer legend
+//   list    this panel: header, role rail, rows, timeline, footer legend
 //   detail  the same panel morphed into JobDetail for one row
 // The morph is a height change plus a cross fade at 600 ms on
 // Easing.BezierSpline [0.65, 0, 0.35, 1]. A symmetric ease, so opening and
 // closing read as the same gesture; a spring here read as yanked open.
-// tools/mac/film-crewlive.sh samples this curve for the 10 frame strip.
+//
+// Keys: Up/Down move the selection inside the visible rows (and scroll it into
+// view), Enter opens the selected row in JobDetail, Escape goes back one level
+// and then closes the panel. Wheel scrolls the list. Clicking a row still opens
+// it at once, which is what the deck has always done.
+//
+// Height: the panel is listTop + viewport + timeline + footer, and the viewport
+// is at most 8 rows, so 30 bots fit in 546 px. It never grows past 560 px.
 //
 // Data arrives as properties and is never read here:
 //   crew  the crew feed { generated, bots: [{ name, state, last_active,
 //         current_title, role, blocked, host, events, tokens_24h }], totals }
 //         An array of session rows is still accepted so older stills render.
-//   jobs  the jobs feed { fetchedAt, host, jobs: [job] } (feeds/jobs.sh). A bot
-//         row merges with the board card that names it as assignee, else the
-//         card whose title matches its current_title. With no match the row
-//         still opens, with the bot's own facts and honest blanks.
+//   jobs  the jobs feed { fetchedAt, host, jobs: [job] } (feeds/jobs.sh --host
+//         both). A bot row merges with the board card that names it as
+//         assignee, else the card whose title matches its current_title. With no
+//         match the row still opens, with the bot's own facts and honest blanks.
 //
 // Cost: no Timer, no animation at rest, and no dependency on the deck tick: the
 // ages come from the wall clock, so the layout model rebuilds only when the feed
@@ -48,13 +56,18 @@ Item {
     // ---- the one size ----------------------------------------------------
     readonly property int panelW: 860
     readonly property int gut: 24
-    // A row carries two lines, 18 px over 16 px. Measured: title box 23 px and
-    // host line 20 px, so 46 px could not hold them both and the host word ran
-    // 8 px into the task line and 1 px past the row.
-    readonly property int rowH: 52
-    readonly property int laneHeadH: 28
-    readonly property int idleH: 30
+    // One line per row: name, task and age share it at 16 px, so 34 px holds
+    // them with air above and below. The old two-line row was 52 px and 30 bots
+    // could not fit on the screen.
+    readonly property int rowH: 34
+    readonly property int idleH: 26
     readonly property int listTop: 138
+    readonly property int listX: 190
+    readonly property int railW: 150
+    readonly property int railRowH: 30
+    // at most 8 rows visible; the rest scroll, and the panel never grows past
+    // 138 + 272 + 92 + 44 = 546 px
+    readonly property int maxVisibleRows: 8
     readonly property int timelineH: 92
     readonly property int footerH: 44
     readonly property int detailH: 720
@@ -79,12 +92,19 @@ Item {
     signal closeRequested()
 
     // ---- state -----------------------------------------------------------
+    // The rail selection. Default: the first role in Roles.ORDER, so the panel
+    // opens on planners the way the approved still does.
+    property string selectedRole: Roles.ORDER[0]
     property var expandedRoles: []
     property bool detailOpen: false
     property var selectedJob: ({})
     // The live cross fade value. A frozen morph reads morphProgress instead, so
     // a still cannot be argued with by an animation that is still in flight.
     property real detailFade: root.detailOpen ? 1 : 0
+    // Index into listModel of the row the keyboard is on. -1 is "no row".
+    property int sel: 0
+    // Scroll offset in px inside the list viewport.
+    property real contentY: 0
 
     // ---- adapter ---------------------------------------------------------
     function str(v) {
@@ -210,7 +230,7 @@ Item {
             job.state = root.str(board.state) !== "" ? board.state : job.state
             job.host = root.str(board.host) !== "" ? root.hostWord(board.host) : job.host
             job.age_s = root.num(board.age_s, job.age_s)
-            job.sub = root.str(board.sub) !== "" ? root.str(board.sub) : job.sub
+            job.sub = root.str(board.sub) !== "" ? board.sub : job.sub
             job.next = root.str(board.next)
             job.workspace = root.str(board.workspace)
             job.branch = root.str(board.branch)
@@ -288,7 +308,7 @@ Item {
         return root.memberCount + " bots on Linux"
     }
 
-    // ---- lanes: running, blocked, waiting, idle, in the order he acts ----
+    // ---- lanes: one per role, running first inside it --------------------
     readonly property var lanes: {
         var order = { "running": 0, "blocked": 1, "waiting": 2, "idle": 3 }
         var out = []
@@ -319,6 +339,13 @@ Item {
                 "role": role,
                 "label": Roles.LABEL[role],
                 "count": rows.length,
+                "running": (function () {
+                    var n = 0
+                    for (var k = 0; k < rows.length; k++)
+                        if (rows[k].state === "running")
+                            n++
+                    return n
+                })(),
                 "countLabel": rows.length + (rows.length === 1 ? " bot" : " bots"),
                 "active": active,
                 "idle": idle,
@@ -327,6 +354,31 @@ Item {
         }
         return out
     }
+    function laneOf(role) {
+        for (var i = 0; i < root.lanes.length; i++)
+            if (root.lanes[i].role === role)
+                return root.lanes[i]
+        return null
+    }
+    // The rail: four entries, the count the role carries, and how many of them
+    // are running right now.
+    readonly property var rail: {
+        var out = []
+        for (var i = 0; i < root.lanes.length; i++) {
+            var lane = root.lanes[i]
+            out.push({
+                "role": lane.role,
+                "label": lane.label,
+                "count": lane.count,
+                "countText": String(lane.count),
+                "running": lane.running,
+                "open": lane.role === root.selectedRole,
+                "y": i * root.railRowH
+            })
+        }
+        return out
+    }
+    readonly property var activeLane: root.laneOf(root.selectedRole)
     function roleExpanded(role) {
         var e = root.expandedRoles || []
         for (var i = 0; i < e.length; i++)
@@ -347,53 +399,127 @@ Item {
         root.expandedRoles = e
         return true
     }
+    function selectRole(role) {
+        if (Roles.ORDER.indexOf(role) < 0)
+            return
+        root.selectedRole = role
+        root.sel = root.listModel.length > 0 ? 0 : -1
+        root.contentY = 0
+    }
 
-    // ---- the flat drawing model -----------------------------------------
-    // One array the panel paints in order, each entry carrying its own y, so the
-    // layout can be asserted without a window (tst_crew_list reads this).
+    // ---- the flat drawing model ------------------------------------------
+    // One array the panel paints in order for the SELECTED role only, each
+    // entry carrying its own y, so the layout can be asserted without a window
+    // (tst_crew_list reads this).
     readonly property var listModel: {
         var out = []
+        var lane = root.activeLane
+        if (!lane)
+            return out
         var y = 0
-        var lanes = root.lanes
-        for (var l = 0; l < lanes.length; l++) {
-            var lane = lanes[l]
-            out.push({ "kind": "lane", "role": lane.role, "label": lane.label,
-                       "countLabel": lane.countLabel, "y": y })
-            y += root.laneHeadH
-            for (var a = 0; a < lane.active.length; a++) {
-                var m = lane.active[a]
-                out.push({ "kind": "row", "member": m, "y": y })
-                y += root.rowH
-            }
-            if (lane.idle.length > 0) {
-                out.push({ "kind": "idle", "role": lane.role, "y": y,
-                           "count": lane.idle.length, "open": lane.idleOpen,
-                           "label": lane.idle.length + " idle, tap to open" })
-                y += root.idleH
-                if (lane.idleOpen) {
-                    for (var i = 0; i < lane.idle.length; i++) {
-                        out.push({ "kind": "row", "member": lane.idle[i], "y": y })
-                        y += root.rowH
-                    }
+        for (var a = 0; a < lane.active.length; a++) {
+            out.push({ "kind": "row", "role": lane.role, "member": lane.active[a], "y": y })
+            y += root.rowH
+        }
+        if (lane.idle.length > 0) {
+            out.push({ "kind": "idle", "role": lane.role, "y": y,
+                       "count": lane.idle.length, "open": lane.idleOpen,
+                       "label": lane.idle.length + " idle, tap to open" })
+            y += root.idleH
+            if (lane.idleOpen) {
+                for (var i = 0; i < lane.idle.length; i++) {
+                    out.push({ "kind": "row", "role": lane.role, "member": lane.idle[i], "y": y })
+                    y += root.rowH
                 }
             }
         }
         return out
     }
-    readonly property int listHeight: {
+    readonly property int contentHeight: {
         var m = root.listModel
         if (m.length === 0)
-            return 40
+            return 0
         var last = m[m.length - 1]
-        return last.y + (last.kind === "row" ? root.rowH
-                        : (last.kind === "idle" ? root.idleH : root.laneHeadH))
+        return last.y + (last.kind === "row" ? root.rowH : root.idleH)
     }
+    // The viewport: as tall as the content, never taller than 8 rows.
+    readonly property int listHeight: Math.max(root.rowH,
+        Math.min(root.contentHeight, root.maxVisibleRows * root.rowH))
+    readonly property int scrollMax: Math.max(0, root.contentHeight - root.listHeight)
+    readonly property bool scrollable: root.scrollMax > 0
     readonly property int rowsShown: {
         var n = 0
         for (var i = 0; i < root.listModel.length; i++)
             if (root.listModel[i].kind === "row")
                 n++
         return n
+    }
+    // A 2 px indicator, as tall as the viewport share of the list and one step
+    // from the top at 0.
+    readonly property real indicatorH: root.contentHeight > 0
+        ? Math.max(24, root.listHeight * root.listHeight / root.contentHeight) : 0
+    readonly property real indicatorY: root.scrollMax > 0
+        ? (root.listHeight - root.indicatorH) * (root.contentY / root.scrollMax) : 0
+
+    // ---- keyboard --------------------------------------------------------
+    function entryHeight(e) {
+        return e && e.kind === "row" ? root.rowH : root.idleH
+    }
+    function scrollToSel() {
+        if (root.sel < 0 || root.sel >= root.listModel.length) {
+            root.contentY = 0
+            return
+        }
+        var e = root.listModel[root.sel]
+        var top = e.y
+        var bottom = e.y + root.entryHeight(e)
+        var y = root.contentY
+        if (top < y)
+            y = top
+        else if (bottom > y + root.listHeight)
+            y = bottom - root.listHeight
+        root.contentY = Math.max(0, Math.min(root.scrollMax, y))
+    }
+    function moveSel(step) {
+        var n = root.listModel.length
+        if (n === 0)
+            return
+        var i = root.sel < 0 ? (step > 0 ? 0 : n - 1) : root.sel + step
+        root.sel = Math.max(0, Math.min(n - 1, i))
+        root.scrollToSel()
+    }
+    function activateSel() {
+        if (root.sel < 0 || root.sel >= root.listModel.length)
+            return false
+        var e = root.listModel[root.sel]
+        if (e.kind === "row") {
+            root.openJob(e.member)
+            return true
+        }
+        root.toggleRole(e.role)
+        return true
+    }
+    function wheel(dy) {
+        if (!root.scrollable)
+            return
+        root.contentY = Math.max(0, Math.min(root.scrollMax, root.contentY - dy * 0.6))
+    }
+    // During construction these handlers can fire before the model is built, so
+    // they read it defensively: a TypeError here aborted the whole component on
+    // the live deck (measured 2026-10-26: the popup Loader came up empty).
+    function modelLength() {
+        return root.listModel ? root.listModel.length : 0
+    }
+    onSelectedRoleChanged: {
+        root.sel = root.modelLength() > 0 ? 0 : -1
+        root.contentY = 0
+    }
+    // A new snapshot can move rows under the selection; keep it inside.
+    onContentHeightChanged: {
+        var n = root.modelLength()
+        if (root.sel >= n)
+            root.sel = n - 1
+        root.contentY = Math.max(0, Math.min(Math.max(0, root.scrollMax), root.contentY))
     }
 
     // ---- timeline: the three newest starts -------------------------------
@@ -460,6 +586,10 @@ Item {
 
     focus: true
     Keys.onEscapePressed: root.back()
+    Keys.onUpPressed: root.moveSel(-1)
+    Keys.onDownPressed: root.moveSel(1)
+    Keys.onReturnPressed: root.activateSel()
+    Keys.onEnterPressed: root.activateSel()
 
     // ---- the sheet -------------------------------------------------------
     // The panel paints its own base. Without it the panel is a cut-out: the
@@ -542,17 +672,79 @@ Item {
         visible: !root.detailOpen
     }
 
+    // ---- role rail -------------------------------------------------------
+    // Four lines, one per role, each with its count. The open role is ink and
+    // carries a 2 px acid bar; the others step back to dim. Chorded, not
+    // colour alone: the bar plus the position say which one is open.
+    Item {
+        id: railBlock
+        objectName: "roleRail"
+        x: root.gut
+        y: root.listTop
+        width: root.railW
+        height: root.listHeight
+        visible: !root.detailOpen
+
+        Repeater {
+            model: root.rail
+
+            delegate: Item {
+                id: railItem
+                required property var modelData
+                y: railItem.modelData.y
+                width: railBlock.width
+                height: root.railRowH
+
+                Rectangle {
+                    x: 0
+                    y: 4
+                    width: 2
+                    height: railItem.height - 10
+                    color: Tokens.acid
+                    visible: railItem.modelData.open
+                }
+
+                Text {
+                    id: railLabel
+                    x: 12
+                    y: 3
+                    text: railItem.modelData.label
+                    color: railItem.modelData.open ? Tokens.ink : Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightBold
+                    font.letterSpacing: 16 * Tokens.trackLabel
+                }
+
+                Text {
+                    x: railItem.width - width
+                    y: 3
+                    text: railItem.modelData.countText
+                    color: railItem.modelData.open ? Tokens.ink : Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.selectRole(railItem.modelData.role)
+                }
+            }
+        }
+    }
+
     // ---- the list --------------------------------------------------------
     Item {
         id: listBlock
-        x: 0
+        x: root.listX
         y: root.listTop
-        width: root.width
+        width: root.width - root.listX - root.gut
         height: root.listHeight
+        clip: true
         // cross fade, not a cut: the list steps back exactly as fast as the
         // detail fades in, on the same curve
-        // one value drives both directions: on open the list steps back as the
-        // detail arrives, on close it comes back as the detail leaves
         opacity: Math.max(0, 1 - root.detailFade)
         visible: opacity > 0.01
 
@@ -561,28 +753,79 @@ Item {
 
             delegate: Item {
                 id: line
+                objectName: line.modelData.kind === "row" ? "crewRow" : "crewIdle"
                 required property var modelData
-                y: line.modelData.y
-                width: root.width
-                height: line.modelData.kind === "row" ? root.rowH
-                      : (line.modelData.kind === "idle" ? root.idleH : root.laneHeadH)
+                required property int index
+                y: line.modelData.y - root.contentY
+                width: listBlock.width
+                height: root.entryHeight(line.modelData)
+                visible: y + height > 0 && y < listBlock.height
+
+                // selection: a 2 px acid underline under the row the keys are on
+                Rectangle {
+                    x: 0
+                    y: line.height - 2
+                    width: line.width
+                    height: 2
+                    color: Tokens.acid
+                    visible: root.sel === line.index
+                }
+
+                // state rail, 3 px, solid
+                Rectangle {
+                    x: 0
+                    y: 8
+                    width: 3
+                    height: line.height - 16
+                    color: line.modelData.kind !== "row" ? Tokens.textDim
+                         : (line.modelData.member.state === "running" ? Tokens.acid
+                         : (line.modelData.member.state === "blocked" ? Tokens.amber
+                         : Tokens.white))
+                    opacity: line.modelData.kind === "row" ? 1 : 0.6
+                }
+
+                // one line: full name, task, age
+                Row {
+                    x: 12
+                    y: 5
+                    visible: line.modelData.kind === "row"
+                    spacing: 14
+
+                    Text {
+                        id: nameText
+                        text: line.modelData.kind === "row" ? line.modelData.member.name : ""
+                        // 190 px holds the longest bot name in the roster; a
+                        // longer one elides here instead of pushing the task
+                        // text under the age column
+                        width: Math.min(implicitWidth, 190)
+                        elide: Text.ElideRight
+                        color: Tokens.ink
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Tokens.weightMedium
+                    }
+                    Text {
+                        // the task, cut at a word boundary if the row runs out:
+                        // 12 px left pad + name + 14 px gap, and 72 px reserved
+                        // for the age word ("just now" is the widest)
+                        text: line.modelData.kind === "row"
+                              ? (line.modelData.member.title !== ""
+                                 ? line.modelData.member.title : "no task on the board")
+                              : ""
+                        width: Math.max(60, line.width - 12 - nameText.width - 14 - 72)
+                        elide: Text.ElideRight
+                        color: Tokens.textCaption
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Tokens.weightRegular
+                    }
+                }
 
                 Text {
-                    x: root.gut
-                    y: 4
-                    visible: line.modelData.kind === "lane"
-                    text: line.modelData.kind === "lane" ? line.modelData.label : ""
-                    color: Tokens.textLabel
-                    font.family: Tokens.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Tokens.weightBold
-                    font.letterSpacing: 16 * Tokens.trackLabel
-                }
-                Text {
-                    x: root.width - root.gut - width
-                    y: 4
-                    visible: line.modelData.kind === "lane"
-                    text: line.modelData.kind === "lane" ? line.modelData.countLabel : ""
+                    x: line.width - width
+                    y: 5
+                    visible: line.modelData.kind === "row"
+                    text: line.modelData.kind === "row" ? line.modelData.member.age : ""
                     color: Tokens.textDim
                     font.family: Tokens.fontFamily
                     font.pixelSize: 16
@@ -591,56 +834,61 @@ Item {
 
                 // Idle line: a count and the words, no chevron graphic.
                 Text {
-                    x: root.gut + 20
-                    y: 4
+                    x: 12
+                    y: 2
                     visible: line.modelData.kind === "idle"
                     text: line.modelData.kind === "idle" ? line.modelData.label : ""
                     color: Tokens.textDim
                     font.family: Tokens.fontFamily
                     font.pixelSize: 16
                     font.weight: Tokens.weightRegular
-
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.toggleRole(line.modelData.role)
-                    }
                 }
 
-                // The shared row component, one row per delegate.
-                JobList {
-                    visible: line.modelData.kind === "row"
-                    width: root.width
-                    height: root.rowH
-                    leftPad: root.gut
-                    rightPad: root.gut
-                    rows: line.modelData.kind === "row"
-                        ? [{
-                              "id": line.modelData.member.name,
-                              "name": line.modelData.member.name,
-                              "title": line.modelData.member.title !== ""
-                                       ? line.modelData.member.title : "no task on the board",
-                              "meta": line.modelData.member.host,
-                              "age": line.modelData.member.age,
-                              "state": line.modelData.member.state,
-                              "job": line.modelData.member.bot
-                          }]
-                        : []
-                    onRowActivated: r => root.openJob(line.modelData.member)
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.sel = line.index
+                        if (line.modelData.kind === "row")
+                            root.openJob(line.modelData.member)
+                        else
+                            root.toggleRole(line.modelData.role)
+                    }
+                    onWheel: wheel => root.wheel(wheel.angleDelta.y)
                 }
             }
         }
 
         Text {
-            x: root.gut
+            x: 12
             y: 4
-            visible: root.memberCount === 0
-            text: "no crew feed yet"
+            visible: root.activeLane !== null && root.listModel.length === 0
+            text: root.activeLane !== null && root.activeLane.count === 0
+                  ? "no " + root.activeLane.label + " on this deck"
+                  : "every " + root.selectedRole + " bot is idle"
             color: Tokens.textDim
             font.family: Tokens.fontFamily
             font.pixelSize: 16
             font.weight: Tokens.weightRegular
+        }
+
+        // ---- thin scroll indicator: 2 px, only while the list overflows ----
+        Rectangle {
+            objectName: "scrollIndicator"
+            x: listBlock.width - 2
+            y: root.indicatorY
+            width: 2
+            height: root.indicatorH
+            color: Tokens.white
+            opacity: 0.35
+            visible: root.scrollable
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            onWheel: wheel => root.wheel(wheel.angleDelta.y)
         }
     }
 
@@ -732,7 +980,7 @@ Item {
     // ---- footer legend ---------------------------------------------------
     Item {
         id: footer
-        y: root.listTop + root.listHeight + root.timelineH
+        y: root.listTop + root.listHeight
         width: root.width
         height: root.footerH
         visible: !root.detailOpen
@@ -750,28 +998,11 @@ Item {
             y: 14
             text: root.memberCount + " bots here: " + root.runningCount + " running, "
                   + root.blockedCount + " blocked"
+                  + (root.scrollable ? "   up/down to move, enter to open" : "")
             color: Tokens.textDim
             font.family: Tokens.fontFamily
             font.pixelSize: 16
             font.weight: Tokens.weightRegular
-        }
-        Row {
-            x: root.width - root.gut - width
-            y: 14
-            spacing: 0
-
-            Text { text: "acid"; color: Tokens.acid
-                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
-            Text { text: " running, "; color: Tokens.textDim
-                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
-            Text { text: "amber"; color: Tokens.amber
-                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
-            Text { text: " blocked, "; color: Tokens.textDim
-                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
-            Text { text: "white"; color: Tokens.white
-                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
-            Text { text: " waiting"; color: Tokens.textDim
-                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
         }
     }
 
@@ -796,8 +1027,6 @@ Item {
         runner: root.runner
         packCommand: root.packCommand
         onCloseRequested: root.back()
-
-
     }
 
     // The bezier this file animates with, sampled the same way by the strip

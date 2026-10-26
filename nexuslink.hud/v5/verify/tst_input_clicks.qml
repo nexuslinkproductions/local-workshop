@@ -161,4 +161,66 @@ TestCase {
         target: deck ? deck.macWidget : null
         signalName: "clicked"
     }
+
+    // ---- slot geometry (card POPUP-POLISH, item 5) -------------------------
+    // The numbers are hud-candidates/comp-r1/s10/s10-spacing.json, boxes key.
+    // LOCAL retired and the AGENTS widget took its box; the old AGENTS box under
+    // the launcher band is deliberately empty now.
+    function test_08_slot_geometry() {
+        var eps = 1.5
+        function near(a, b) { return Math.abs(a - b) <= eps }
+
+        var agents = deck.agentsWidget
+        verify(agents !== null, "the deck has no agents widget")
+        verify(near(agents.x, 1991.3), "agents x is " + agents.x + ", want 1991.3 (LOCAL slot)")
+        verify(near(agents.y, 451.7), "agents y is " + agents.y + ", want 451.7 (LOCAL slot)")
+        verify(near(agents.width, 470.2), "agents width is " + agents.width + ", want 470.2")
+        verify(near(agents.height, 222.2), "agents height is " + agents.height + ", want 222.2")
+
+        // The boxes that did not move. The widget ITEM origin is the s10 box
+        // origin minus the offset its own drawing starts at, which DeckView
+        // records at each widget (crew 0.2,24.6 - mac 0.2,4.1 - storage -0.1,3.8);
+        // the AGENTS widget draws from its own origin, so it sits on the box.
+        var want = ([
+            ["crew", deck.crewWidget, 184.2, 223.4],
+            ["mac", deck.macWidget, 169.1, 688.8],
+            ["storage", deck.storageWidget, 2001.4, 769.2],
+            ["today", deck.todayWidget, 2060, 84],
+            ["now_playing", deck.nowPlayingWidget, 80, 84]
+        ])
+        for (var i = 0; i < want.length; i++) {
+            var w = want[i][1]
+            verify(w !== null, "no " + want[i][0] + " widget")
+            verify(near(w.x, want[i][2]), want[i][0] + " x is " + w.x + ", want " + want[i][2])
+            verify(near(w.y, want[i][3]), want[i][0] + " y is " + w.y + ", want " + want[i][3])
+        }
+
+        // nothing sits in the old AGENTS box (161.2, 1084, 346.3 x 129)
+        var occupants = [deck.crewWidget, deck.macWidget, deck.storageWidget,
+                         deck.agentsWidget, deck.todayWidget, deck.nowPlayingWidget]
+        for (i = 0; i < occupants.length; i++) {
+            var o = occupants[i]
+            var inside = o.x < 161.2 + 346.3 && o.x + o.width > 161.2
+                      && o.y < 1084 + 129 && o.y + o.height > 1084
+            verify(!inside, "the old AGENTS slot is not empty: " + o.objectName
+                   + " sits at " + o.x + "," + o.y)
+        }
+
+        // and no LOCAL widget is left on the deck
+        var leftovers = []
+        findByName(deck, "localWidget", leftovers)
+        compare(leftovers.length, 0, "the LOCAL widget is gone from the deck")
+    }
+
+    function findByName(item, name, out) {
+        if (item === null || item === undefined || item.children === undefined)
+            return out
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (c.objectName === name || (name === "localWidget" && c.localAi !== undefined))
+                out.push(c)
+            findByName(c, name, out)
+        }
+        return out
+    }
 }

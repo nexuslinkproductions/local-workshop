@@ -68,6 +68,15 @@ TestCase {
             height: 129
             agents: ({})
         }
+
+        // The popup the widget opens. Not shown: only its numbers and rows are
+        // under test here, and tst_crew_list holds its paint.
+        AgentsExpanded {
+            id: popup
+            visible: false
+            agents: ({})
+            jobs: ({})
+        }
     }
 
     // every Text a widget actually draws, in draw order
@@ -206,5 +215,83 @@ TestCase {
         var a = Both.inflate(raw, 1793012500, 900)
         compare(a.reason, "", "a parse failure would say unreadable feed output")
         compare(a.running, 12, "the Mac sums reach the object")
+    }
+
+    // ---- 9. one source for the number and the list (card POPUP-POLISH) ------
+    // Measured on the live build 3c169c3: the popup read the deck's own idle
+    // board and said "0 blocked, 0 running, 0 waiting" over a widget that
+    // summed both hosts and said 9 running, 15 blocked, 17 waiting. The counts
+    // now come from the SAME agents object the widget draws.
+    function test_09_popup_counts_equal_widget_counts() {
+        var a = load({ "running": 9, "blocked": 15, "waiting": 17 },
+                     { "running": 4, "ready": 1, "blocked": 5, "waiting": 2 })
+        widget.agents = a
+        popup.agents = a
+        wait(50)
+        compare(popup.feedCount("running"), widget.running, "running")
+        compare(popup.feedCount("blocked"), widget.blocked, "blocked")
+        compare(popup.feedCount("waiting"), widget.waiting, "waiting")
+        // every tab's label counts from the same object, so the numeral and the
+        // tab row cannot disagree either
+        var tabs = ["blocked", "running", "waiting"]
+        for (var i = 0; i < tabs.length; i++) {
+            popup.tab = tabs[i]
+            wait(20)
+            compare(popup.heroCount, popup.feedCount(tabs[i]), "hero follows the tab " + tabs[i])
+        }
+        // and the sum is the host sum, not one board
+        compare(a.running, 13, "the fixture is both boards")
+        compare(popup.feedCount("running"), 13, "the popup shows both boards")
+    }
+
+    // A card that only the Mac board has must appear in the list, with the host
+    // word and the next step, and a Linux card beside it.
+    function test_10_mac_only_job_appears_in_the_list() {
+        var a = load({ "running": 1, "blocked": 0, "waiting": 0 },
+                     { "running": 1, "blocked": 1, "waiting": 0 })
+        popup.agents = a
+        popup.jobs = ({
+            "fetchedAt": test.now,
+            "host": "both",
+            "jobs": [
+                { "id": "t_mac_only", "title": "Mac only card: stale popup data",
+                  "state": "blocked", "host": "Mac", "assignee": "levi",
+                  "age_s": 300, "sub": "blocked: needs the Mac board",
+                  "next": "wait on the board read" },
+                { "id": "t_lin", "title": "Linux card", "state": "running",
+                  "host": "Linux", "assignee": "neji", "age_s": 60,
+                  "sub": "started 1m ago", "next": "" }
+            ]
+        })
+        popup.tab = "blocked"
+        wait(50)
+        compare(popup.rows.length, 1, "one blocked row")
+        compare(popup.rows[0].id, "t_mac_only", "the Mac only card is listed")
+        verify(popup.rows[0].meta.indexOf("Mac") === 0,
+               "the row starts with the host word, got " + popup.rows[0].meta)
+        verify(popup.rows[0].meta.indexOf("wait on the board read") > 0,
+               "the next step is in the row, got " + popup.rows[0].meta)
+        popup.tab = "running"
+        wait(30)
+        compare(popup.rows.length, 1, "one running row")
+        compare(popup.rows[0].id, "t_lin", "the Linux card is listed too")
+        verify(popup.rows[0].meta.indexOf("Linux") === 0,
+               "host word for the local card, got " + popup.rows[0].meta)
+    }
+
+    // A popup opened before the first count read still says something it can
+    // back up: the rows it has.
+    function test_11_counts_fall_back_to_the_rows() {
+        popup.agents = ({})
+        popup.jobs = ({ "jobs": [
+            { "id": "a", "title": "one", "state": "blocked", "host": "Mac", "age_s": 10 },
+            { "id": "b", "title": "two", "state": "blocked", "host": "Linux", "age_s": 20 }
+        ] })
+        popup.tab = "blocked"
+        wait(50)
+        compare(popup.feedCount("blocked"), 2, "falls back to the rows")
+        popup.agents = ({ "status": "fresh", "running": 0, "blocked": 7, "waiting": 0 })
+        wait(30)
+        compare(popup.feedCount("blocked"), 7, "the feed wins once it is there")
     }
 }
