@@ -18,7 +18,7 @@ import "../live"
 //      hud-candidates/quests-r6/src/frames6.py (it renders each body at p = 0
 //      and p = 1 and asserts the frame equals the layer bit for bit); this host
 //      cannot grab a ShaderEffect, so neither half can stand in for the other
-//   3. speed: slow 900 ms, normal 520 ms, an unknown value falls back to slow
+//   3. speed: slow 900 ms, normal 700 ms, an unknown value falls back to slow
 //   4. the pick persists through the injected saver as JSON, a fresh config
 //      loads it back, an unknown name is refused and corrupt text leaves the
 //      defaults alone
@@ -201,6 +201,16 @@ TestCase {
                    "default pick is selectable: " + freshCfg.picks[pi])
         compare(freshCfg.transition, "ScanlineReveal", "the default transition is the pick")
 
+        // The picker order is the generator's order, term for term. Length and
+        // the two ends were not enough: a name added to NAMES in
+        // tools/gltr-build.py and forgotten in QuestsConfig would pass those
+        // three checks and still be a transition the picker cannot offer
+        // (or, in the other direction, a picker row with no pack behind it).
+        var generatorOrder = ["ScanlineReveal", "DataColumnWipe", "LuminanceKey",
+                              "RGBSplitTear", "HologramFlicker", "NoiseDissolve",
+                              "Hexagonalize", "GlitchDisplace", "Slide"]
+        compare(conf.names.join(","), generatorOrder.join(","),
+                "names equal tools/gltr-build.py --list in order")
         // every selectable name resolves to a baked pack of a believable size
         for (var i = 0; i < conf.names.length; i++) {
             var n = conf.names[i]
@@ -238,14 +248,14 @@ TestCase {
         compare(quests.transitionEased, 1.0, "at rest progress reads 1 (new card)")
     }
 
-    function test_03_speed_normal_is_520ms_and_validated() {
+    function test_03_speed_normal_is_700ms_and_validated() {
         conf.setSpeed("normal")
-        compare(conf.transitionS, 0.52)
-        compare(quests.transitionS, 0.52, "the widget follows")
-        quests.tick = 45.0 + 0.52
-        compare(quests.transitionActive, false, "the seam is over at 520 ms")
+        compare(conf.transitionS, 0.7)
+        compare(quests.transitionS, 0.7, "the widget follows")
+        quests.tick = 45.0 + 0.7
+        compare(quests.transitionActive, false, "the seam is over at 700 ms")
         // one frame before the end of the normal window it still runs
-        quests.tick = 45.0 + 0.52 - 0.002
+        quests.tick = 45.0 + 0.7 - 0.002
         compare(quests.transitionActive, true)
         // garbage falls back to slow, it never leaves the seam with no duration
         conf.setSpeed("fastest")

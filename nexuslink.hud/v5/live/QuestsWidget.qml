@@ -64,7 +64,7 @@ WidgetBase {
     readonly property real cellPx: 8
     readonly property real cellScatter: 0.75
     // ---- r5 numbers --------------------------------------------------------
-    // 900 ms slow (Marcel's default), 520 ms normal, chosen in the picker and
+    // 900 ms slow (Marcel's default), 700 ms normal, chosen in the picker and
     // stored in ~/.config/nexuslink/quests.json. With no config object the
     // widget keeps the slow default, which is what the strip reviews.
     readonly property real idleTransitionS: 0.9

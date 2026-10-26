@@ -31,10 +31,12 @@ QtObject {
     // scanline reveal is the calmest of the set and the only one whose reveal
     // order is legible on a single still: it is the default.
     readonly property string defaultTransition: "ScanlineReveal"
-    // Slow is Marcel's default: 900 ms on Motion.curveInOut. Normal is the r3
-    // ceiling for a seam (under 700 ms).
+    // Slow is Marcel's default: 900 ms on Motion.curveInOut. Normal is the
+    // other end of the same band he set for this seam, 700 ms: nothing
+    // selects a duration below 700 ms any more (520 ms was the r3 number and
+    // it shipped in the picker for one round).
     readonly property real slowS: 0.9
-    readonly property real normalS: 0.52
+    readonly property real normalS: 0.7
 
     // ---- state ----------------------------------------------------------
     property string transition: root.defaultTransition

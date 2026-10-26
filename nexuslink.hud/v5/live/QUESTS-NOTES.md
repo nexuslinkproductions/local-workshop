@@ -197,7 +197,7 @@ https://github.com/gl-transitions/gl-transitions at 0efa1651.
 ## The picker
 
 Nine names in two columns (the eight digital candidates and Slide, in picker
-order), header chips for speed (slow 900 ms / normal 520 ms),
+order), header chips for speed (slow 900 ms / normal 700 ms),
 cycle and shuffle. One tap picks and closes, two taps add or drop the name from
 the cycle set (acid dot), the chosen one carries the ice rail. Hovering a name
 runs one second of that transition on the card, off the deck tick (no Timer), and
@@ -391,8 +391,9 @@ prints, on every row, the measured shares of the mid frame: pixels that are one
 card, pixels that are a blend of the two, pixels that are one card modulated by
 the effect. `GlitchDisplace` reads 34 / 5.2 / 61. It is listed because Marcel
 named it and it is not recommended. The six written bodies are hard selections:
-two of them are exactly 100 / 0 / 0, and the rest tint (a scan comb) without
-ever blending the two cards.
+three of them read exactly 100 / 0 / 0 (`DataColumnWipe`, `LuminanceKey`,
+`NoiseDissolve`), the rest tint (a scan comb, a channel split) without ever
+blending the two cards.
 
 Row-ordered reveals (`ScanlineReveal`, `HologramFlicker`) keep a line of type
 whole, which is why they are one and five. Cell-based reveals (`NoiseDissolve`,
@@ -443,3 +444,23 @@ never drops), but it is the reason none of them is the default.
   time and closes at its own time inside the seam; mid frame 4.2.
 - `HologramFlicker` multiplied the picture down (comb 0.84, flicker 0.86),
   which crushed a dark card to unreadable at mid seam. The comb ADDS light now.
+
+### 6. What the second independent round of this card caught (REPAIR, then fixed)
+
+- `HologramFlicker` still shredded the title. The round 1 fix stopped the card
+  being crushed to black (the comb adds light now), but the per line sideways
+  nudge was `0.03 * env`, which is up to 12 px of shear on a 22 px cap height:
+  measured over the rows that are still the old card at 400 ms, sd 6.14 px, max
+  12 px, against sd 0.0 for ScanlineReveal. So the sheet's "a line of type stays
+  whole" was false for a recommended candidate, which is worse than a bad
+  transition: it is a wrong claim next to a picture. The nudge is `0.004` now,
+  measured sd 1.04 px, max 4 px, and the same three frames read 7.5 to 9 of 10
+  for legibility. The sheet reason states the 4 px bound instead of a claim.
+- Numbers in comments and in `font-proof.json` that were wrong or invented: the
+  probe string's advance (1066/955 written, 1886/1694 measured in Chrome,
+  1826.86/1805.19 in Qt), and two face counters for the still that nothing
+  counted. Both fixed; the still's proof entry now records only what its band can
+  see (acid and red pixel counts) and says so in an `evidence` field.
+
+Third round verdict and the numbers for it are in
+`hud-candidates/quests-r6/VERIFIER-INDEPENDENT.txt`.

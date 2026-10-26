@@ -54,8 +54,9 @@ Item {
     // The two probes the gate compares. The string is the mixed alphabet on
     // purpose: "HHHHH" is a trap, because Satoshi's H advance is 722/1000 em and
     // so is the default face's, so equal widths would prove nothing either way.
-    // At 100 px this string measures about 1066 in Satoshi and 955 in a family
-    // that does not resolve.
+    // At 100 px this string measures 1826.86 in Satoshi and 1805.19 in a family
+    // that does not resolve. The gate threshold is 10 px, not 50, because the
+    // real margin in Qt is 21.7 px.
     TextMetrics {
         id: tmSatoshi
         font.family: Tokens.fontFamily
