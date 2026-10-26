@@ -48,6 +48,30 @@ QML as `cellThreshold` / `cellIsNew`, so `tst_quests_rotate.qml` asserts what
 the shader draws. At progress 0 or 1 the effect is hidden and the plain card
 item is drawn, so idle shader cost is zero.
 
+Coverage is a three-way decision per cell, no clamp anywhere: the picked
+layer's texcoord when it stays inside [0, 1], else the other layer's, else
+transparent. Old covers `uv.x <= 1 - 480 * p / 420`, new covers
+`uv.x >= 530 * (1 - p) / 420`; the two never overlap, so the band between
+them is covered by neither and the deck wall shows through — that is what
+belongs there. (Repair 2's clamp made every cell resolve but smeared the
+border texel column over the whole uncovered half — at eased 0.5, 57 percent
+of the card read one texel column. Repair 1's kill made the same band a
+hole. The band is honest, the smear was not.) Mirrored in QML as
+`cellSource` / `cellSampleCell` / `cellCovered` / `cellTuv`; the same
+sweep is `test_10_seam_coverage`.
+
+Measured on the mirror (988 cells, cell centre): the wall band peaks at 247
+cells (25.0 percent of the grid) around eased 0.25, is 0 at both ends, and at
+eased 0.5 the fallback resolves 798 cells — 437 old under flipped cells plus
+361 new under unflipped ones — while the mask resolves 0, the sideswipe
+signature. Five-column split printed by the test:
+
+    e=0.00 new=0   oldMask=988 oldFb=0   newFb=0   none=0
+    e=0.25 new=0   oldMask=475 oldFb=247 newFb=38  none=228
+    e=0.50 new=0   oldMask=0   oldFb=437 newFb=361 none=190
+    e=0.75 new=418 oldMask=0   oldFb=152 newFb=247 none=171
+    e=1.00 new=988 oldMask=0   oldFb=0   newFb=0   none=0
+
 The seam's composited look is verified on Linux (GL); the Mac harness
 verifies the cell math, the uniform wiring and the idle freeze, because the
 software backend draws no ShaderEffect and grabToImage returns nothing under

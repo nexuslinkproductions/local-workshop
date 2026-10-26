@@ -11,12 +11,15 @@
 // (col + hash(col, row, seed)) / cols, the same function the QML side exposes
 // as cellThreshold/cellIsNew so the test sees what the shader draws.
 //
-// A cell always resolves to a covered sample: the picked layer's texcoord is
-// clamped into [0, 1] on both axes instead of killing out-of-range samples.
-// The kill was a transparent hole under blending — at eased 0.5 the whole
-// grid was out of range and the deck showed through the entire card. The
-// clamp smears the outermost texel at the card border instead; the QML side
-// exposes the same decision as cellSource/cellCovered.
+// A cell resolves its sample in three tries: the layer the flip picked, then
+// the other layer, then transparency. Old covers uv.x <= 1 - 480 * p / W and
+// new covers uv.x >= 530 * (1 - p) / W; the two never overlap, so the band
+// between them is covered by neither and the deck wall shows through — that
+// is the honest read, not a hole. Repair 2's clamp made every cell resolve
+// but smeared the border texel column over the whole uncovered half (at
+// eased 0.5, 57 percent of the card read one texel column); repair 1's kill
+// made the same band a hole. The band is honest, the smear was not. The QML
+// side exposes the same decision as cellSource/cellSampleCell/cellCovered.
 //
 // Only run while 0 < p < 1 (QuestsWidget hides the effect at rest, so the idle
 // cost of this file is zero). Baked by tools/qsb.sh into quests-pixels.frag.qsb.
@@ -39,6 +42,10 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D srcOld;
 layout(binding = 2) uniform sampler2D srcNew;
 
+bool in01(vec2 t) {
+    return t.x >= 0.0 && t.x <= 1.0 && t.y >= 0.0 && t.y <= 1.0;
+}
+
 void main() {
     vec2 uv = qt_TexCoord0;
     vec2 px = uv * size;
@@ -48,14 +55,19 @@ void main() {
     float th = (cell.x + h) / cols;
     bool isNew = p >= th;
 
-    vec2 tuv;
-    vec4 col;
+    vec2 tNew = vec2(uv.x - slide.y / size.x, uv.y);
+    vec2 tOld = vec2(uv.x - slide.x / size.x, uv.y);
+    vec4 col = vec4(0.0);
     if (isNew) {
-        tuv = clamp(vec2(uv.x - slide.y / size.x, uv.y), 0.0, 1.0);
-        col = texture(srcNew, tuv);
+        if (in01(tNew))
+            col = texture(srcNew, tNew);
+        else if (in01(tOld))
+            col = texture(srcOld, tOld);
     } else {
-        tuv = clamp(vec2(uv.x - slide.x / size.x, uv.y), 0.0, 1.0);
-        col = texture(srcOld, tuv);
+        if (in01(tOld))
+            col = texture(srcOld, tOld);
+        else if (in01(tNew))
+            col = texture(srcNew, tNew);
     }
     fragColor = col * qt_Opacity;
 }

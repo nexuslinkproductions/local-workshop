@@ -17,6 +17,9 @@ import "../live"
 //   4. reduced motion: instant swap at the change frame, rotation still steps
 //   5. nothing runs at rest: the closed view freezes progress and character
 //      count, and no QQuickTimer or running animation is under the widget
+//   6. seam coverage: every cell resolves to a real layer sample or the
+//      honest transparent wall band — picked layer, else the other layer,
+//      else none; no clamped border smear, and the fallback is exercised
 //
 // Measurements printed for the report: per transition cost over N runs and the
 // cell count, and the idle numbers over 300 ticks.
@@ -323,36 +326,95 @@ TestCase {
                     + (quests.rotT - rt0).toFixed(2) + " s on the deck clock")
     }
 
-    function test_10_no_transparent_cells() {
-        // The seam's one coverage rule: every cell resolves to a texture
-        // sample at every eased step — the picked layer's texcoord stays
-        // inside [0, 1]. An out-of-range kill comes out vec4(0.0), which is
-        // not a blend under blending: it is a transparent hole to the deck.
-        // Sweeps eased 0..1 in 21 steps over all 52 x 19 cells through the
-        // same mirror the shader shares (linear steps across the 900 ms
-        // window; the bezier is symmetric so step 10 lands eased 0.5).
-        // rotT is tick minus the paused time the earlier cases left behind,
-        // so aim at the rotation window through the offset, not at tick.
+    function test_10_seam_coverage() {
+        // The seam's coverage rule, mirrored 1:1 from the shader: the picked
+        // layer's texcoord wins when it stays inside [0, 1], else the OTHER
+        // layer is sampled, else the cell stays transparent — the wall band
+        // between the two sliding faces, which belongs to the deck, not to a
+        // smear. Sweeps eased 0..1 in 21 steps over all 52 x 19 cells:
+        //   - a cell covered by either layer never resolves to "none"
+        //   - "none" is 0 at both ends and peaks under 30 percent of the grid
+        //     mid-transition (the wall band, reported in QUESTS-NOTES.md)
+        //   - the other-layer fallback resolves cells at the midpoint: a 0
+        //     there means the seam is clamping again, not falling back
+        // then prints the five-column split the report needs. rotT is tick
+        // minus the paused time the earlier cases left behind, so aim at the
+        // rotation window through the offset, not at tick.
         var off = quests.tick - quests.rotT
-        var counts = []
         var easeds = []
+        var nones = []
+        var fbs = []
         var bad = 0
+        var maxNone = 0
+        var midFb = 0
         for (var s = 0; s <= 20; s++) {
             quests.tick = off + 45.0 + s * (0.9 / 20)
-            var n = 0
+            var none = 0
+            var fb = 0
             for (var c = 0; c < quests.cellCols; c++) {
                 for (var r = 0; r < quests.cellRows; r++) {
-                    if (!quests.cellCovered(c, r))
-                        n++
+                    var src = quests.cellSource(c, r)
+                    var covered = quests.cellIn01(quests.cellTuv(c, r, "old"))
+                               || quests.cellIn01(quests.cellTuv(c, r, "new"))
+                    if (covered && src === "none")
+                        bad++
+                    if (src === "none")
+                        none++
+                    else if (src !== (quests.cellIsNew(c, r) ? "new" : "old"))
+                        fb++
                 }
             }
-            counts.push(n)
             easeds.push(quests.transitionEased.toFixed(2))
-            bad += n
+            nones.push(none)
+            fbs.push(fb)
+            if (none > maxNone)
+                maxNone = none
+            if (s === 10)
+                midFb = fb
         }
         console.log("QUESTS coverage: eased " + easeds.join(" "))
-        console.log("QUESTS coverage: uncovered cells per step "
-                    + "(" + quests.cellTotal + " cells): " + counts.join(" "))
-        compare(bad, 0, "every cell resolves to a covered sample at every eased step")
+        console.log("QUESTS coverage: none cells per step (" + quests.cellTotal
+                    + " cells): " + nones.join(" "))
+        console.log("QUESTS coverage: fallback cells per step: " + fbs.join(" "))
+        compare(bad, 0, "a covered cell never resolves to none")
+        compare(nones[0], 0, "no uncovered cell at eased 0")
+        compare(nones[20], 0, "no uncovered cell at eased 1")
+        verify(maxNone < quests.cellTotal * 0.3,
+               "the wall band peaks under 30 percent of the grid (peak " + maxNone + ")")
+        verify(midFb > 0, "the fallback resolves cells at the midpoint (count " + midFb + ")")
+
+        // The five-column proof for the report: cells on new, old via the
+        // mask, old via the fallback, new via the fallback, none — sampled at
+        // eased 0, 0.25, 0.5, 0.75, 1. The bezier maps linear to eased, so the
+        // ticks are solved, not assumed.
+        for (var k = 0; k <= 4; k++) {
+            var target = k * 0.25
+            var lo = 0, hi = 1
+            for (var i = 0; i < 40; i++) {
+                var mid = (lo + hi) / 2
+                if (quests.bezierY(mid) < target) lo = mid; else hi = mid
+            }
+            quests.tick = off + 45.0 + ((lo + hi) / 2) * 0.9
+            var onNew = 0, onOld = 0, fbOld = 0, fbNew = 0, nn = 0
+            for (var c2 = 0; c2 < quests.cellCols; c2++) {
+                for (var r2 = 0; r2 < quests.cellRows; r2++) {
+                    var src2 = quests.cellSource(c2, r2)
+                    var n2 = quests.cellIsNew(c2, r2)
+                    if (src2 === "none")
+                        nn++
+                    else if (src2 === "new") {
+                        if (n2) onNew++; else fbNew++
+                    } else {
+                        if (n2) fbOld++; else onOld++
+                    }
+                }
+            }
+            console.log("QUESTS seam e=" + target.toFixed(2)
+                        + " new=" + onNew
+                        + " oldMask=" + onOld
+                        + " oldFb=" + fbOld
+                        + " newFb=" + fbNew
+                        + " none=" + nn)
+        }
     }
 }

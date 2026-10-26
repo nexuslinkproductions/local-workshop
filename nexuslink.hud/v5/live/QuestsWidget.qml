@@ -158,16 +158,44 @@ WidgetBase {
         return root.transitionEased >= root.cellThreshold(cx, cy)
     }
     // Which layer the shader resolves the cell to: "old" | "new" | "none",
-    // the same decision as main() in quests-pixels.frag. The .frag clamps
-    // the picked layer's texcoord into [0, 1] on both axes, so the cell
-    // always resolves to its picked layer's sample; "none" names the
-    // out-of-range kill the clamp replaced (transparent under blending).
-    function cellSource(cx, cy) {
-        return root.cellIsNew(cx, cy) ? "new" : "old"
+    // the same three-way decision as main() in quests-pixels.frag. The picked
+    // layer's texcoord wins when it stays inside [0, 1]; when it leaves range
+    // the other layer is sampled; when neither covers, the cell stays
+    // transparent — the band between the two sliding faces where the deck
+    // wall belongs. Coverage is judged at the cell centre, the same
+    // arithmetic the shader applies per fragment.
+    function cellTuv(cx, cy, layer) {
+        var px = cx >= root.cellCols - 1 ? (cx * root.cellPx + root.width) / 2
+                                         : (cx + 0.5) * root.cellPx
+        var py = cy >= root.cellRows - 1 ? (cy * root.cellPx + root.height) / 2
+                                         : (cy + 0.5) * root.cellPx
+        var sx = layer === "new" ? root.slideNewPx : root.slideOldPx
+        return Qt.vector2d((px - sx) / root.width, py / root.height)
     }
-    // True when the cell's sampled texcoord stays inside [0, 1] — the clamp
-    // covers every cell at every eased step; a cell only loses coverage if
-    // the shader regains an uncovered path.
+    function cellIn01(t) {
+        return t.x >= 0.0 && t.x <= 1.0 && t.y >= 0.0 && t.y <= 1.0
+    }
+    function cellSource(cx, cy) {
+        var n = root.cellIsNew(cx, cy)
+        if (root.cellIn01(root.cellTuv(cx, cy, n ? "new" : "old")))
+            return n ? "new" : "old"
+        if (root.cellIn01(root.cellTuv(cx, cy, n ? "old" : "new")))
+            return n ? "old" : "new"
+        return "none"
+    }
+    // The texcoord the shader samples for this cell: the picked layer's when
+    // it covers, else the other layer's. For a "none" cell it returns the
+    // picked layer's failed candidate (outside [0, 1]); nothing is read there.
+    function cellSampleCell(cx, cy) {
+        var n = root.cellIsNew(cx, cy)
+        var own = root.cellTuv(cx, cy, n ? "new" : "old")
+        if (root.cellIn01(own))
+            return own
+        var alt = root.cellTuv(cx, cy, n ? "old" : "new")
+        return root.cellIn01(alt) ? alt : own
+    }
+    // True when either layer covers the cell — cellSource resolved to a real
+    // sample instead of the transparent wall band.
     function cellCovered(cx, cy) {
         return root.cellSource(cx, cy) !== "none"
     }
