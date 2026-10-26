@@ -1,0 +1,54 @@
+#version 440
+
+// quests-pixels.frag - the r4 quest seam. SQUARE PIXELS only: hard edged 8 px
+// cells, no round dots, no soft mask, no blur. Every cell is old or new, never
+// a blend of both.
+//
+// The r3 option B sideswipe kept under the cells: old content exits left at
+// edge speed (slide.x, negative), new content enters right at the 12 percent
+// parallax lag (slide.y, positive). The pixel edge is a seeded shuffled sweep
+// left to right: a cell flips when the eased progress p passes
+// (col + hash(col, row, seed)) / cols, the same function the QML side exposes
+// as cellThreshold/cellIsNew so the test sees what the shader draws.
+//
+// Only run while 0 < p < 1 (QuestsWidget hides the effect at rest, so the idle
+// cost of this file is zero). Baked by tools/qsb.sh into quests-pixels.frag.qsb.
+
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float p;        // eased progress 0..1 (QML bezierY of transitionLinear)
+    float seed;     // one per run; the shuffle is reproducible per value
+    float cellPx;   // 8 at the 420 x 154 rest size
+    float cols;     // 52
+    float rows;     // 19
+    vec2 size;      // item size in px
+    vec2 slide;     // old dx px (negative, exits left), new dx px (positive)
+};
+
+layout(binding = 1) uniform sampler2D srcOld;
+layout(binding = 2) uniform sampler2D srcNew;
+
+void main() {
+    vec2 uv = qt_TexCoord0;
+    vec2 px = uv * size;
+    // last cell column/row eat the sub-cell rest (420/8, 154/8 are not whole)
+    vec2 cell = min(floor(px / cellPx), vec2(cols - 1.0, rows - 1.0));
+    float h = fract((cell.x * 7.0 + cell.y * 13.0 + seed * 31.0) * 0.618034);
+    float th = (cell.x + h) / cols;
+    bool isNew = p >= th;
+
+    vec2 tuv;
+    vec4 col;
+    if (isNew) {
+        tuv = vec2(uv.x - slide.y / size.x, uv.y);
+        col = (tuv.x < 0.0 || tuv.x > 1.0) ? vec4(0.0) : texture(srcNew, tuv);
+    } else {
+        tuv = vec2(uv.x - slide.x / size.x, uv.y);
+        col = (tuv.x < 0.0 || tuv.x > 1.0) ? vec4(0.0) : texture(srcOld, tuv);
+    }
+    fragColor = col * qt_Opacity;
+}
