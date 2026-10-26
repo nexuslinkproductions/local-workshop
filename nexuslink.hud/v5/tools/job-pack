@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# job-pack - one crew job json in, one self-contained markdown package out.
+#
+# Usage:
+#   job-pack build JOBJSON               markdown package on stdout
+#   job-pack copy  JOBJSON               build, clipboard, one line on stdout
+#   job-pack open  devin|hermes JOBJSON  write ID.md beside the job json, launch
+#   job-pack --self-check                run tools/tests/test_job_pack.sh
+#
+# Sources: docs/spec-crewlive.md (job shape, pack contents, exit contract);
+# nexuslink.hud/v5/gamemode/game_mode_watch.py (the game mode file keys and the
+# 300 s heartbeat window that keeps updated_at fresh); `devin --help` and
+# `hermes chat --help` on this Mac for the launch flags that actually exist
+# (devin -p/--print with --prompt-file, hermes chat --query-file with --yolo).
+#
+# Decisions that are not obvious:
+# - JSON is read by one awk flattener into path<TAB>value lines, not jq: this
+#   directory has to run on a bare Mac and on the VPS where jq is not installed.
+# - The pack lands beside the job json (its packs dir), so the file a launch
+#   points at is the same file a human can open later.
+# - copy writes that file even when it then exits 4, because the single line it
+#   prints has to name a path that already exists.
+# - The game flag fails open on a missing, malformed or stale file: a broken
+#   detector must not lock the human out of their own launcher.
+# - Timestamps accept epoch seconds and ISO 8601 UTC, because the real writer
+#   stores ISO in updated_at while fixtures are easier to build in epoch.
+
+set -u
+
+J_id=""; J_title=""; J_state=""; J_host=""; J_age_s=""; J_sub=""; J_next=""
+J_workspace=""; J_branch=""; J_acceptance=""; J_jobPath=""
+jobfile=""
+ev_ts=(); ev_kind=(); ev_text=(); ev_n=0
+cm_sha=(); cm_sub=(); cm_n=0
+f_path=(); f_n=0
+
+usage() {
+  printf 'job-pack: usage: job-pack build|copy JOBJSON | open devin|hermes JOBJSON | --self-check\n' >&2
+  exit 2
+}
+
+# One reason line, never a stack.
+die() {
+  local code=$1; shift
+  printf 'job-pack: %s\n' "$*" >&2
+  exit "$code"
+}
+
+# Flatten any JSON document to "path<TAB>value" lines (arrays as path#N).
+# A real scanner, because job text can hold braces, brackets, quotes and
+# escaped newlines, which any per-field regex mangles.
+flatten() {
+  awk '
+    { s = s $0 "\n" }
+    END { n = length(s); i = 1; value("") }
+    function ws(   c) {
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c != " " && c != "\t" && c != "\n" && c != "\r") return
+        i++
+      }
+    }
+    function pstr(   out, ch) {
+      i++; out = ""
+      while (i <= n) {
+        ch = substr(s, i, 1)
+        if (ch == "\\") {
+          i++; ch = substr(s, i, 1)
+          if (ch == "n" || ch == "t" || ch == "r") out = out " "
+          else out = out ch
+          i++
+        } else if (ch == "\"") { i++; return out }
+        else { out = out ch; i++ }
+      }
+      return out
+    }
+    function value(path,   ch, k, idx, tok, c2) {
+      ws(); ch = substr(s, i, 1)
+      if (ch == "{") {
+        i++; ws()
+        if (substr(s, i, 1) == "}") { i++; return }
+        while (i <= n) {
+          ws(); k = pstr(); ws()
+          if (substr(s, i, 1) == ":") i++
+          value(path == "" ? k : path "." k)
+          ws(); ch = substr(s, i, 1)
+          if (ch == ",") { i++; continue }
+          if (ch == "}") { i++; return }
+          return
+        }
+        return
+      }
+      if (ch == "[") {
+        i++; idx = 0; ws()
+        if (substr(s, i, 1) == "]") { i++; return }
+        while (i <= n) {
+          value(path "#" idx); idx++
+          ws(); ch = substr(s, i, 1)
+          if (ch == ",") { i++; continue }
+          if (ch == "]") { i++; return }
+          return
+        }
+        return
+      }
+      if (ch == "\"") { print path "\t" pstr(); return }
+      tok = ""
+      while (i <= n) {
+        c2 = substr(s, i, 1)
+        if (c2 == " " || c2 == "\t" || c2 == "\n" || c2 == "\r" || c2 == "," || c2 == "]" || c2 == "}") break
+        tok = tok c2; i++
+      }
+      if (tok != "" && tok != "null") print path "\t" tok
+    }
+  ' "$1"
+}
+
+load_job() {
+  local f=$1 p v rest idx key
+  [ -r "$f" ] || die 2 "cannot read job json: $f"
+  [ -s "$f" ] || die 2 "empty job json: $f"
+  jobfile="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"
+  while IFS=$'\t' read -r p v; do
+    case $p in
+      id|title|state|host|age_s|sub|next|workspace|branch|acceptance|jobPath)
+        printf -v "J_$p" '%s' "$v" ;;
+      events#*)
+        rest=${p#events#}; idx=${rest%%.*}; key=${rest#*.}
+        case $key in
+          ts) ev_ts[$idx]=$v ;;
+          kind) ev_kind[$idx]=$v ;;
+          text) ev_text[$idx]=$v ;;
+        esac
+        [ "$((idx + 1))" -gt "$ev_n" ] && ev_n=$((idx + 1)) ;;
+      commits#*)
+        rest=${p#commits#}; idx=${rest%%.*}; key=${rest#*.}
+        case $key in
+          sha) cm_sha[$idx]=$v ;;
+          subject) cm_sub[$idx]=$v ;;
+        esac
+        [ "$((idx + 1))" -gt "$cm_n" ] && cm_n=$((idx + 1)) ;;
+      files#*)
+        rest=${p#files#}; idx=${rest%%.*}
+        f_path[$idx]=$v
+        [ "$((idx + 1))" -gt "$f_n" ] && f_n=$((idx + 1)) ;;
+    esac
+  done < <(flatten "$jobfile")
+  [ -n "$J_id" ] || [ -n "$J_title" ] || die 2 "not a job json (no id, no title): $f"
+}
+
+age_words() {
+  local s=${1:-}
+  case $s in ''|*[!0-9]*) printf 'unknown age'; return ;; esac
+  if [ "$s" -lt 60 ]; then printf 'just now'
+  elif [ "$s" -lt 3600 ]; then printf '%dm ago' "$((s / 60))"
+  elif [ "$s" -lt 86400 ]; then printf '%dh ago' "$((s / 3600))"
+  else printf '%dd ago' "$((s / 86400))"; fi
+}
+
+pack_path() {
+  local id=${J_id:-}
+  if [ -z "$id" ]; then
+    id=$(basename "$jobfile"); id=${id%.job.json}; id=${id%.json}
+  fi
+  printf '%s/%s.md' "$(dirname "$jobfile")" "$id"
+}
+
+build_pack() {
+  local now n i ws branch
+  now=$(date +%s)
+  ws=${J_workspace:-unknown}
+  branch=${J_branch:-unknown}
+  printf '# %s\n\n' "${J_title:-${J_id:-job}}"
+  printf 'job %s / state %s / host %s / age %s\n\n' \
+    "${J_id:-?}" "${J_state:-?}" "${J_host:-?}" "$(age_words "${J_age_s:-}")"
+  printf 'next: %s\n\n' "${J_next:-${J_sub:-none recorded}}"
+  printf 'workspace: %s\n' "$ws"
+  printf 'branch: %s\n\n' "$branch"
+  printf '## acceptance\n\n%s\n\n' "${J_acceptance:-none recorded}"
+  n=$ev_n; [ "$n" -gt 5 ] && n=5
+  printf '## last %d events\n\n' "$n"
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    printf -- '- %s %s: %s\n' \
+      "$(age_words "$((now - ${ev_ts[$i]:-now}))")" "${ev_kind[$i]:-event}" "${ev_text[$i]:-}"
+    i=$((i + 1))
+  done
+  [ "$n" -eq 0 ] && printf -- '- none recorded\n'
+  n=$cm_n; [ "$n" -gt 3 ] && n=3
+  printf '\n## latest %d commits\n\n' "$n"
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    printf -- '- %s %s\n' "${cm_sha[$i]:-?}" "${cm_sub[$i]:-}"
+    i=$((i + 1))
+  done
+  [ "$n" -eq 0 ] && printf -- '- none recorded\n'
+  printf '\n## files\n\n'
+  i=0
+  while [ "$i" -lt "$f_n" ]; do
+    printf -- '- %s\n' "${f_path[$i]}"
+    i=$((i + 1))
+  done
+  [ "$f_n" -eq 0 ] && printf -- '- none named\n'
+  printf '\nWork in %s on branch %s. Stay on that branch, touch only the files above, and report the commit sha with your result.\n' \
+    "$ws" "$branch"
+}
+
+write_pack() {
+  local out=$1
+  mkdir -p "$(dirname "$out")" 2>/dev/null || die 2 "cannot create packs dir: $(dirname "$out")"
+  build_pack > "$out" 2>/dev/null || die 2 "cannot write pack: $out"
+}
+
+clip_copy() {
+  if command -v wl-copy >/dev/null 2>&1; then wl-copy < "$1"
+  elif command -v pbcopy >/dev/null 2>&1; then pbcopy < "$1"
+  elif command -v xclip >/dev/null 2>&1; then xclip -selection clipboard < "$1"
+  else return 1; fi
+}
+
+to_epoch() {
+  local v=${1:-}
+  case $v in
+    ''|*[!0-9]*) ;;
+    *) printf '%s' "$v"; return 0 ;;
+  esac
+  v=${v%Z}; v=${v%%.*}
+  if date -j -u -f "%Y-%m-%dT%H:%M:%S" "$v" +%s 2>/dev/null; then return 0; fi
+  date -u -d "$v" +%s 2>/dev/null
+}
+
+# Game guard, open only. Fail open on missing, malformed or stale.
+game_guard() {
+  local f="$HOME/.local/state/nexuslink/game_mode.json" line flag ts class epoch now
+  if [ ! -r "$f" ]; then
+    printf 'game mode: no flag file, launch allowed\n' >&2
+    return 0
+  fi
+  line=$(flatten "$f" 2>/dev/null | awk -F'\t' '
+    $1 == "gaming" || $1 == "active" || $1 == "fullscreen" { if ($2 == "true") g = "true" }
+    $1 == "ts" { t = $2 }
+    $1 == "since" { s = $2 }
+    $1 == "generated" { ge = $2 }
+    $1 == "updated_at" { u = $2 }
+    $1 == "class" { c = $2 }
+    END {
+      if (t == "") t = (s != "" ? s : (ge != "" ? ge : u))
+      print (g == "" ? "false" : g) "\t" t "\t" c
+    }')
+  flag=${line%%$'\t'*}; line=${line#*$'\t'}
+  ts=${line%%$'\t'*}; class=${line#*$'\t'}
+  [ -n "$class" ] || class=game
+  if [ "$flag" != "true" ]; then
+    printf 'game mode: no game holds the output, launch allowed\n' >&2
+    return 0
+  fi
+  epoch=$(to_epoch "$ts")
+  now=$(date +%s)
+  case ${epoch:-} in
+    ''|*[!0-9]*)
+      printf 'game mode: flag for %s has no usable timestamp, launch allowed\n' "$class" >&2
+      return 0 ;;
+  esac
+  if [ "$((now - epoch))" -le 300 ] && [ "$((now - epoch))" -ge -300 ]; then
+    printf 'game mode: %s holds DP-2, launch refused\n' "$class" >&2
+    exit 3
+  fi
+  printf 'game mode: flag for %s is %ss old, launch allowed\n' "$class" "$((now - epoch))" >&2
+}
+
+launch() {
+  local app=$1 pack=$2 ws=$3 bin
+  [ -d "$ws" ] || die 5 "workspace not found: $ws"
+  case $app in
+    devin)
+      bin=devin
+      command -v devin >/dev/null 2>&1 || die 5 "devin not on PATH"
+      # Detached on purpose: the launcher must return to the HUD immediately.
+      ( cd "$ws" && nohup devin --prompt-file "$pack" -p >/dev/null 2>&1 & ) ;;
+    hermes)
+      bin=hermes
+      command -v hermes >/dev/null 2>&1 || die 5 "hermes not on PATH"
+      ( cd "$ws" && nohup hermes chat --query-file "$pack" --yolo >/dev/null 2>&1 & ) ;;
+    *) usage ;;
+  esac
+  printf 'started %s in %s with %s\n' "$bin" "$ws" "$pack"
+}
+
+cmd=${1:-}
+case $cmd in
+  build)
+    [ $# -eq 2 ] || usage
+    load_job "$2"
+    build_pack ;;
+  copy)
+    [ $# -eq 2 ] || usage
+    load_job "$2"
+    out=$(pack_path)
+    write_pack "$out"
+    if ! clip_copy "$out"; then
+      printf 'no clipboard tool, pack written to %s\n' "$out"
+      exit 4
+    fi
+    printf 'copied %s (%s bytes) to clipboard\n' "$out" "$(wc -c < "$out" | tr -d ' ')" ;;
+  open)
+    [ $# -eq 3 ] || usage
+    case ${2:-} in devin|hermes) ;; *) usage ;; esac
+    load_job "$3"
+    game_guard
+    out=$(pack_path)
+    write_pack "$out"
+    launch "$2" "$out" "${J_workspace:-}" ;;
+  --self-check)
+    t="$(cd "$(dirname "$0")" && pwd)/tests/test_job_pack.sh"
+    [ -r "$t" ] || die 1 "self-check missing: $t"
+    exec bash "$t" ;;
+  *) usage ;;
+esac
+
+exit 0

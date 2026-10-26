@@ -109,6 +109,10 @@ def stores():
 def scan_store(db, name, cfg, cutoff, now):
     model, provider = model_block(cfg)
     bot = {"name": name, "model": model, "provider": provider,
+           # The crew panel prints "Mac" or "Linux" per row (Marcel's ruling:
+           # words, never letters) so the host travels with the bot and the
+           # panel never has to guess which box it is looking at.
+           "host": HOST,
            "state": "dormant", "last_active": None,
            "sessions_24h": 0, "calls_24h": 0, "tokens_24h": 0,
            "current_title": None, "events": []}
@@ -184,6 +188,9 @@ def atomic_write(path, obj):
         raise
 
 
+HOST = "Mac" if Path("/Users").is_dir() else "Linux"
+
+
 def main():
     now = time.time()
     cutoff = now - IDLE_S
@@ -198,7 +205,7 @@ def main():
               "calls_24h": sum(b["calls_24h"] for b in bots),
               "tokens_24h": sum(b["tokens_24h"] for b in bots)}
     try:
-        atomic_write(OUT, {"generated": int(now), "bots": bots,
+        atomic_write(OUT, {"generated": int(now), "host": HOST, "bots": bots,
                            "totals": totals})
     except OSError as e:
         print("error: %s" % e, file=sys.stderr)

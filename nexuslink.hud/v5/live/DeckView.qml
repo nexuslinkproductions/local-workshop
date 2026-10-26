@@ -45,6 +45,12 @@ Item {
     // P2 feed outputs (DeckV5 binds AgentsFeed.agents, NowPlayingFeed.nowPlaying,
     // TodayFeed.today). Empty default: each widget shows its own error state.
     property var agents: ({})
+    // jobs feed (feeds/jobs.sh): the board rows the crew list and the Agents
+    // popup open into JobDetail, plus the jobPath job-pack reads.
+    property var jobs: ({})
+    // Shell seam for job-pack, injected by DeckV5: function(argv, cb).
+    property var jobRun: null
+    property string packCommand: "job-pack"
     property var nowPlaying: ({})
     property var today: ({})
     property var apps: []
@@ -352,6 +358,7 @@ Item {
         // P2 widgets at the s10 box positions and sizes from the P2 widget reports.
         AgentsWidget {
             id: agentsW
+            objectName: "agentsWidget"
             x: 161.2
             y: 1084
             width: 346.3
@@ -360,6 +367,10 @@ Item {
             shown: root.live
             phase: 5.6
             agents: root.agents
+            // tap opens the popup list: blocked, running, waiting, and one row
+            // per card, which opens JobDetail in the same panel
+            expandable: true
+            onExpandRequested: root.view = "agents"
         }
 
         NowPlayingWidget {
@@ -428,6 +439,11 @@ Item {
     // Read-only handles for tests and measurement (proximity, pushX, pushY,
     // grow). The deck itself never reads them.
     readonly property Item crewWidget: crewW
+    // the open panel items, for stills, the frame strip and the perf probe
+    // var, not Item: a Loader's item is a QObject to the linter, and the deck
+    // has always shipped this accessor shape (see crewWidget above)
+    readonly property var crewPanelItem: crewPanel.item
+    readonly property var agentsPanelItem: agentsPanel.item
     readonly property Item macWidget: macW
     readonly property Item macPanelItem: macPanel.item
     readonly property Item localWidget: localW
@@ -510,9 +526,11 @@ Item {
 
     Loader {
         id: crewPanel
-        // Crew v2 at 70 percent: 644 x 434, left of the knot clear zone
+        objectName: "crewPanel"
+        // Crew v3 list: 860 wide (Marcel's ruling, size stays as is), height
+        // follows the rows and grows to the detail when a row opens.
         x: 60
-        y: 240
+        y: 190
         active: root.view === "crew" || opacity > 0.01
         opacity: root.view === "crew" ? 1 : 0
         // expand: 0.96 -> 1.045 (200 ms) -> 1.0 (120 ms), 320 ms total. Close:
@@ -531,8 +549,11 @@ Item {
             NumberAnimation {
                 target: crewPanel
                 property: "crewScale"
-                to: crewPanel.item ? crewPanel.item.panelInPeak : 1.045
-                duration: crewPanel.item ? crewPanel.item.panelInRiseMillis : 200
+                // the panel no longer carries its own zoom numbers: the shell
+                // owns the 4.5 percent overshoot and the 200 ms rise, and the
+                // panel owns the 600 ms list-to-detail morph inside it
+                to: 1.045
+                duration: root.crewRiseMillis
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.crewInCurve
             }
@@ -568,6 +589,45 @@ Item {
         sourceComponent: Component {
             CrewExpanded {
                 crew: root.crew
+                jobs: root.jobs
+                tick: root.tick
+                runner: root.jobRun
+                packCommand: root.packCommand
+                onCloseRequested: root.view = ""
+            }
+        }
+    }
+
+    // AGENTS popup: the same rows and the same JobDetail, opened by a tap on
+    // the Agents widget. Same shell motion as the crew panel, no second surface.
+    Loader {
+        id: agentsPanel
+        objectName: "agentsPanel"
+        x: 160
+        y: 300
+        active: root.view === "agents" || opacity > 0.01
+        opacity: root.view === "agents" ? 1 : 0
+        scale: root.view === "agents" ? 1 : 0.96
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.view === "agents" ? root.crewInMillis : root.crewOutMillis
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.view === "agents" ? root.crewInCurve : root.crewOutCurve
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: root.view === "agents" ? root.crewInMillis : root.crewOutMillis
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.view === "agents" ? root.crewInCurve : root.crewOutCurve
+            }
+        }
+        sourceComponent: Component {
+            AgentsExpanded {
+                jobs: root.jobs
+                tick: root.tick
+                runner: root.jobRun
+                packCommand: root.packCommand
                 onCloseRequested: root.view = ""
             }
         }

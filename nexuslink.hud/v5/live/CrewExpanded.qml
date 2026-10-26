@@ -4,291 +4,256 @@ import QtQuick
 import "../kit"
 import "CrewRoles.js" as Roles
 
-// CrewExpanded.qml - v5 crew focus view, s12 "Crew v2" at 70 percent size.
+// CrewExpanded.qml - the crew view and the job popup as ONE component.
 //
-// Shape language (hud-candidates/comp-r1/s12/README.md, crew section)
-//   lane    one row per role: PLANNERS, BUILDERS, VERIFIERS, UTILITY. The role
-//           comes from CrewRoles.js; a name the map does not know is utility.
-//   token   the bot's initial (Satoshi 20 px) over a 2 px status bar, with the
-//           model lane tag letter at 16 px: C Claude, O OpenCode, L local.
-//           State colours: acid running, ice idle, amber blocked, ice at 60
-//           percent stale. A running token also gets a 12 bar per minute strip
-//           for the last 12 minutes of feed events.
-//   task    ONE truncated task line per lane, under the token row, for the
-//           running or hovered token only. One line per lane instead of one per
-//           token: two adjacent running tokens cannot overlap their text.
-//   hero    running now numeral, a 3 segment capacity dot bar (running, ready,
-//           blocked) and the board counts as three numerals with icons.
-//   ribbon  thin 2 h axis, one row per running member, real time ticks.
+// This file replaces the s12 token-and-hero panel (Crew v3, card t_2bef4b7d) and
+// keeps its shape language, not its drawing. Sources, read only:
+//   hud-candidates/crew-v3/crew-v3-expanded.jpg   the list: lane header with a
+//       bot count, one row per active bot (full name, one clause of task, age,
+//       solid 3 px state rail), idle bots collapsed to "N idle, tap to open"
+//   hud-candidates/crew-v3/agents-popup.jpg       the same row component, reused
+//   hud-candidates/jobdetail/*.jpg                the detail column
 //
-// Size: 70 percent of the s12 920 x 620 footprint, so 644 x 434 at 2560x1440.
-// No scale transform on the root: the layout is laid out at the reduced size so
-// no text drops under 16 px. Spacing and padding carry the reduction.
+// Three states, one component, one width (860 px, Marcel's ruling):
+//   rest    the crew widget on the deck (not this file)
+//   list    this panel: header, role lanes, timeline, footer legend
+//   detail  the same panel morphed into JobDetail for one row
+// The morph is a height change plus a cross fade at 600 ms on
+// Easing.BezierSpline [0.65, 0, 0.35, 1]. A symmetric ease, so opening and
+// closing read as the same gesture; a spring here read as yanked open.
+// tools/mac/film-crewlive.sh samples this curve for the 10 frame strip.
 //
-// Cost: the drawn model is rebuilt only when the feed signature changes (a new
-// `generated`, a state flip, a new event minute), not on every 1 Hz
-// reassignment. The only animation at rest is the 12 bar breathe on running
-// tokens, and it is off while the panel is not visible.
+// Data arrives as properties and is never read here:
+//   crew  the crew feed { generated, bots: [{ name, state, last_active,
+//         current_title, role, blocked, host, events, tokens_24h }], totals }
+//         An array of session rows is still accepted so older stills render.
+//   jobs  the jobs feed { fetchedAt, host, jobs: [job] } (feeds/jobs.sh). A bot
+//         row merges with the board card that names it as assignee, else the
+//         card whose title matches its current_title. With no match the row
+//         still opens, with the bot's own facts and honest blanks.
 //
-// Adapter: `crew` is the live crew feed ({ generated, totals, bots:[...] }).
-// An array of session rows is also accepted so the older fixture scenes render.
+// Cost: no Timer and no animation at rest. The layout model rebuilds only when
+// the feed signature changes (generated, a state flip, a title), so the deck's
+// 24 Hz tick does not reach this file.
 Item {
     id: root
 
     property var crew: ({})
+    property var jobs: ({})
+    property real tick: 0
+    // the shell seam, owned by DeckV5: function(argv, cb)
+    property var runner: null
+    property string packCommand: "job-pack"
+
+    // ---- the one size ----------------------------------------------------
+    readonly property int panelW: 860
+    readonly property int gut: 24
+    readonly property int rowH: 46
+    readonly property int laneHeadH: 28
+    readonly property int idleH: 30
+    readonly property int listTop: 138
+    readonly property int timelineH: 92
+    readonly property int footerH: 44
+    readonly property int detailH: 720
+
+    implicitWidth: root.panelW
+    width: root.panelW
+    // The panel is exactly as tall as its state, and the Behavior below turns
+    // every change of state into the 600 ms morph. Stills and the frame strip
+    // freeze a point inside the morph with morphProgress.
+    readonly property real listPanelH: root.listHeight + root.listTop + root.timelineH + root.footerH
+    property real morphProgress: -1
+    property real panelH: root.morphProgress >= 0
+        ? root.listPanelH + (root.detailH - root.listPanelH) * Math.max(0, Math.min(1, root.morphProgress))
+        : (root.detailOpen ? root.detailH : root.listPanelH)
+    implicitHeight: root.panelH
+    height: root.panelH
+
+    // ---- motion contract (read by tst_crew_list) -------------------------
+    readonly property int transformMillis: 600
+    readonly property var transformCurve: [0.65, 0, 0.35, 1, 1, 1]
+
     signal closeRequested()
 
-    // ---- size ------------------------------------------------------------
-    // s12 footprint 920 x 620 scaled by panelScale. 0.70 gives 644 x 434.
-    property real panelScale: 0.70
-    readonly property int panelBaseW: 920
-    readonly property int panelBaseH: 620
-    implicitWidth: Math.round(root.panelBaseW * root.panelScale)
-    implicitHeight: Math.round(root.panelBaseH * root.panelScale)
-    width: root.implicitWidth
-    height: root.implicitHeight
-    focus: true
-    Keys.onEscapePressed: root.closeRequested()
+    // ---- state -----------------------------------------------------------
+    property var expandedRoles: []
+    property bool detailOpen: false
+    property var selectedJob: ({})
+    // The live cross fade value. A frozen morph reads morphProgress instead, so
+    // a still cannot be argued with by an animation that is still in flight.
+    property real detailFade: root.detailOpen ? 1 : 0
 
-    // ---- motion ----------------------------------------------------------
-    // BezierSpline is the only cubic-bezier name Qt has. The short names
-    // without "Spline" do not exist and fail silently (LAUNCHER3).
-    property int panelInMillis: 320
-    property int panelOutMillis: 460
-    property var inCurve: [0.22, 1, 0.36, 1, 1, 1]
-    property var outCurve: [0.4, 0, 0.2, 1, 1, 1]
-    property real openProgress: 0.0
-    property int tokenStaggerMillis: 18
-    property int tipMillis: 160
-    property int stripBreathMillis: 3200
-
-    // y for x = t on the first cubic of inCurve, De Casteljau, clamped 0..1.
-    // Used by the panel-in animation and by the test as the sampled curve.
-    function bezierAt(t) {
-        var x = Math.max(0, Math.min(1, Number(t)))
-        var c = root.inCurve
-        if (!c || c.length < 4)
-            return x
-        var x1 = Number(c[0]), y1 = Number(c[1]), x2 = Number(c[2]), y2 = Number(c[3])
-        // solve Bx(u) = x by bisection, 24 steps is under 1e-6 on this range
-        var lo = 0.0, hi = 1.0, u = x, i
-        for (i = 0; i < 24; i++) {
-            u = (lo + hi) / 2
-            var bx = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u
-            if (bx < x)
-                lo = u
-            else
-                hi = u
-        }
-        var by = 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u
-        return Math.max(0, Math.min(1, by))
+    // ---- adapter ---------------------------------------------------------
+    function str(v) {
+        return (v === undefined || v === null) ? "" : String(v)
     }
-
-    // Overshoot on expand only: the deck's expand animation runs 0.96 -> peak
-    // -> 1.0 in two bezier steps of 200 + 120 ms, so the peak is 4.5 percent.
-    readonly property real panelInPeak: 1.045
-    readonly property int panelInRiseMillis: 200
-    readonly property int panelInSettleMillis: 120
-
-    NumberAnimation {
-        id: panelIn
-        objectName: "crewPanelIn"
-        target: root
-        property: "openProgress"
-        from: 0.0
-        to: 1.0
-        duration: root.panelInMillis
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: root.inCurve
-        running: root.visible
+    function num(v, d) {
+        var n = Number(v)
+        return isFinite(n) ? n : d
     }
-
-    // ---- geometry --------------------------------------------------------
-    readonly property int padX: 24
-    readonly property int laneLabelW: 92
-    readonly property int tokenPitch: 41
-    readonly property int tokenW: 30
-    readonly property int tokensX: 132
-    readonly property int laneH: 66
-    readonly property int lanesY: 82
-    readonly property int stripBars: 12
-    readonly property int stripSpanS: 720
-    readonly property int ribbonBins: 60
-    readonly property int ribbonSpanS: 7200
-    readonly property int ribbonY: 358
-    readonly property int ribbonX: 60
-    readonly property int ribbonW: 560
-    readonly property int maxRibbonRows: 2
-
-    // ---- freshness -------------------------------------------------------
-    readonly property int liveWindowS: 60
-    readonly property int staleAfterS: 180
-
-    readonly property real nowSec: {
+    readonly property real nowS: {
+        // tick is the deck clock. A still passes 0, so the feed's own
+        // `generated` is the clock then and the rows still age honestly.
         var g = (root.crew && typeof root.crew === "object" && !Array.isArray(root.crew))
-                ? Number(root.crew.generated) : 0
-        return (isFinite(g) && g > 0) ? g : Date.now() / 1000
+              ? root.num(root.crew.generated, 0) : 0
+        if (root.tick > 0)
+            return g > 0 ? g + Math.min(root.tick, 86400) : root.tick
+        return g > 0 ? g : Date.now() / 1000
     }
-    readonly property real snapAgeS: Math.max(0, Date.now() / 1000 - root.nowSec)
-    readonly property bool stale: root.snapAgeS > root.staleAfterS
-
-    // ---- hover -----------------------------------------------------------
-    property string hoverId: ""
-    readonly property var hoverToken: root.tokenById(root.hoverId)
-
-    // ---- model -----------------------------------------------------------
-    readonly property var members: root.readMembers()
-    readonly property int memberCount: root.members.length
-    readonly property int runningCount: root.countState("running")
-    readonly property int readyCount: root.countState("idle")
-    readonly property int staleCount: root.countState("stale")
-
-    // Board counts. Never invented: absent means the row stays at zero.
-    readonly property var board: {
-        var k = (root.crew && typeof root.crew === "object" && !Array.isArray(root.crew))
-                ? root.crew.kanban : null
-        return (k && typeof k === "object" && k.mac && typeof k.mac === "object") ? k.mac : null
+    // Hosts are words, never letters: "Mac", "Linux".
+    function hostWord(v) {
+        var s = root.str(v).toLowerCase()
+        if (s === "mac" || s === "macos" || s === "darwin" || s === "m")
+            return "Mac"
+        if (s === "linux" || s === "l")
+            return "Linux"
+        return root.str(v) !== "" ? root.str(v) : "Linux"
     }
-    readonly property int boardRunning: root.board ? Math.round(Number(root.board.running) || 0) : 0
-    readonly property int boardBlocked: root.board ? Math.round(Number(root.board.blocked) || 0) : 0
-    readonly property int boardDone: root.board ? Math.round(Number(root.board.done) || 0) : 0
-    readonly property bool hasBoard: root.board !== null
+    readonly property string ownHost: root.hostWord(
+        (root.crew && typeof root.crew === "object" && !Array.isArray(root.crew)
+         && root.crew.host !== undefined) ? root.crew.host : "linux")
 
-    // Blocked bots: only when the feed carries the flag. Board blocked cards
-    // are a different scope, so they only colour the capacity bar.
-    readonly property int capBlocked: Math.min(root.boardBlocked, Math.max(0, root.memberCount - root.runningCount))
-
-    readonly property string sig: {
-        var s = String(root.stale) + "/" + root.nowSec.toFixed(0)
-        for (var i = 0; i < root.members.length; i++) {
-            var m = root.members[i]
-            s += "|" + m.name + m.state + m.strip.join("")
-        }
-        return s
+    // One bot, one state. Blocked wins over running: a blocked bot that still
+    // holds a session is blocked, and that is the fact he has to act on.
+    function botState(b) {
+        var last = root.num(b.last_active, 0)
+        var idle = last > 0 ? Math.max(0, root.nowS - last) : -1
+        if (b.blocked === true)
+            return "blocked"
+        if (root.str(b.state).toLowerCase() === "active" && idle >= 0 && idle <= 120)
+            return "running"
+        if (root.str(b.current_title) !== "")
+            return "waiting"
+        return "idle"
+    }
+    function botAge(b) {
+        var last = root.num(b.last_active, 0)
+        return last <= 0 ? -1 : Math.max(0, root.nowS - last)
+    }
+    function ageWords(s) {
+        if (!(s >= 0))
+            return ""
+        if (s < 60)
+            return "just now"
+        if (s < 3600)
+            return Math.floor(s / 60) + "m"
+        if (s < 86400)
+            return Math.floor(s / 3600) + "h"
+        return Math.floor(s / 86400) + "d"
     }
 
-    readonly property var lanes: root.buildLanes(root.sig)
-    readonly property var tokens: root.buildTokens(root.sig)
-    readonly property var capacity: root.buildCapacity(root.sig)
-    readonly property var ribbon: root.buildRibbon(root.sig)
-
-    // ---- helpers ---------------------------------------------------------
-    function tagOf(p) {
-        var v = String(p === undefined || p === null ? "" : p).toLowerCase()
-        if (v === "anthropic")
-            return "C"
-        if (v === "opencode-go")
-            return "O"
-        return "L"
+    // ---- the board card behind a bot -------------------------------------
+    function jobList() {
+        var j = root.jobs
+        if (Array.isArray(j))
+            return j
+        if (j && typeof j === "object" && Array.isArray(j.jobs))
+            return j.jobs
+        return []
     }
-    function initialOf(name) {
-        var s = String(name === undefined || name === null ? "" : name).trim()
-        return s.length > 0 ? s.charAt(0).toUpperCase() : "?"
-    }
-    function clip(t, n) {
-        var s = String(t === undefined || t === null ? "" : t)
-        if (s.length <= n)
-            return s
-        return s.substring(0, n).replace(/\s+$/, "") + "\u2026"
-    }
-    function stripOf(events) {
-        // 12 bars, one per minute, ending at `nowSec`
-        var out = []
+    function jobFor(b, name) {
+        var list = root.jobList()
         var i
-        for (i = 0; i < root.stripBars; i++)
-            out.push(false)
-        if (!Array.isArray(events))
-            return out
-        var step = root.stripSpanS / root.stripBars
-        var t0 = root.nowSec - root.stripSpanS
-        for (i = 0; i < events.length; i++) {
-            var e = events[i]
-            if (!Array.isArray(e) || e.length < 1)
-                continue
-            var st = Number(e[0])
-            if (!isFinite(st))
-                continue
-            var en = (e.length > 1 && e[1] !== null && e[1] !== undefined) ? Number(e[1]) : root.nowSec
-            if (!isFinite(en) || en < st)
-                en = root.nowSec
-            if (en < t0 || st > root.nowSec)
-                continue
-            var b0 = Math.floor((Math.max(st, t0) - t0) / step)
-            var b1 = Math.floor((Math.min(en, root.nowSec) - t0) / step)
-            for (var b = b0; b <= b1; b++)
-                if (b >= 0 && b < root.stripBars)
-                    out[b] = true
+        for (i = 0; i < list.length; i++) {
+            var c = list[i]
+            if (c && typeof c === "object"
+                    && root.str(c.assignee).toLowerCase() === root.str(name).toLowerCase()
+                    && root.str(c.state) !== "waiting")
+                return c
         }
-        return out
+        var title = root.str(b ? b.current_title : "")
+        if (title !== "") {
+            for (i = 0; i < list.length; i++) {
+                var d = list[i]
+                if (d && typeof d === "object" && root.str(d.title) === title)
+                    return d
+            }
+        }
+        return null
     }
-    function mkBot(b, i) {
-        var name = String(b.name === undefined || b.name === null ? ("bot" + i) : b.name)
-        var la = Number(b.last_active)
-        if (!isFinite(la))
-            la = 0
-        var st = String(b.state === undefined || b.state === null ? "" : b.state).toLowerCase()
-        var age = la > 0 ? Math.max(0, root.nowSec - la) : -1
-        var state = "idle"
-        if (b.blocked === true || st === "blocked")
-            state = "blocked"
-        else if (st === "active" && age >= 0 && age <= root.liveWindowS)
-            state = "running"
-        else if (st === "dormant" || st === "")
-            state = "stale"
-        return {
+    // The object the popup receives: bot facts first, board facts on top.
+    function jobForBot(b) {
+        var name = root.str(b.name)
+        var board = root.jobFor(b, name)
+        var state = root.botState(b)
+        var age = root.botAge(b)
+        var job = {
+            "id": name,
             "name": name,
-            "initial": root.initialOf(name),
-            "role": Roles.roleOf(name),
-            "tag": root.tagOf(b.provider),
+            "title": root.str(b.current_title) !== "" ? root.str(b.current_title) : name,
             "state": state,
-            "task": root.clip(b.current_title, 46),
-            "short": root.clip(b.current_title, 26),
-            "age": age,
-            "strip": root.stripOf(b.events)
+            "host": root.hostWord(b.host !== undefined ? b.host : root.ownHost),
+            "age_s": age,
+            "sub": state === "blocked" ? "blocked, no reason on the board"
+                 : (state === "running" ? "started " + root.ageWords(age) + " ago"
+                                        : "assigned, not started"),
+            "next": "",
+            "workspace": "",
+            "branch": "",
+            "events": [],
+            "commits": [],
+            "acceptance": "",
+            "files": [],
+            "jobPath": ""
         }
-    }
-    function mkRow(s, i) {
-        var act = String(s.activity === undefined || s.activity === null ? "" : s.activity).toLowerCase()
-        var live = s.live === true || act.indexOf("stream") >= 0 || act.indexOf("running") >= 0
-        var idle = Number(s.idle_s)
-        if (!isFinite(idle))
-            idle = -1
-        var name = String(s.id === undefined || s.id === null ? ("row" + i) : s.id)
-        return {
-            "name": name,
-            "initial": root.initialOf(name),
-            "role": Roles.roleOf(name),
-            "tag": "L",
-            "state": live ? "running" : (idle > 900 ? "stale" : "idle"),
-            "task": root.clip(s.title, 46),
-            "short": root.clip(s.title, 26),
-            "age": idle,
-            "strip": root.stripOf([])
+        if (board) {
+            job.id = root.str(board.id) !== "" ? root.str(board.id) : job.id
+            job.title = root.str(board.title) !== "" ? root.str(board.title) : job.title
+            job.state = root.str(board.state) !== "" ? board.state : job.state
+            job.host = root.str(board.host) !== "" ? root.hostWord(board.host) : job.host
+            job.age_s = root.num(board.age_s, job.age_s)
+            job.sub = root.str(board.sub) !== "" ? root.str(board.sub) : job.sub
+            job.next = root.str(board.next)
+            job.workspace = root.str(board.workspace)
+            job.branch = root.str(board.branch)
+            job.events = Array.isArray(board.events) ? board.events : []
+            job.commits = Array.isArray(board.commits) ? board.commits : []
+            job.acceptance = root.str(board.acceptance)
+            job.files = Array.isArray(board.files) ? board.files : []
+            job.jobPath = root.str(board.jobPath)
         }
+        return job
     }
-    function readMembers() {
+
+    // ---- the roster ------------------------------------------------------
+    function rawMembers() {
         var raw = root.crew
-        var out = []
-        if (!raw)
-            return out
-        var isFeed = (typeof raw === "object" && !Array.isArray(raw) && Array.isArray(raw.bots))
-        var list = null
+        var list = []
         if (Array.isArray(raw))
             list = raw
-        else if (isFeed)
+        else if (raw && typeof raw === "object" && Array.isArray(raw.bots))
             list = raw.bots
-        else if (typeof raw === "object" && Array.isArray(raw.sessions))
+        else if (raw && typeof raw === "object" && Array.isArray(raw.sessions))
             list = raw.sessions
-        if (list === null)
-            return out
+        var out = []
         for (var i = 0; i < list.length; i++) {
             var b = list[i]
-            if (!b || typeof b !== "object")
+            if (!b || typeof b !== "object" || root.str(b.name) === "")
                 continue
-            out.push(isFeed ? root.mkBot(b, i) : root.mkRow(b, i))
+            out.push(b)
         }
         return out
     }
+    readonly property var members: {
+        var src = root.rawMembers()
+        var out = []
+        for (var i = 0; i < src.length; i++) {
+            var b = src[i]
+            out.push({
+                "name": root.str(b.name),
+                "role": root.str(b.role) !== "" ? root.str(b.role) : Roles.roleOf(root.str(b.name)),
+                "state": root.botState(b),
+                "title": root.str(b.current_title),
+                "host": root.hostWord(b.host !== undefined ? b.host : root.ownHost),
+                "age_s": root.botAge(b),
+                "age": root.ageWords(root.botAge(b)),
+                "tokens": root.num(b.tokens_24h, 0),
+                "bot": b
+            })
+        }
+        return out
+    }
+    readonly property int memberCount: root.members.length
     function countState(s) {
         var n = 0
         for (var i = 0; i < root.members.length; i++)
@@ -296,615 +261,519 @@ Item {
                 n++
         return n
     }
-    function tokenById(id) {
-        var ts = root.tokens
-        for (var i = 0; i < ts.length; i++)
-            if (ts[i].id === id)
-                return ts[i]
-        return null
-    }
-    // 18 ms stagger per lane, derived from openProgress so no extra animation
-    // runs: elapsed = openProgress * panelInMillis, each lane starts its fade
-    // `lane * tokenStaggerMillis` later and finishes with the panel.
-    function laneFade(lane) {
-        var total = root.panelInMillis
-        var delay = Math.max(0, lane) * root.tokenStaggerMillis
-        if (delay >= total)
-            return Math.min(1, root.openProgress)
-        var elapsed = root.openProgress * total
-        var f = (elapsed - delay) / (total - delay)
-        return Math.max(0, Math.min(1, f))
-    }
-    function tokenColor(state) {
-        if (state === "running")
-            return Tokens.acid
-        if (state === "blocked")
-            return Tokens.amber
-        return Tokens.ice
-    }
-    function tokenAlpha(state) {
-        if (state === "stale")
-            return 0.6
-        return 1.0
+    readonly property int runningCount: root.countState("running")
+    readonly property int blockedCount: root.countState("blocked")
+    readonly property int idleCount: root.countState("idle")
+    readonly property string hostsLine: {
+        var mac = 0
+        var lin = 0
+        for (var i = 0; i < root.members.length; i++) {
+            if (root.members[i].host === "Mac")
+                mac++
+            else
+                lin++
+        }
+        if (mac > 0 && lin > 0)
+            return root.memberCount + " bots on Mac and Linux"
+        if (mac > 0)
+            return root.memberCount + " bots on Mac"
+        return root.memberCount + " bots on Linux"
     }
 
-    // One token per member, laid out in its role lane. No collapsing: a bot
-    // token IS the member, and 30 of them fit at 70 percent.
-    function buildTokens(s) {
+    // ---- lanes: running, blocked, waiting, idle, in the order he acts ----
+    readonly property var lanes: {
+        var order = { "running": 0, "blocked": 1, "waiting": 2, "idle": 3 }
         var out = []
-        var perRole = ({})
-        // a lane wider than the panel shrinks its own pitch (floor 22 px, the
-        // initial is 20), never clips
-        var pitchOf = ({})
-        for (var q = 0; q < Roles.ORDER.length; q++) {
-            perRole[Roles.ORDER[q]] = 0
-            pitchOf[Roles.ORDER[q]] = root.tokenPitch
+        for (var r = 0; r < Roles.ORDER.length; r++) {
+            var role = Roles.ORDER[r]
+            var rows = []
+            for (var i = 0; i < root.members.length; i++)
+                if (root.members[i].role === role)
+                    rows.push(root.members[i])
+            rows.sort(function (a, b) {
+                if (order[a.state] !== order[b.state])
+                    return order[a.state] - order[b.state]
+                if (a.state === "running" && a.age_s !== b.age_s)
+                    return b.age_s - a.age_s
+                if (a.tokens !== b.tokens)
+                    return b.tokens - a.tokens
+                return a.name < b.name ? -1 : 1
+            })
+            var active = []
+            var idle = []
+            for (i = 0; i < rows.length; i++) {
+                if (rows[i].state === "idle")
+                    idle.push(rows[i])
+                else
+                    active.push(rows[i])
+            }
+            out.push({
+                "role": role,
+                "label": Roles.LABEL[role],
+                "count": rows.length,
+                "countLabel": rows.length + (rows.length === 1 ? " bot" : " bots"),
+                "active": active,
+                "idle": idle,
+                "idleOpen": root.roleExpanded(role)
+            })
         }
-        for (q = 0; q < root.members.length; q++) {
-            var rq = Roles.ORDER.indexOf(root.members[q].role)
-            if (rq < 0)
-                rq = 3
-            perRole[Roles.ORDER[rq]] = perRole[Roles.ORDER[rq]] + 1
+        return out
+    }
+    function roleExpanded(role) {
+        var e = root.expandedRoles || []
+        for (var i = 0; i < e.length; i++)
+            if (e[i] === role)
+                return true
+        return false
+    }
+    function toggleRole(role) {
+        var e = (root.expandedRoles || []).slice(0)
+        for (var i = 0; i < e.length; i++) {
+            if (e[i] === role) {
+                e.splice(i, 1)
+                root.expandedRoles = e
+                return false
+            }
         }
-        for (q = 0; q < Roles.ORDER.length; q++) {
-            var room = root.width - root.padX - root.tokensX - root.tokenW
-            var n = perRole[Roles.ORDER[q]]
-            if (n > 1 && (n - 1) * root.tokenPitch > room)
-                pitchOf[Roles.ORDER[q]] = Math.max(22, Math.floor(room / (n - 1)))
+        e.push(role)
+        root.expandedRoles = e
+        return true
+    }
+
+    // ---- the flat drawing model -----------------------------------------
+    // One array the panel paints in order, each entry carrying its own y, so the
+    // layout can be asserted without a window (tst_crew_list reads this).
+    readonly property var listModel: {
+        var out = []
+        var y = 0
+        var lanes = root.lanes
+        for (var l = 0; l < lanes.length; l++) {
+            var lane = lanes[l]
+            out.push({ "kind": "lane", "role": lane.role, "label": lane.label,
+                       "countLabel": lane.countLabel, "y": y })
+            y += root.laneHeadH
+            for (var a = 0; a < lane.active.length; a++) {
+                var m = lane.active[a]
+                out.push({ "kind": "row", "member": m, "y": y })
+                y += root.rowH
+            }
+            if (lane.idle.length > 0) {
+                out.push({ "kind": "idle", "role": lane.role, "y": y,
+                           "count": lane.idle.length, "open": lane.idleOpen,
+                           "label": lane.idle.length + " idle, tap to open" })
+                y += root.idleH
+                if (lane.idleOpen) {
+                    for (var i = 0; i < lane.idle.length; i++) {
+                        out.push({ "kind": "row", "member": lane.idle[i], "y": y })
+                        y += root.rowH
+                    }
+                }
+            }
         }
-        for (q = 0; q < Roles.ORDER.length; q++)
-            perRole[Roles.ORDER[q]] = 0
+        return out
+    }
+    readonly property int listHeight: {
+        var m = root.listModel
+        if (m.length === 0)
+            return 40
+        var last = m[m.length - 1]
+        return last.y + (last.kind === "row" ? root.rowH
+                        : (last.kind === "idle" ? root.idleH : root.laneHeadH))
+    }
+    readonly property int rowsShown: {
+        var n = 0
+        for (var i = 0; i < root.listModel.length; i++)
+            if (root.listModel[i].kind === "row")
+                n++
+        return n
+    }
+
+    // ---- timeline: the three newest starts -------------------------------
+    readonly property real windowS: 7200
+    readonly property var timelineTicks: {
+        var starts = []
         for (var i = 0; i < root.members.length; i++) {
             var m = root.members[i]
-            var r = Roles.ORDER.indexOf(m.role)
-            if (r < 0)
-                r = 3
-            var slot = perRole[Roles.ORDER[r]]
-            perRole[Roles.ORDER[r]] = slot + 1
-            var x = root.tokensX + slot * pitchOf[Roles.ORDER[r]]
-            var y = root.lanesY + r * root.laneH
-            out.push({
-                "id": m.name, "name": m.name, "initial": m.initial, "tag": m.tag,
-                "role": m.role, "state": m.state, "task": m.task, "short": m.short,
-                "strip": m.strip,
-                "x": x, "y": y, "w": root.tokenW,
-                "color": root.tokenColor(m.state), "alpha": root.tokenAlpha(m.state),
-                "lane": r, "delay": r * root.tokenStaggerMillis
-            })
+            if (m.state === "running" || m.state === "blocked")
+                starts.push({ "name": m.name, "age": m.age, "age_s": m.age_s })
         }
-        return out
+        starts.sort(function (a, b) { return a.age_s - b.age_s })
+        return starts.slice(0, 3)
     }
-    function buildLanes(s) {
-        var out = []
-        for (var k = 0; k < Roles.ORDER.length; k++) {
-            var role = Roles.ORDER[k]
-            var taskText = ""
-            var taskName = ""
-            var n = 0
-            for (var i = 0; i < root.members.length; i++) {
-                var m = root.members[i]
-                if (m.role !== role)
-                    continue
-                n++
-                if (m.state === "running" && taskText === "") {
-                    taskText = m.task
-                    taskName = m.name
-                }
-                if (m.name === root.hoverId) {
-                    // the tooltip carries the task for the hovered token
-                    taskText = ""
-                    taskName = m.name
-                }
-            }
-            out.push({
-                "role": role, "label": Roles.LABEL[role], "count": n, "lane": k,
-                "y": root.lanesY + k * root.laneH,
-                "task": taskText, "taskName": taskName
-            })
+    readonly property string startsLine: (root.runningCount + root.blockedCount) + " card starts"
+
+    // ---- morph -----------------------------------------------------------
+    function openJob(member) {
+        if (!member)
+            return
+        root.selectedJob = root.jobForBot(member.bot !== undefined ? member.bot : member)
+        root.detailOpen = true
+    }
+    function back() {
+        if (root.detailOpen) {
+            root.detailOpen = false
+            return
         }
-        return out
+        root.closeRequested()
     }
-    // 3 segment capacity bar: running acid, ready ice, blocked amber. Blocked
-    // dots come from the board count only, drawn as the last ready dots.
-    function buildCapacity(s) {
-        var out = []
-        var running = root.runningCount
-        var blocked = root.capBlocked
-        var i
-        for (i = 0; i < running; i++)
-            out.push({ "i": out.length, "seg": "running", "color": Tokens.acid, "alpha": 1.0 })
-        for (i = 0; i < blocked; i++)
-            out.push({ "i": out.length, "seg": "blocked", "color": Tokens.amber, "alpha": 0.95 })
-        // ready and rest fill whatever the member count leaves. Blocked dots are
-        // board cards, so they take seats from the tail, never from a bot.
-        var left = Math.max(0, root.memberCount - out.length)
-        var ready = Math.min(root.readyCount, left)
-        for (i = 0; i < ready; i++)
-            out.push({ "i": out.length, "seg": "ready", "color": Tokens.ice, "alpha": 0.85 })
-        for (i = 0; i < left - ready; i++)
-            out.push({ "i": out.length, "seg": "rest", "color": Tokens.ice, "alpha": 0.22 })
-        return out
-    }
-    // 2 h ribbon, running members only.
-    function buildRibbon(s) {
-        var out = []
-        var t0 = root.nowSec - root.ribbonSpanS
-        var step = root.ribbonSpanS / root.ribbonBins
-        var i, j
-        for (i = 0; i < root.members.length; i++) {
-            var m = root.members[i]
-            if (m.state !== "running")
-                continue
-            var set = ({})
-            var newest = -1
-            var raw = null
-            // the strip covers 12 min; the ribbon needs the raw events, which
-            // mkBot already reduced. Re-read from the feed for this member.
-            if (root.crew && Array.isArray(root.crew.bots))
-                for (j = 0; j < root.crew.bots.length; j++)
-                    if (String(root.crew.bots[j].name) === m.name)
-                        raw = root.crew.bots[j].events
-            if (Array.isArray(raw))
-                for (j = 0; j < raw.length; j++) {
-                    var e = raw[j]
-                    if (!Array.isArray(e) || e.length < 1)
-                        continue
-                    var st = Number(e[0])
-                    if (!isFinite(st))
-                        continue
-                    var en = (e.length > 1 && e[1] !== null && e[1] !== undefined) ? Number(e[1]) : root.nowSec
-                    if (!isFinite(en) || en < st)
-                        en = root.nowSec
-                    if (en < t0 || st > root.nowSec)
-                        continue
-                    var b0 = Math.floor((Math.max(st, t0) - t0) / step)
-                    var b1 = Math.floor((Math.min(en, root.nowSec) - t0) / step)
-                    for (var b = b0; b <= b1; b++)
-                        if (b >= 0 && b < root.ribbonBins) {
-                            set[b] = true
-                            if (b > newest)
-                                newest = b
-                        }
-                }
-            var bins = []
-            for (var k in set)
-                bins.push(Number(k))
-            bins.sort(function (x, y) { return x - y })
-            out.push({
-                "name": m.name, "bins": bins, "newest": newest,
-                "y": root.ribbonY + 8 + out.length * 12
-            })
-            if (out.length >= root.maxRibbonRows)
-                break
+    Behavior on panelH {
+        NumberAnimation {
+            duration: root.transformMillis
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.transformCurve
         }
-        return out
     }
+
+    Behavior on detailFade {
+        NumberAnimation {
+            duration: root.transformMillis
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.transformCurve
+        }
+    }
+
+    focus: true
+    Keys.onEscapePressed: root.back()
 
     // ---- header ----------------------------------------------------------
-    Item {
-        id: back
-        x: root.padX
-        y: 6
-        width: 32
-        height: 10
+    Text {
+        id: backText
+        x: root.gut
+        y: 12
+        visible: !root.detailOpen
+        text: "< CREW"
+        color: Tokens.textLabel
+        font.family: Tokens.fontFamily
+        font.pixelSize: 16
+        font.weight: Tokens.weightMedium
+        font.letterSpacing: 16 * Tokens.trackLabel
 
-        Repeater {
-            model: [0, 1, 2, 3, 4]
-            Rectangle {
-                required property int modelData
-                x: modelData * 7
-                y: modelData === 0 || modelData === 4 ? 4 : (modelData === 1 || modelData === 3 ? 2 : 0)
-                width: 5
-                height: 5
-                radius: 2.5
-                color: Tokens.ice
-                opacity: 0.85
-            }
-        }
         MouseArea {
             anchors.fill: parent
-            anchors.margins: -12
+            anchors.margins: -8
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.closeRequested()
+            onClicked: root.back()
         }
     }
-    Text {
-        id: title
-        x: root.padX + 44
-        y: 1
-        text: qsTr("CREW")
-        color: Tokens.textLabel
-        opacity: 0.98
-        font.family: Tokens.fontFamily
-        font.weight: Tokens.weightBold
-        font.pixelSize: Tokens.sizeCaption
-        font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption
-        renderType: Text.NativeRendering
-    }
 
-    // ---- hero ------------------------------------------------------------
     Text {
         id: hero
-        objectName: "crewHero"
-        x: root.padX
-        y: 24
-        visible: !root.stale
+        x: root.gut
+        y: 28
+        visible: !root.detailOpen
         text: String(root.runningCount)
-        color: Tokens.ink
+        color: Tokens.white
         font.family: Tokens.fontFamily
-        font.weight: Tokens.weightMedium
-        font.pixelSize: Tokens.sizeTitle
-        renderType: Text.NativeRendering
+        font.pixelSize: 68
+        font.weight: Tokens.weightRegular
+        font.letterSpacing: -Tokens.trackClock * 68
     }
+
     Text {
-        id: heroLabel
-        x: hero.x + hero.contentWidth + 14
-        y: 42
-        visible: !root.stale
-        text: qsTr("RUNNING NOW")
+        id: runningWord
+        x: hero.x + hero.width + 20
+        y: 66
+        visible: !root.detailOpen
+        text: "RUNNING NOW"
         color: Tokens.textLabel
-        opacity: 0.98
         font.family: Tokens.fontFamily
-        font.weight: Tokens.weightBold
-        font.pixelSize: Tokens.sizeCaption
-        font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption
-        renderType: Text.NativeRendering
+        font.pixelSize: 16
+        font.weight: Tokens.weightMedium
+        font.letterSpacing: 16 * Tokens.trackLabel
     }
+
     Text {
-        id: heroStale
-        objectName: "crewStale"
-        x: root.padX
-        y: 30
-        visible: root.stale
-        text: qsTr("STALE ") + Math.round(root.snapAgeS / 60) + qsTr("M")
-        color: Tokens.amber
+        id: hostsText
+        x: root.width - root.gut - width
+        y: 44
+        visible: !root.detailOpen
+        text: root.hostsLine
+        color: Tokens.textDim
         font.family: Tokens.fontFamily
-        font.weight: Tokens.weightBold
-        font.pixelSize: 28
-        font.letterSpacing: Tokens.trackLabel * 28 * 0.3
-        renderType: Text.NativeRendering
+        font.pixelSize: 16
+        font.weight: Tokens.weightRegular
     }
 
-    // capacity dots: one per member, 5 px, 8 px pitch
-    Row {
-        id: capRow
-        objectName: "crewCapacity"
-        x: 236
-        y: 34
-        spacing: 4
-
-        Repeater {
-            model: root.capacity
-            Rectangle {
-                required property var modelData
-                width: 5
-                height: 5
-                radius: 2.5
-                color: modelData.color
-                opacity: modelData.alpha
-            }
-        }
+    Rectangle {
+        x: root.gut
+        y: 124
+        width: root.width - 2 * root.gut
+        height: 1
+        color: Tokens.white
+        opacity: 0.12
+        visible: !root.detailOpen
     }
 
-    // board counts: three numerals with a mark each
-    Row {
-        id: kanbanRow
-        objectName: "crewKanban"
-        visible: root.hasBoard
-        x: root.width - root.padX - width
-        y: 32
-        spacing: 12
+    // ---- the list --------------------------------------------------------
+    Item {
+        id: listBlock
+        x: 0
+        y: root.listTop
+        width: root.width
+        height: root.listHeight
+        visible: !root.detailOpen
 
         Repeater {
-            model: root.hasBoard ? [
-                { "mark": "run", "v": root.boardRunning },
-                { "mark": "blk", "v": root.boardBlocked },
-                { "mark": "done", "v": root.boardDone }
-            ] : []
+            model: root.listModel
 
-            Row {
+            delegate: Item {
+                id: line
                 required property var modelData
-                spacing: 4
-                Rectangle {
-                    y: 5
-                    width: 7
-                    height: 7
-                    radius: modelData.mark === "run" ? 3.5 : 0
-                    color: modelData.mark === "blk" ? Tokens.amber : Tokens.ice
-                    opacity: modelData.mark === "done" ? 0.55 : 1.0
+                y: line.modelData.y
+                width: root.width
+                height: line.modelData.kind === "row" ? root.rowH
+                      : (line.modelData.kind === "idle" ? root.idleH : root.laneHeadH)
+
+                Text {
+                    x: root.gut
+                    y: 4
+                    visible: line.modelData.kind === "lane"
+                    text: line.modelData.kind === "lane" ? line.modelData.label : ""
+                    color: Tokens.textLabel
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightBold
+                    font.letterSpacing: 16 * Tokens.trackLabel
                 }
                 Text {
-                    text: String(modelData.v)
-                    color: Tokens.textLabel
-                    opacity: 0.98
+                    x: root.width - root.gut - width
+                    y: 4
+                    visible: line.modelData.kind === "lane"
+                    text: line.modelData.kind === "lane" ? line.modelData.countLabel : ""
+                    color: Tokens.textDim
                     font.family: Tokens.fontFamily
-                    font.weight: Tokens.weightBold
-                    font.pixelSize: Tokens.sizeCaption
-                    renderType: Text.NativeRendering
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
                 }
-            }
-        }
-    }
 
-    Rectangle {
-        x: root.padX
-        y: 76
-        width: root.width - root.padX * 2
-        height: 1
-        color: Tokens.ice
-        opacity: 0.28
-    }
+                // Idle line: a count and the words, no chevron graphic.
+                Text {
+                    x: root.gut + 20
+                    y: 4
+                    visible: line.modelData.kind === "idle"
+                    text: line.modelData.kind === "idle" ? line.modelData.label : ""
+                    color: Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
 
-    // ---- lanes -----------------------------------------------------------
-    Repeater {
-        model: root.lanes
-        Item {
-            id: laneItem
-            required property var modelData
-            x: 0
-            y: laneItem.modelData.y
-            width: root.width
-            height: root.laneH
-
-            Text {
-                x: root.padX
-                y: 2
-                text: laneItem.modelData.label
-                color: Tokens.textLabel
-                opacity: (root.stale ? 0.6 : 1) * root.laneFade(laneItem.modelData.lane)
-                font.family: Tokens.fontFamily
-                font.weight: Tokens.weightBold
-                font.pixelSize: Tokens.sizeCaption
-                font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption * 0.6
-                renderType: Text.NativeRendering
-            }
-            Text {
-                x: root.padX
-                y: 22
-                text: String(laneItem.modelData.count)
-                color: Tokens.textDim
-                opacity: 0.9 * root.openProgress
-                font.family: Tokens.fontFamily
-                font.weight: Tokens.weightRegular
-                font.pixelSize: Tokens.sizeCaption
-                renderType: Text.NativeRendering
-            }
-            // ONE task line per lane, for the running or hovered token
-            Text {
-                x: root.tokensX
-                y: 44
-                width: root.width - root.tokensX - root.padX
-                text: laneItem.modelData.task
-                visible: laneItem.modelData.task !== "" && !root.stale
-                color: Tokens.textDim
-                opacity: 0.95 * root.openProgress
-                elide: Text.ElideRight
-                font.family: Tokens.fontFamily
-                font.weight: Tokens.weightRegular
-                font.pixelSize: Tokens.sizeCaption
-                renderType: Text.NativeRendering
-            }
-        }
-    }
-
-    // ---- tokens ----------------------------------------------------------
-    Repeater {
-        model: root.tokens
-        Item {
-            id: tok
-            required property var modelData
-            x: tok.modelData.x
-            y: tok.modelData.y
-            width: tok.modelData.w
-            height: 30
-            opacity: tok.modelData.alpha * root.laneFade(tok.modelData.lane)
-
-            Text {
-                x: 0
-                y: 0
-                text: tok.modelData.initial
-                color: tok.modelData.state === "stale" ? Tokens.ice : Tokens.ink
-                font.family: Tokens.fontFamily
-                font.weight: Tokens.weightMedium
-                font.pixelSize: Tokens.sizeLabel
-                renderType: Text.NativeRendering
-            }
-            Text {
-                x: 16
-                y: 6
-                text: tok.modelData.tag
-                color: tok.modelData.color
-                opacity: 0.85
-                font.family: Tokens.fontFamily
-                font.weight: Tokens.weightBold
-                font.pixelSize: Tokens.sizeCaption
-                renderType: Text.NativeRendering
-            }
-            Rectangle {
-                x: 0
-                y: 26
-                width: tok.modelData.w
-                height: 2
-                radius: 1
-                color: tok.modelData.color
-                opacity: tok.modelData.state === "stale" ? 0.45 : 1.0
-            }
-            // 12 bar per minute strip, running tokens only
-            Row {
-                x: 0
-                y: 30
-                spacing: 0
-                visible: tok.modelData.state === "running"
-                Repeater {
-                    model: tok.modelData.state === "running" ? tok.modelData.strip : []
-                    Rectangle {
-                        required property var modelData
-                        width: 2
-                        height: modelData ? 7 : 2
-                        y: modelData ? 0 : 5
-                        color: Tokens.acid
-                        opacity: modelData ? 0.9 : 0.25
-                        SequentialAnimation on opacity {
-                            running: tok.visible && tok.modelData.state === "running"
-                            loops: Animation.Infinite
-                            NumberAnimation { from: 0.62; to: 0.95; duration: 1600; easing.type: Easing.InOutSine }
-                            NumberAnimation { from: 0.95; to: 0.62; duration: 1600; easing.type: Easing.InOutSine }
-                        }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.toggleRole(line.modelData.role)
                     }
                 }
-            }
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -4
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onContainsMouseChanged: {
-                    if (containsMouse)
-                        root.hoverId = tok.modelData.id
-                    else if (root.hoverId === tok.modelData.id)
-                        root.hoverId = ""
+
+                // The shared row component, one row per delegate.
+                JobList {
+                    visible: line.modelData.kind === "row"
+                    width: root.width
+                    height: root.rowH
+                    leftPad: root.gut
+                    rightPad: root.gut
+                    rows: line.modelData.kind === "row"
+                        ? [{
+                              "id": line.modelData.member.name,
+                              "name": line.modelData.member.name,
+                              "title": line.modelData.member.title !== ""
+                                       ? line.modelData.member.title : "no task on the board",
+                              "meta": line.modelData.member.host,
+                              "age": line.modelData.member.age,
+                              "state": line.modelData.member.state,
+                              "job": line.modelData.member.bot
+                          }]
+                        : []
+                    onRowActivated: r => root.openJob(line.modelData.member)
                 }
             }
         }
+
+        Text {
+            x: root.gut
+            y: 4
+            visible: root.memberCount === 0
+            text: "no crew feed yet"
+            color: Tokens.textDim
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
     }
 
-    // ---- tooltip ---------------------------------------------------------
-    Loader {
-        id: tip
-        objectName: "crewTip"
-        active: root.hoverToken !== null
-        x: {
-            var t = root.hoverToken
-            if (t === null)
-                return 0
-            var px = t.x
-            if (px + width > root.width - root.padX)
-                px = root.width - root.padX - width
-            return Math.max(root.padX, px)
-        }
-        y: {
-            var t = root.hoverToken
-            if (t === null)
-                return 0
-            return t.y + 34
-        }
-        sourceComponent: Component {
-            Rectangle {
-                width: tipRow.width + 12
-                height: 22
-                radius: 3
-                color: "#0b1014"
-                opacity: 0.94
-                Row {
-                    id: tipRow
-                    x: 6
-                    y: 3
-                    spacing: 8
-                    Text {
-                        text: root.hoverToken === null ? "" : root.hoverToken.name
-                        color: Tokens.ink
-                        font.family: Tokens.fontFamily
-                        font.weight: Tokens.weightBold
-                        font.pixelSize: Tokens.sizeCaption
-                        renderType: Text.NativeRendering
-                    }
-                    Text {
-                        visible: root.hoverToken !== null && root.hoverToken.short !== ""
-                        text: root.hoverToken === null ? "" : root.hoverToken.short
-                        color: Tokens.textDim
-                        font.family: Tokens.fontFamily
-                        font.weight: Tokens.weightRegular
-                        font.pixelSize: Tokens.sizeCaption
-                        renderType: Text.NativeRendering
-                    }
-                }
-            }
-        }
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.tipMillis
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: root.inCurve
-            }
-        }
-        opacity: active ? 1 : 0
-    }
+    // ---- timeline --------------------------------------------------------
+    Item {
+        id: timeline
+        y: root.listTop + root.listHeight
+        width: root.width
+        height: root.timelineH
+        visible: !root.detailOpen
 
-    // ---- ribbon ----------------------------------------------------------
-    Rectangle {
-        x: root.padX
-        y: root.ribbonY - 12
-        width: root.width - root.padX * 2
-        height: 1
-        color: Tokens.ice
-        opacity: 0.28
-    }
-    Text {
-        x: root.padX
-        y: root.ribbonY
-        text: qsTr("2H")
-        color: Tokens.textLabel
-        opacity: (root.stale ? 0.6 : 0.98) * root.openProgress
-        font.family: Tokens.fontFamily
-        font.weight: Tokens.weightBold
-        font.pixelSize: Tokens.sizeCaption
-        font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption
-        renderType: Text.NativeRendering
-    }
-    Repeater {
-        model: root.ribbon
-        Item {
-            id: rib
-            required property var modelData
-            x: 0
-            y: rib.modelData.y
-            width: root.width
-            height: 10
-            Rectangle {
-                x: root.ribbonX
-                y: 4
-                width: root.ribbonW
-                height: 1
-                color: Tokens.ice
-                opacity: 0.12
-            }
-            Repeater {
-                model: rib.modelData.bins
+        Rectangle {
+            x: root.gut
+            y: 8
+            width: root.width - 2 * root.gut
+            height: 1
+            color: Tokens.white
+            opacity: 0.12
+        }
+        Text {
+            x: root.gut
+            y: 20
+            text: "LAST 2H"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
+        Text {
+            x: root.width - root.gut - width
+            y: 20
+            text: root.startsLine
+            color: Tokens.textDim
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
+        Rectangle {
+            id: rule
+            x: root.gut
+            y: 56
+            width: root.width - 2 * root.gut
+            height: 2
+            color: Tokens.white
+            opacity: 0.18
+        }
+        Repeater {
+            model: root.timelineTicks
+
+            delegate: Item {
+                id: tick
+                required property var modelData
+                required property int index
+                // newer is further right; a card older than the window pins to 0
+                readonly property real frac: Math.max(0, Math.min(1,
+                    1 - root.num(tick.modelData.age_s, 0) / root.windowS))
+                x: rule.x + rule.width * tick.frac
+                y: rule.y - 6
+                width: 2
+                height: 34
+
                 Rectangle {
-                    required property var modelData
-                    x: root.ribbonX + (modelData + 0.5) * (root.ribbonW / root.ribbonBins)
-                    y: 1
+                    x: 0
+                    y: 0
                     width: 2
-                    height: 7
-                    radius: 1
-                    color: Tokens.acid
-                    opacity: 0.85
+                    height: 16
+                    color: tick.index === 0 ? Tokens.acid : Tokens.white
+                }
+                Text {
+                    y: 18
+                    // newest tick labels to its left edge, the rest centre on
+                    // the tick, and every one is clamped so a long bot name
+                    // cannot run past the panel gutter
+                    x: Math.min(tick.index === 0 ? 0 : -12,
+                                root.width - root.gut - tick.x - width)
+                    text: tick.modelData.name + " " + tick.modelData.age
+                    color: Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
                 }
             }
         }
     }
-    Text {
-        x: root.ribbonX + root.ribbonW / 2 - width / 2
-        y: root.ribbonY + 12
-        text: qsTr("1H")
-        color: Tokens.textLabel
-        opacity: (root.stale ? 0.6 : 0.8) * root.openProgress
-        font.family: Tokens.fontFamily
-        font.weight: Tokens.weightBold
-        font.pixelSize: Tokens.sizeCaption
-        font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption
-        renderType: Text.NativeRendering
+
+    // ---- footer legend ---------------------------------------------------
+    Item {
+        id: footer
+        y: root.listTop + root.listHeight + root.timelineH
+        width: root.width
+        height: root.footerH
+        visible: !root.detailOpen
+
+        Rectangle {
+            x: root.gut
+            y: 0
+            width: root.width - 2 * root.gut
+            height: 1
+            color: Tokens.white
+            opacity: 0.12
+        }
+        Text {
+            x: root.gut
+            y: 14
+            text: root.memberCount + " bots here: " + root.runningCount + " running, "
+                  + root.blockedCount + " blocked"
+            color: Tokens.textDim
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
+        Row {
+            x: root.width - root.gut - width
+            y: 14
+            spacing: 0
+
+            Text { text: "acid"; color: Tokens.acid
+                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
+            Text { text: " running, "; color: Tokens.textDim
+                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
+            Text { text: "amber"; color: Tokens.amber
+                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
+            Text { text: " blocked, "; color: Tokens.textDim
+                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
+            Text { text: "white"; color: Tokens.white
+                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
+            Text { text: " waiting"; color: Tokens.textDim
+                   font.family: Tokens.fontFamily; font.pixelSize: 16 }
+        }
     }
-    Text {
-        x: root.ribbonX + root.ribbonW - width
-        y: root.ribbonY + 12
-        text: qsTr("NOW")
-        color: Tokens.textLabel
-        opacity: (root.stale ? 0.6 : 0.98) * root.openProgress
-        font.family: Tokens.fontFamily
-        font.weight: Tokens.weightBold
-        font.pixelSize: Tokens.sizeCaption
-        font.letterSpacing: Tokens.trackLabel * Tokens.sizeCaption
-        renderType: Text.NativeRendering
+
+    // ---- the detail state ------------------------------------------------
+    // Same panel, same width, same left edge: the popup is the list one level
+    // deeper, not a second surface. Hidden when closed, so it never eats a click
+    // meant for a row.
+    JobDetail {
+        id: detail
+        objectName: "jobDetail"
+        width: root.width
+        height: root.detailH
+        visible: root.detailOpen
+        // The live fade lives on detailFade, so a frozen morph (stills, the
+        // frame strip) can read morphProgress directly and an animation still
+        // running in the background cannot overwrite the frozen value.
+        opacity: root.morphProgress >= 0
+                 ? Math.max(0, Math.min(1, root.morphProgress))
+                 : root.detailFade
+        job: root.selectedJob
+        runner: root.runner
+        packCommand: root.packCommand
+        onCloseRequested: root.back()
+
+
+    }
+
+    // The bezier this file animates with, sampled the same way by the strip
+    // tool, so the frames and the code cannot drift apart.
+    function bezierAt(t) {
+        var x = Math.max(0, Math.min(1, Number(t)))
+        var c = root.transformCurve
+        if (!c || c.length < 4)
+            return x
+        var x1 = Number(c[0])
+        var y1 = Number(c[1])
+        var x2 = Number(c[2])
+        var y2 = Number(c[3])
+        var lo = 0.0, hi = 1.0, u = x
+        for (var i = 0; i < 24; i++) {
+            u = (lo + hi) / 2
+            var bx = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u
+            if (bx < x)
+                lo = u
+            else
+                hi = u
+        }
+        return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u
     }
 }

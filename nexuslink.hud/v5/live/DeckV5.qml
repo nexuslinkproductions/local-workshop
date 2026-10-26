@@ -119,6 +119,12 @@ Item {
     // the number is not stale when the game closes. Still one Timer, no ssh while
     // the Mac cache is younger than 30 s.
     AgentsFeed { id: agentsFeed; active: root.shown; paused: GameMode.paused }
+    // The popup rows for the Crew list and the Agents popup, plus the job json
+    // each row's buttons hand to job-pack. Same gate as every other feed.
+    JobsFeed { id: jobsFeed; active: root.live; paused: GameMode.paused }
+    // job-pack, through ONE Process: no pack logic in QML, no file written by
+    // the deck (the feed writes the job json, the script writes the markdown).
+    JobPackShell { id: jobPack }
     NowPlayingFeed { id: nowPlayingFeed; active: root.live }
     TodayFeed { id: todayFeed; active: root.live }
     FindFeed {
@@ -181,6 +187,8 @@ Item {
         localAi: localFeed.localAi
         disks: storageFeed.disks
         agents: agentsFeed.agents
+        jobs: jobsFeed.jobs
+        jobRun: function (argv, cb) { jobPack.run(argv, cb) }
         nowPlaying: nowPlayingFeed.nowPlaying
         today: todayFeed.today
         apps: root.apps

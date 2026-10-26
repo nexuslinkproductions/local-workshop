@@ -1,0 +1,574 @@
+{
+ "fetchedAt": 1793021730,
+ "host": "mac",
+ "packs": "/home/marcel/.local/state/nexuslink/packs",
+ "jobs": [
+  {
+   "id": "t_3b298511",
+   "title": "J1 repair r1 (V-J1 t_8375fe00 REPAIR): workshop band one red accent (R20), audit and COPY-SOURCES citations",
+   "state": "running",
+   "host": "Mac",
+   "assignee": "levi",
+   "age_s": 836,
+   "sub": "started 13m ago",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift/.worktrees/j1",
+   "branch": "card/j1",
+   "events": [
+    {
+     "ts": 1793021711,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021650,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021581,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021514,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021451,
+     "kind": "heartbeat",
+     "text": ""
+    }
+   ],
+   "commits": [
+    {
+     "sha": "2",
+     "subject": "7"
+    },
+    {
+     "sha": "c",
+     "subject": "a"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "facelift-evidence/card-j/j1/verify/VERDICT.md",
+    "src/pages/index.astro",
+    "src/pages/en/index.astro",
+    "facelift-evidence/card-j/j1/START-SECTION-AUDIT.md",
+    "facelift-evidence/card-j/j1/COPY-SOURCES.md",
+    "//custom-gear.ch",
+    "scripts/gate.sh",
+    "src/layouts/Base.astro"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_3b298511.job.json"
+  },
+  {
+   "id": "t_2352f60a",
+   "title": "V-L2 verify: film autoplay proven from the branch, fade untouched (R33)",
+   "state": "running",
+   "host": "Mac",
+   "assignee": "neji",
+   "age_s": 1137,
+   "sub": "started 18m ago",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift",
+   "branch": "Development",
+   "events": [
+    {
+     "ts": 1793021711,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021651,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021591,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021531,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021471,
+     "kind": "heartbeat",
+     "text": ""
+    }
+   ],
+   "commits": [
+    {
+     "sha": "f",
+     "subject": "c"
+    },
+    {
+     "sha": "m",
+     "subject": "e"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-l/briefs/l2-film-brief.md",
+    "scripts/film-trace.mjs",
+    "facelift-evidence/card-l/film-trace.tsv",
+    "src/lib/motion.ts"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_2352f60a.job.json"
+  },
+  {
+   "id": "t_73c2dc9f",
+   "title": "CREW-LIVE: Crew list + JobDetail popup in the live HUD (copy package, open in Devin/Hermes)",
+   "state": "running",
+   "host": "Mac",
+   "assignee": "default",
+   "age_s": 2403,
+   "sub": "started 40m ago",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD",
+   "branch": "",
+   "events": [
+    {
+     "ts": 1793021706,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021645,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021584,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021524,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021464,
+     "kind": "heartbeat",
+     "text": ""
+    }
+   ],
+   "commits": [],
+   "acceptance": "",
+   "files": [
+    "hud-candidates/crew-v3/crew-v3-expanded.jpg",
+    "/tmp/hud-live-a6da746.bundle",
+    "~/.local",
+    "/tmp/ws-v5-s10-crewlive.bundle"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_73c2dc9f.job.json"
+  },
+  {
+   "id": "t_550d7bab",
+   "title": "V-M4 verify: footer columns centered, AGB under registry, no copyright line (haiku)",
+   "state": "blocked",
+   "host": "Mac",
+   "assignee": "urokodaki",
+   "age_s": 352,
+   "sub": "blocked: Verdict BLOCKED on one ruling (D1). Every R40 measurement passes at sha 541aceb. Brief lin",
+   "next": "Verdict BLOCKED on one ruling (D1). Every R40 measurement passes at sha 541aceb. Brief line 60 (\"CHE-442.561.192 appears exactly once per page\") fails on the tw",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift",
+   "branch": "Development",
+   "events": [
+    {
+     "ts": 1793021378,
+     "kind": "blocked",
+     "text": "{\"reason\": \"Verdict BLOCKED on one ruling (D1). Every R40 measurement passes at sha 541aceb. Brief line 60 (\\\"CHE-442.56"
+    },
+    {
+     "ts": 1793021376,
+     "kind": "commented",
+     "text": "{\"author\": \"urokodaki\", \"len\": 1766}"
+    },
+    {
+     "ts": 1793021349,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021289,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793021229,
+     "kind": "heartbeat",
+     "text": ""
+    }
+   ],
+   "commits": [
+    {
+     "sha": "f",
+     "subject": "c"
+    },
+    {
+     "sha": "m",
+     "subject": "e"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/verify-brief.md",
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/m4-brief.md",
+    "facelift-evidence/card-m/m4-verify/REPORT.md"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_550d7bab.job.json"
+  },
+  {
+   "id": "t_f99e308e",
+   "title": "M1 build: home hero padding cut, 01/02 step cards and CNC sentence gone, 2019 claim once (R35, R36, Fusion)",
+   "state": "blocked",
+   "host": "Mac",
+   "assignee": "tanjiro",
+   "age_s": 730,
+   "sub": "blocked: Hard precondition fails twice, measured 14:23:08. (1) `git log --oneline -20 Development |",
+   "next": "Hard precondition fails twice, measured 14:23:08. (1) `git log --oneline -20 Development | grep -i 'card/j1'` prints nothing (exit 1): Development head is fc56b",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift",
+   "branch": "Development",
+   "events": [
+    {
+     "ts": 1793021000,
+     "kind": "blocked",
+     "text": "{\"reason\": \"Hard precondition fails twice, measured 14:23:08. (1) `git log --oneline -20 Development | grep -i 'card/j1'"
+    },
+    {
+     "ts": 1793020997,
+     "kind": "commented",
+     "text": "{\"author\": \"tanjiro\", \"len\": 1491}"
+    },
+    {
+     "ts": 1793020957,
+     "kind": "heartbeat",
+     "text": ""
+    },
+    {
+     "ts": 1793020954,
+     "kind": "spawned",
+     "text": "{\"pid\": 70007, \"started_at\": \"|179302095487\"}"
+    },
+    {
+     "ts": 1793020954,
+     "kind": "claimed",
+     "text": "{\"lock\": \"Mac:19764\", \"expires\": 1793021854, \"run_id\": 471}"
+    }
+   ],
+   "commits": [
+    {
+     "sha": "f",
+     "subject": "c"
+    },
+    {
+     "sha": "m",
+     "subject": "e"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/m1-brief.md",
+    "src/pages/index.astro",
+    "~/.local",
+    "scripts/gate.sh"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_f99e308e.job.json"
+  },
+  {
+   "id": "t_5d630344",
+   "title": "J3 repair 1: map caption row covered by the texture layer at 390 px (DE)",
+   "state": "blocked",
+   "host": "Mac",
+   "assignee": "urokodaki",
+   "age_s": 2432,
+   "sub": "blocked: escalation: J3 needs two executive calls before SHIP. (1) D2: grep of public/ for /Users/ ",
+   "next": "escalation: J3 needs two executive calls before SHIP. (1) D2: grep of public/ for /Users/ is not empty (21 pre-existing files, none touched by this card). Waive",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift/.worktrees/j3",
+   "branch": "card/j3",
+   "events": [
+    {
+     "ts": 1793019298,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 546}"
+    },
+    {
+     "ts": 1793017731,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 200}"
+    },
+    {
+     "ts": 1793017726,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 1131}"
+    },
+    {
+     "ts": 1793017347,
+     "kind": "blocked",
+     "text": "{\"reason\": \"escalation: J3 needs two executive calls before SHIP. (1) D2: grep of public/ for /Users/ is not empty (21 p"
+    },
+    {
+     "ts": 1793017345,
+     "kind": "commented",
+     "text": "{\"author\": \"urokodaki\", \"len\": 2217}"
+    }
+   ],
+   "commits": [
+    {
+     "sha": "b",
+     "subject": "0"
+    },
+    {
+     "sha": "c",
+     "subject": "a"
+    }
+   ],
+   "acceptance": "Acceptance, all on card/j3 after the fix 1. bash scripts/gate.sh: build, check and test EXIT=0, PAGES=36. 2. Edge test: no text box crosses a texture-layer edge at 390 (DE and EN), or the caption's edge row has the same mean G with the layer on and off within 2 levels. Tools: facelift-evidence/card-j/j3/verify/independent/tools/ (verify-j3.mjs, boundary-check.mjs, row-test.mjs). 3. Pixels outside ",
+   "files": [
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-j/j3/verify/VERDICT.md",
+    "scripts/gate.sh",
+    "tools/compare-j3.mjs"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_5d630344.job.json"
+  },
+  {
+   "id": "t_3b7b5d6b",
+   "title": "FP-STAGE-0 database gate: migrate deploy on fresh app_fp_stage0",
+   "state": "blocked",
+   "host": "Mac",
+   "assignee": "",
+   "age_s": 130642,
+   "sub": "blocked: 1 ready",
+   "next": "1 ready",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/Vari8",
+   "branch": "Vari8-Beta",
+   "events": [
+    {
+     "ts": 1792891088,
+     "kind": "blocked",
+     "text": "{\"reason\": null, \"kind\": null, \"recurrences\": 1, \"source_status\": \"ready\"}"
+    },
+    {
+     "ts": 1792891082,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 250}"
+    },
+    {
+     "ts": 1792890066,
+     "kind": "model_override_set",
+     "text": "{\"model\": \"claude-haiku-5-5\", \"provider\": \"anthropic\"}"
+    },
+    {
+     "ts": 1792890057,
+     "kind": "created",
+     "text": "{\"assignee\": null, \"status\": \"ready\", \"parents\": [], \"creator_task_id\": null, \"tenant\": null, \"workspace_kind\": \"dir\", \""
+    }
+   ],
+   "commits": [
+    {
+     "sha": "9",
+     "subject": "4"
+    },
+    {
+     "sha": "s",
+     "subject": "t"
+    }
+   ],
+   "acceptance": "Acceptance command, quoted in full: `npx prisma migrate deploy` must exit 0 and report every migration from 20261015000000 through 20261022090000_auth_rotate as applied. 5. Record the applied chain: `\"$PSQL\" \"$dburl\" -c 'select migration_name from _prisma_migrations order by finished_at'` 6. Leave the database in place. The verification card checks it and drops it. Do not drop it yourself. 7. This",
+   "files": [
+    "HOME/.hermes"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_3b7b5d6b.job.json"
+  },
+  {
+   "id": "t_737d708f",
+   "title": "QUESTS-R5: thin caret, gl-transitions shortlist, transition settings",
+   "state": "waiting",
+   "host": "Mac",
+   "assignee": "default",
+   "age_s": 51,
+   "sub": "todo, not started",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD",
+   "branch": "",
+   "events": [
+    {
+     "ts": 1793021679,
+     "kind": "promoted",
+     "text": ""
+    },
+    {
+     "ts": 1793019364,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 508}"
+    },
+    {
+     "ts": 1793018791,
+     "kind": "dependency_wait",
+     "text": "{\"reason\": \"parent_not_done\", \"parent\": \"t_9fc2daff\"}"
+    },
+    {
+     "ts": 1793018791,
+     "kind": "created",
+     "text": "{\"assignee\": \"default\", \"status\": \"todo\", \"parents\": [\"t_9fc2daff\"], \"creator_task_id\": null, \"tenant\": null, \"workspace"
+    }
+   ],
+   "commits": [],
+   "acceptance": "Acceptance: contact sheet with 8 labelled filmstrips, caret sheet, generator script reruns clean, tests green, branch + sha reported.",
+   "files": [
+    "//github.com",
+    "~/.config/nexuslink/quests.json"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_737d708f.job.json"
+  },
+  {
+   "id": "t_02263c8c",
+   "title": "V-M1 verify: hero void cut, no step cards, 2019 claim once, copy sourced (haiku)",
+   "state": "waiting",
+   "host": "Mac",
+   "assignee": "neji",
+   "age_s": 2627,
+   "sub": "todo, not started",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift",
+   "branch": "Development",
+   "events": [
+    {
+     "ts": 1793019103,
+     "kind": "dependency_wait",
+     "text": "{\"reason\": \"parent_not_done\", \"parent\": \"t_f99e308e\"}"
+    },
+    {
+     "ts": 1793019103,
+     "kind": "created",
+     "text": "{\"assignee\": \"neji\", \"status\": \"todo\", \"parents\": [\"t_f99e308e\"], \"creator_task_id\": \"t_6fc469a8\", \"tenant\": null, \"work"
+    }
+   ],
+   "commits": [
+    {
+     "sha": "f",
+     "subject": "c"
+    },
+    {
+     "sha": "m",
+     "subject": "e"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/verify-brief.md",
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/m1-brief.md",
+    "facelift-evidence/card-m/m1-verify/REPORT.md"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_02263c8c.job.json"
+  },
+  {
+   "id": "t_e2e037d7",
+   "title": "V-M3 verify: Manufaktur image count and no late load, measured on a throttled cold cache (haiku)",
+   "state": "waiting",
+   "host": "Mac",
+   "assignee": "shinobu",
+   "age_s": 2641,
+   "sub": "todo, not started",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift",
+   "branch": "Development",
+   "events": [
+    {
+     "ts": 1793019089,
+     "kind": "dependency_wait",
+     "text": "{\"reason\": \"parent_not_done\", \"parent\": \"t_fb736f93\"}"
+    },
+    {
+     "ts": 1793019089,
+     "kind": "created",
+     "text": "{\"assignee\": \"shinobu\", \"status\": \"todo\", \"parents\": [\"t_fb736f93\"], \"creator_task_id\": \"t_6fc469a8\", \"tenant\": null, \"w"
+    }
+   ],
+   "commits": [
+    {
+     "sha": "f",
+     "subject": "c"
+    },
+    {
+     "sha": "m",
+     "subject": "e"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/verify-brief.md",
+    "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift-evidence/card-m/briefs/m3-brief.md",
+    "tests/image-optimization-contract.test.mjs",
+    "tests/workshop-slideshow.test.mjs",
+    "facelift-evidence/card-m/m3-verify/REPORT.md"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_e2e037d7.job.json"
+  },
+  {
+   "id": "t_adec8973",
+   "title": "Final review H+I+J round: claude-sonnet-5-5 high on anthropic, gated on H, I, J (R31: no Opus)",
+   "state": "waiting",
+   "host": "Mac",
+   "assignee": "roger",
+   "age_s": 2963,
+   "sub": "todo, not started",
+   "next": "",
+   "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP/facelift",
+   "branch": "Development",
+   "events": [
+    {
+     "ts": 1793018767,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 80}"
+    },
+    {
+     "ts": 1793018763,
+     "kind": "linked",
+     "text": "{\"parent\": \"t_812f96f4\", \"child\": \"t_adec8973\"}"
+    },
+    {
+     "ts": 1793018761,
+     "kind": "linked",
+     "text": "{\"parent\": \"t_6fc469a8\", \"child\": \"t_adec8973\"}"
+    },
+    {
+     "ts": 1793016656,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 3168}"
+    },
+    {
+     "ts": 1793016193,
+     "kind": "commented",
+     "text": "{\"author\": \"default\", \"len\": 120}"
+    }
+   ],
+   "commits": [
+    {
+     "sha": "f",
+     "subject": "c"
+    },
+    {
+     "sha": "m",
+     "subject": "e"
+    }
+   ],
+   "acceptance": "",
+   "files": [
+    "scripts/scroll-probe.mjs",
+    "~/.hermes",
+    "facelift-evidence/card-l/scroll-vs-control.tsv",
+    "facelift-evidence/card-l/doc-height.tsv",
+    "facelift-evidence/card-l/film-trace.tsv"
+   ],
+   "jobPath": "/tmp/jobs-fix2/nexuslink/packs/t_adec8973.job.json"
+  }
+ ]
+}

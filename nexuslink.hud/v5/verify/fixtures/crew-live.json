@@ -1,0 +1,513 @@
+{
+ "generated": 1793021493,
+ "host": "Mac",
+ "bots": [
+  {
+   "name": "default",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "active",
+   "last_active": 1793021488.184085,
+   "sessions_24h": 12,
+   "calls_24h": 1249,
+   "tokens_24h": 184367433,
+   "current_title": "J. Owner review round 3: hero texts split, Terminanfrage page, Referenzen texture, Social fixes…",
+   "events": [
+    [
+     1793019699.541039,
+     1793020143.484376,
+     "Subagent: Write ONE file in /Users/marcelspatz/NEXUS_AI_CE…"
+    ],
+    [
+     1793019699.539078,
+     1793019994.945832,
+     "Subagent: Write TWO files in /Users/marcelspatz/NEXUS_AI_C…"
+    ],
+    [
+     1793019335.776968,
+     null,
+     "CREW-LIVE: Crew list + JobDetail popup in the live HUD (copy package, open in Devin/Hermes)"
+    ],
+    [
+     1793018852.987485,
+     1793020142.484906,
+     "JOB-DETAIL: crew/quest detail popup, copy package, open in Devin or Hermes"
+    ],
+    [
+     1793018797.410593,
+     null,
+     "M. Owner review round 5: hero copy and spacing, Terminanfrage buttons, Manufaktur images, foote…"
+    ],
+    [
+     1793018794.4910321,
+     null,
+     "S. The shop sector built in the rebuild: products, cart, checkout, account, no relay to the liv…"
+    ],
+    [
+     1793016203.4527712,
+     null,
+     "L. Owner review round 4: scroll takeover removed at the root, hero film plays on its own (R32,…"
+    ],
+    [
+     1793013735.31559,
+     1793018189.940948,
+     "CREW-V3 + blocked popup: readable names, no dot soup (mockups)"
+    ],
+    [
+     1793010951.157027,
+     null,
+     "QUESTS-R4: pixel transition, typed names, live widget"
+    ],
+    [
+     1793010107.389141,
+     null,
+     "J. Owner review round 3: hero texts split, Terminanfrage page, Referenzen texture, Social fixes…"
+    ],
+    [
+     1793009565.6642518,
+     1793016686.971654,
+     "I. Owner review round 2: hero video fade, shop scroll and images, catalog links, footer layout…"
+    ],
+    [
+     1793005295.415863,
+     1793017456.7219431,
+     "H. Owner review round 1: hero, scroll, original logo intro, footer, shop header (R14 to R19) #2"
+    ]
+   ]
+  },
+  {
+   "name": "atlas",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "dormant",
+   "last_active": 1792514799.135781,
+   "sessions_24h": 0,
+   "calls_24h": 0,
+   "tokens_24h": 0,
+   "current_title": null,
+   "events": []
+  },
+  {
+   "name": "hermes-slack",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "dormant",
+   "last_active": 1792923120.617484,
+   "sessions_24h": 0,
+   "calls_24h": 0,
+   "tokens_24h": 0,
+   "current_title": null,
+   "events": []
+  },
+  {
+   "name": "ibiki",
+   "model": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "host": "Mac",
+   "state": "active",
+   "last_active": 1793021480.038174,
+   "sessions_24h": 5,
+   "calls_24h": 195,
+   "tokens_24h": 35404808,
+   "current_title": "CARD-S-VERIFY",
+   "events": [
+    [
+     1793020665.086859,
+     null,
+     "CARD-S-VERIFY"
+    ],
+    [
+     1793020115.15578,
+     1793021136.084318,
+     "V-M2 verify: hero button pair gone on four routes, no orphaned CSS, test fails on base (haiku)"
+    ],
+    [
+     1793012332.136513,
+     1793013397.636114,
+     "V-J2 verify: Terminanfrage page DE+EN, links internal, 38 pages (haiku)"
+    ],
+    [
+     1793011495.130798,
+     1793013460.442663,
+     "V-I3 verify: shop line card scale parity for Magazinhalter and Kartenhalter (haiku)"
+    ],
+    [
+     1793005290.827251,
+     1793006572.2951171,
+     "V-H1 verify: hero structure (haiku, independent) #2"
+    ]
+   ]
+  },
+  {
+   "name": "jiraiya",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "warm",
+   "last_active": 1793020452.392768,
+   "sessions_24h": 3,
+   "calls_24h": 178,
+   "tokens_24h": 14837438,
+   "current_title": "M4 build: footer logo and Stay in touch centered, AGB under the registry number, no copyright l…",
+   "events": [
+    [
+     1793019090.094377,
+     1793020508.938921,
+     "M4 build: footer logo and Stay in touch centered, AGB under the registry number, no copyright l…"
+    ],
+    [
+     1793012745.662708,
+     1793013086.795926,
+     "I4 repair: catalogue tiles keep the heading face and show the signal hover ring in gallery (R24)"
+    ],
+    [
+     1793010043.0497952,
+     1793011284.191419,
+     "I4 build: catalog items and list rows become configurator links with preselection (R24, swe-2-m…"
+    ]
+   ]
+  },
+  {
+   "name": "kakashi",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "warm",
+   "last_active": 1793020543.8598442,
+   "sessions_24h": 3,
+   "calls_24h": 266,
+   "tokens_24h": 28733380,
+   "current_title": "L2 build: hero film plays on its own, gesture or 1.5 s, never scroll (R33)",
+   "events": [
+    [
+     1793017341.249171,
+     1793018868.0088909,
+     "Header band: horizontal overflow 35 to 185 px between 1181 and 1370 px wide"
+    ],
+    [
+     1793016378.7143328,
+     1793020598.243704,
+     "L2 build: hero film plays on its own, gesture or 1.5 s, never scroll (R33)"
+    ],
+    [
+     1793012092.109555,
+     1793013724.47245,
+     "I5 build: footer three columns, Menu/Rechtliches removed, registry number centered (R25, Fusion)"
+    ]
+   ]
+  },
+  {
+   "name": "kakuzu",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "idle",
+   "last_active": 1793014709.956397,
+   "sessions_24h": 2,
+   "calls_24h": 157,
+   "tokens_24h": 17049197,
+   "current_title": "J6: self-linking CTAs on begriffe/custom-prints/agb, forms post not get",
+   "events": [
+    [
+     1793013561.997279,
+     1793014719.648959,
+     "J6: self-linking CTAs on begriffe/custom-prints/agb, forms post not get"
+    ],
+    [
+     1793010645.107254,
+     1793012046.8327968,
+     "J4 build: Social Media note removed, equal card heights (R30, swe-2-max)"
+    ]
+   ]
+  },
+  {
+   "name": "levi",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "active",
+   "last_active": 1793021451.164549,
+   "sessions_24h": 9,
+   "calls_24h": 365,
+   "tokens_24h": 38685816,
+   "current_title": "J1 repair r1 (V-J1 t_8375fe00 REPAIR): workshop band one red accent (R20), audit and COPY-SOURC…",
+   "events": [
+    [
+     1793020897.684653,
+     null,
+     "J1 repair r1 (V-J1 t_8375fe00 REPAIR): workshop band one red accent (R20), audit and COPY-SOURC…"
+    ],
+    [
+     1793017268.204035,
+     1793018133.693567,
+     "Subagent: Review the J1 phase B design result the way a…"
+    ],
+    [
+     1793017268.186041,
+     1793017718.461316,
+     "Subagent: Audit the J1 phase B build against its…"
+    ],
+    [
+     1793015474.476706,
+     1793019619.000654,
+     "J1 build: hero texts split into headline, tagline, workshop band, Behoerden block (R27, Fusion) #3"
+    ],
+    [
+     1793015225.822442,
+     1793015398.143755,
+     "Subagent: Confirm or refute that twelve previously…"
+    ],
+    [
+     1793014854.775664,
+     1793015071.118218,
+     "Subagent: Review a completed build segment (card J1 phase…"
+    ],
+    [
+     1793014395.060192,
+     1793015469.584813,
+     "J1 build: hero texts split into headline, tagline, workshop band, Behoerden block (R27, Fusion) #2"
+    ],
+    [
+     1793014117.045814,
+     1793014144.308039,
+     "Subagent: Independently verify a git gate reading for a…"
+    ],
+    [
+     1793014042.5914948,
+     1793014210.479726,
+     "J1 build: hero texts split into headline, tagline, workshop band, Behoerden block (R27, Fusion)"
+    ]
+   ]
+  },
+  {
+   "name": "neji",
+   "model": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "host": "Mac",
+   "state": "active",
+   "last_active": 1793021471.4286342,
+   "sessions_24h": 8,
+   "calls_24h": 210,
+   "tokens_24h": 49495152,
+   "current_title": "V-L2 verify: film autoplay proven from the branch, fade untouched (R33)",
+   "events": [
+    [
+     1793020596.5735419,
+     null,
+     "V-L2 verify: film autoplay proven from the branch, fade untouched (R33)"
+    ],
+    [
+     1793019572.528644,
+     1793020929.164294,
+     "V-J1 verify: hero texts all present and split, copy sourced, father-editable (haiku)"
+    ],
+    [
+     1793018909.830176,
+     1793020392.8699489,
+     "V-header-band verify: overflow 0 at 1181 to 1440, nav intact (haiku, independent)"
+    ],
+    [
+     1793017149.890919,
+     1793018033.4552908,
+     "crewv3 verify r2b"
+    ],
+    [
+     1793016593.509096,
+     null,
+     "crewv3 verify r2"
+    ],
+    [
+     1793015246.375062,
+     1793016152.793918,
+     "crewv3 verify"
+    ],
+    [
+     1793012091.8674629,
+     1793014019.667504,
+     "V-I1 verify: hero film fade and cut, no pin, reduced motion, touch (haiku)"
+    ],
+    [
+     1793012036.4612632,
+     1793015834.7681868,
+     "V-H2 verify: scroll probe and native feel (haiku, independent)"
+    ]
+   ]
+  },
+  {
+   "name": "roger",
+   "model": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "host": "Mac",
+   "state": "warm",
+   "last_active": 1793020098.507498,
+   "sessions_24h": 3,
+   "calls_24h": 64,
+   "tokens_24h": 9067918,
+   "current_title": "QUESTS-R4 verify round 2",
+   "events": [
+    [
+     1793019548.6116,
+     1793020130.8282151,
+     "QUESTS-R4 verify round 2"
+    ],
+    [
+     1793017554.4092622,
+     1793017817.831367,
+     "Subagent: Second-opinion review (independent verifier)…"
+    ],
+    [
+     1793017284.2582579,
+     1793018079.616596,
+     "QUESTS-R4 verify"
+    ]
+   ]
+  },
+  {
+   "name": "shino",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "idle",
+   "last_active": 1793016257.028448,
+   "sessions_24h": 3,
+   "calls_24h": 222,
+   "tokens_24h": 33271903,
+   "current_title": "H2 REPAIR r1: correct REPORT.md root cause, table provenance, gate coverage (docs only)",
+   "events": [
+    [
+     1793015837.1595001,
+     1793016258.206558,
+     "H2 REPAIR r1: correct REPORT.md root cause, table provenance, gate coverage (docs only)"
+    ],
+    [
+     1793013109.049462,
+     1793013387.000352,
+     "K1 report generator: before/after for the father, DE primary, all changes, nav + filter (haiku…"
+    ],
+    [
+     1793006620.215431,
+     1793011993.7237089,
+     "H2 build: native trackpad and touch scroll, probe in gate (R15, swe-2-max)"
+    ]
+   ]
+  },
+  {
+   "name": "shinobu",
+   "model": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "host": "Mac",
+   "state": "idle",
+   "last_active": 1793012667.1261902,
+   "sessions_24h": 1,
+   "calls_24h": 68,
+   "tokens_24h": 15342733,
+   "current_title": "V-I4 verify: catalog tiles and rows are working configurator links, DE and EN (haiku)",
+   "events": [
+    [
+     1793011309.3413272,
+     1793012703.595953,
+     "V-I4 verify: catalog tiles and rows are working configurator links, DE and EN (haiku)"
+    ]
+   ]
+  },
+  {
+   "name": "shizune",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "warm",
+   "last_active": 1793020111.516442,
+   "sessions_24h": 3,
+   "calls_24h": 224,
+   "tokens_24h": 27254571,
+   "current_title": "M2 build: remove the two hero buttons on Terminanfrage and Behoerdenrabatt (R37, swe-2-max)",
+   "events": [
+    [
+     1793019090.035223,
+     1793020116.578727,
+     "M2 build: remove the two hero buttons on Terminanfrage and Behoerdenrabatt (R37, swe-2-max)"
+    ],
+    [
+     1793015414.865267,
+     1793016096.755639,
+     "J3 repair 1: map caption row covered by the texture layer at 390 px (DE)"
+    ],
+    [
+     1793010645.097821,
+     1793013784.073626,
+     "J3 build: Referenzen sharp tiled texture background (R29, swe-2-max)"
+    ]
+   ]
+  },
+  {
+   "name": "tanjiro",
+   "model": "deepseek-v4.1-flash",
+   "provider": "opencode-go",
+   "host": "Mac",
+   "state": "warm",
+   "last_active": 1793021006.122119,
+   "sessions_24h": 6,
+   "calls_24h": 233,
+   "tokens_24h": 20755330,
+   "current_title": "M1 build: home hero padding cut, 01/02 step cards and CNC sentence gone, 2019 claim once (R35,…",
+   "events": [
+    [
+     1793020958.018518,
+     1793021006.122119,
+     "M1 build: home hero padding cut, 01/02 step cards and CNC sentence gone, 2019 claim once (R35,…"
+    ],
+    [
+     1793017765.9227362,
+     1793018662.724849,
+     "Hygiene: absolute Mac paths in public/ manifests and .glb files"
+    ],
+    [
+     1793013908.828928,
+     1793013991.405987,
+     "J2 repair R1+R2: pick-up page appointment button points to itself (verify t_9486373b) #3"
+    ],
+    [
+     1793013561.9975722,
+     1793013965.5495548,
+     "J2 repair R1+R2: pick-up page appointment button points to itself (verify t_9486373b) #2"
+    ],
+    [
+     1793013361.268045,
+     1793013527.015074,
+     "J2 repair R1+R2: pick-up page appointment button points to itself (verify t_9486373b)"
+    ],
+    [
+     1793010645.4350789,
+     1793012284.095236,
+     "J2 build: Terminanfrage page DE+EN, all internal links (R28, swe-2-max)"
+    ]
+   ]
+  },
+  {
+   "name": "yamato",
+   "model": "gpt-6-astra",
+   "provider": "openai-codex",
+   "host": "Linux",
+   "state": "active",
+   "last_active": 1793021253,
+   "sessions_24h": 2,
+   "calls_24h": 9,
+   "tokens_24h": 51000,
+   "current_title": "Hud v5 D3 repair 4: callcap expanded grid",
+   "events": []
+  }
+ ],
+ "totals": {
+  "bots": 19,
+  "active": 5,
+  "warm": 6,
+  "idle": 5,
+  "dormant": 3,
+  "sessions_24h": 67,
+  "calls_24h": 3927,
+  "tokens_24h": 548247501
+ }
+}
