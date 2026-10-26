@@ -795,10 +795,12 @@ Item {
                         id: nameText
                         text: line.modelData.kind === "row" ? line.modelData.member.name : ""
                         // 190 px holds the longest bot name in the roster; a
-                        // longer one elides here instead of pushing the task
-                        // text under the age column
+                        // longer one is cut here instead of pushing the task
+                        // text under the age column. No elide: the panel rule is
+                        // no dot or ellipsis character anywhere (card POPUP-POLISH).
                         width: Math.min(implicitWidth, 190)
-                        elide: Text.ElideRight
+                        clip: true
+                        elide: Text.ElideNone
                         color: Tokens.ink
                         font.family: Tokens.fontFamily
                         font.pixelSize: 16
@@ -813,7 +815,10 @@ Item {
                                  ? line.modelData.member.title : "no task on the board")
                               : ""
                         width: Math.max(60, line.width - 12 - nameText.width - 14 - 72)
-                        elide: Text.ElideRight
+                        // cut, not elided: a live board title runs 60 to 145
+                        // characters and an ellipsis would be a dot character
+                        clip: true
+                        elide: Text.ElideNone
                         color: Tokens.textCaption
                         font.family: Tokens.fontFamily
                         font.pixelSize: 16
@@ -978,9 +983,13 @@ Item {
     }
 
     // ---- footer legend ---------------------------------------------------
+    // Below the timeline band, not on top of it: the band is drawn at
+    // listTop + listHeight and is timelineH tall, and the footer legend once sat
+    // at the band's own top, overprinting "LAST 2H" and the tick labels by 91x14.
     Item {
         id: footer
-        y: root.listTop + root.listHeight
+        objectName: "footer"
+        y: root.listTop + root.listHeight + root.timelineH
         width: root.width
         height: root.footerH
         visible: !root.detailOpen

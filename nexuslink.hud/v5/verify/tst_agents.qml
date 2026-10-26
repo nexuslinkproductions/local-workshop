@@ -279,6 +279,30 @@ TestCase {
                "host word for the local card, got " + popup.rows[0].meta)
     }
 
+    // The popup must take the same face as the widget: both hosts down means
+    // "--" on both, never a popup that answers 0 for the box that says it has no
+    // feed (a review finding on card POPUP-POLISH).
+    function test_12_error_face_matches_the_widget() {
+        var a = load({ "ok": false, "reason": "local board unreadable" },
+                     { "ok": false, "reason": "ssh mac failed" })
+        widget.agents = a
+        popup.agents = a
+        wait(50)
+        compare(widget.isError, true)
+        compare(popup.feedError, true, "the popup must see the same error face")
+        compare(popup.countText(popup.heroCount), "--", "the numeral is not 0")
+        compare(popup.countText(popup.feedCount("blocked")), "--")
+
+        // one host down is not an error face on either surface
+        var b = load({}, { "ok": false, "reason": "ssh mac failed" })
+        widget.agents = b
+        popup.agents = b
+        wait(50)
+        compare(widget.isError, false)
+        compare(popup.feedError, false, "a live host keeps the numbers")
+        compare(popup.countText(popup.heroCount), String(popup.heroCount))
+    }
+
     // A popup opened before the first count read still says something it can
     // back up: the rows it has.
     function test_11_counts_fall_back_to_the_rows() {

@@ -509,6 +509,29 @@ TestCase {
         }
     }
 
+    // The footer legend sat at the timeline band's own top and overprinted
+    // "LAST 2H" and the tick labels by 91x14 px. The band and the footer are two
+    // stacked boxes; this holds their order.
+    function test_footer_clears_the_timeline_band() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        p.jobs = test.jobsFeed
+        p.detailOpen = false
+        wait(900)
+        var band = findChild(p, "timeline")
+        var foot = findChild(p, "footer")
+        verify(band !== null, "no timeline band")
+        verify(foot !== null, "no footer block")
+        var by = band.mapToItem(p, 0, 0).y
+        var fy = foot.mapToItem(p, 0, 0).y
+        verify(fy >= by + band.height - 1,
+               "the footer starts at " + fy + " but the timeline band ends at "
+               + (by + band.height) + ": the legend overprints the band")
+        verify(fy + foot.height <= p.panelH + 1,
+               "the footer runs past the panel: " + (fy + foot.height) + " > " + p.panelH)
+    }
+
     // Marcel's rule: dots belong to the knot only. The rest form used to draw a
     // 15 pitch diamond lattice of ~450 dots. It must be a numeral plus short
     // text plus thin bars: no round mark anywhere in the widget.

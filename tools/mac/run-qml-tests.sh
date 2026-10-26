@@ -74,7 +74,8 @@ printf 'import "file://%s"\n%s {\n}\n' "$(dirname -- "$adapter")" "$(basename --
 # tst_crew_expanded retired with the s12 token panel it described (card
 # t_73c2dc9f): the crew view is now the v3 list, held by tst_crew_list, and the
 # popup it opens is the shared component held by tst_job_detail.
-suites=(tst_input_clicks tst_popup_stable tst_explorer tst_crew_list tst_crew_keys tst_job_detail tst_launcher_hover
+suites=(tst_input_clicks tst_popup_stable tst_explorer tst_crew_list tst_crew_keys tst_agents
+        tst_job_detail tst_launcher_hover
         tst_launcher_magnify tst_launcher_symmetry tst_fileops tst_corner_controls
         tst_gamemode tst_knot_mark)
 [ "$#" -gt 0 ] && suites=("$@")

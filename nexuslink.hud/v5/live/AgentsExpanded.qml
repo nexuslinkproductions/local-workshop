@@ -106,6 +106,25 @@ Item {
         return root.buckets[tab] !== undefined ? root.buckets[tab].length : 0
     }
     readonly property int heroCount: root.feedCount(root.tab)
+    // Same face as the widget (AgentsWidget.isError): with every host down the
+    // widget's numeral is "--", so the popup must not answer 0 for the same
+    // feed. Rows still fall back to whatever the jobs list has.
+    readonly property bool feedError: {
+        var b = root.agents ? root.agents.byHost : null
+        if (b && typeof b === "object") {
+            for (var k in b) {
+                var o = b[k]
+                if (o && (String(o.state) === "fresh" || String(o.state) === "stale"))
+                    return false
+            }
+            return true
+        }
+        var st = root.agents ? String(root.agents.status || "") : ""
+        return st !== "fresh" && st !== "stale"
+    }
+    function countText(n) {
+        return root.feedError ? "--" : String(n)
+    }
     readonly property var rows: {
         var out = []
         for (var i = 0; i < Math.min(root.total, root.maxRows); i++) {
@@ -221,7 +240,7 @@ Item {
         x: root.gut
         y: 30
         visible: !root.detailOpen
-        text: String(root.heroCount)
+        text: root.countText(root.heroCount)
         color: Tokens.white
         font.family: Tokens.fontFamily
         font.pixelSize: 68
@@ -282,7 +301,7 @@ Item {
                 Text {
                     id: tabLabel
                     text: String(tabItem.modelData).toUpperCase() + " "
-                          + root.feedCount(tabItem.modelData)
+                          + root.countText(root.feedCount(tabItem.modelData))
                     color: tabItem.open ? Tokens.ink : Tokens.textDim
                     font.family: Tokens.fontFamily
                     font.pixelSize: 18
@@ -348,7 +367,8 @@ Item {
         Text {
             x: root.gut
             y: 14
-            text: root.moreLine !== "" ? root.moreLine : (root.heroCount + " " + root.tab)
+            text: root.moreLine !== "" ? root.moreLine
+                                       : (root.countText(root.heroCount) + " " + root.tab)
             color: Tokens.textDim
             font.family: Tokens.fontFamily
             font.pixelSize: 16
