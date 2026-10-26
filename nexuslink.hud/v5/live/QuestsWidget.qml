@@ -339,7 +339,7 @@ WidgetBase {
             lineP: root.lineP
             paused: root.effPaused && root.shown
             breath: root.pipBreath
-            iconsLit: root.hovered
+            iconsLit: root.pointerInside
         }
 
         QuestFace {
