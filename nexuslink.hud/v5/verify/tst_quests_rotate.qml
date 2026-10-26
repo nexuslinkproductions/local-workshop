@@ -322,4 +322,37 @@ TestCase {
                     + " frozen, running animations 0, rotT advanced "
                     + (quests.rotT - rt0).toFixed(2) + " s on the deck clock")
     }
+
+    function test_10_no_transparent_cells() {
+        // The seam's one coverage rule: every cell resolves to a texture
+        // sample at every eased step — the picked layer's texcoord stays
+        // inside [0, 1]. An out-of-range kill comes out vec4(0.0), which is
+        // not a blend under blending: it is a transparent hole to the deck.
+        // Sweeps eased 0..1 in 21 steps over all 52 x 19 cells through the
+        // same mirror the shader shares (linear steps across the 900 ms
+        // window; the bezier is symmetric so step 10 lands eased 0.5).
+        // rotT is tick minus the paused time the earlier cases left behind,
+        // so aim at the rotation window through the offset, not at tick.
+        var off = quests.tick - quests.rotT
+        var counts = []
+        var easeds = []
+        var bad = 0
+        for (var s = 0; s <= 20; s++) {
+            quests.tick = off + 45.0 + s * (0.9 / 20)
+            var n = 0
+            for (var c = 0; c < quests.cellCols; c++) {
+                for (var r = 0; r < quests.cellRows; r++) {
+                    if (!quests.cellCovered(c, r))
+                        n++
+                }
+            }
+            counts.push(n)
+            easeds.push(quests.transitionEased.toFixed(2))
+            bad += n
+        }
+        console.log("QUESTS coverage: eased " + easeds.join(" "))
+        console.log("QUESTS coverage: uncovered cells per step "
+                    + "(" + quests.cellTotal + " cells): " + counts.join(" "))
+        compare(bad, 0, "every cell resolves to a covered sample at every eased step")
+    }
 }

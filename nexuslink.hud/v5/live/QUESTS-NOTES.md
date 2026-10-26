@@ -48,6 +48,11 @@ QML as `cellThreshold` / `cellIsNew`, so `tst_quests_rotate.qml` asserts what
 the shader draws. At progress 0 or 1 the effect is hidden and the plain card
 item is drawn, so idle shader cost is zero.
 
+The seam's composited look is verified on Linux (GL); the Mac harness
+verifies the cell math, the uniform wiring and the idle freeze, because the
+software backend draws no ShaderEffect and grabToImage returns nothing under
+rhi on this host.
+
 Rebuild after editing the source:
 
     tools/qsb.sh nexuslink.hud/v5/live/shaders/quests-pixels.frag \

@@ -157,6 +157,20 @@ WidgetBase {
     function cellIsNew(cx, cy) {
         return root.transitionEased >= root.cellThreshold(cx, cy)
     }
+    // Which layer the shader resolves the cell to: "old" | "new" | "none",
+    // the same decision as main() in quests-pixels.frag. The .frag clamps
+    // the picked layer's texcoord into [0, 1] on both axes, so the cell
+    // always resolves to its picked layer's sample; "none" names the
+    // out-of-range kill the clamp replaced (transparent under blending).
+    function cellSource(cx, cy) {
+        return root.cellIsNew(cx, cy) ? "new" : "old"
+    }
+    // True when the cell's sampled texcoord stays inside [0, 1] — the clamp
+    // covers every cell at every eased step; a cell only loses coverage if
+    // the shader regains an uncovered path.
+    function cellCovered(cx, cy) {
+        return root.cellSource(cx, cy) !== "none"
+    }
 
     // ---- the typed name --------------------------------------------------------
     // Character count is a function of the slot clock: 0 when the quest opens,

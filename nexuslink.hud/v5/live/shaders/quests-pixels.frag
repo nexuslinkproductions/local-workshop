@@ -11,6 +11,13 @@
 // (col + hash(col, row, seed)) / cols, the same function the QML side exposes
 // as cellThreshold/cellIsNew so the test sees what the shader draws.
 //
+// A cell always resolves to a covered sample: the picked layer's texcoord is
+// clamped into [0, 1] on both axes instead of killing out-of-range samples.
+// The kill was a transparent hole under blending — at eased 0.5 the whole
+// grid was out of range and the deck showed through the entire card. The
+// clamp smears the outermost texel at the card border instead; the QML side
+// exposes the same decision as cellSource/cellCovered.
+//
 // Only run while 0 < p < 1 (QuestsWidget hides the effect at rest, so the idle
 // cost of this file is zero). Baked by tools/qsb.sh into quests-pixels.frag.qsb.
 
@@ -44,11 +51,11 @@ void main() {
     vec2 tuv;
     vec4 col;
     if (isNew) {
-        tuv = vec2(uv.x - slide.y / size.x, uv.y);
-        col = (tuv.x < 0.0 || tuv.x > 1.0) ? vec4(0.0) : texture(srcNew, tuv);
+        tuv = clamp(vec2(uv.x - slide.y / size.x, uv.y), 0.0, 1.0);
+        col = texture(srcNew, tuv);
     } else {
-        tuv = vec2(uv.x - slide.x / size.x, uv.y);
-        col = (tuv.x < 0.0 || tuv.x > 1.0) ? vec4(0.0) : texture(srcOld, tuv);
+        tuv = clamp(vec2(uv.x - slide.x / size.x, uv.y), 0.0, 1.0);
+        col = texture(srcOld, tuv);
     }
     fragColor = col * qt_Opacity;
 }
