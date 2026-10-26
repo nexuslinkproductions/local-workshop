@@ -237,6 +237,34 @@ TestCase {
         tryCompare(win.closeSpyRef, "count", 1, 1000)
     }
 
+    // The user path: a click on a row, not a call to openJob. Without this the
+    // popup could be unreachable on the deck and every other case would still
+    // pass.
+    function test_row_click_opens_the_popup() {
+        test.loadFixtures()
+        verify(deckLoader.item !== null, "deck did not load")
+        var deck = deckLoader.item
+        deck.crew = test.crewFeed
+        deck.jobs = test.jobsFeed
+        deck.view = "crew"
+        var panel = deck.crewPanelItem
+        verify(panel !== null, "no crew panel")
+        tryCompare(panel, "memberCount", test.crewFeed.bots.length, 2000)
+        compare(panel.detailOpen, false)
+        var rowY = -1
+        for (var i = 0; i < panel.listModel.length; i++) {
+            if (panel.listModel[i].kind === "row") {
+                rowY = panel.listModel[i].y
+                break
+            }
+        }
+        verify(rowY >= 0, "no row in the list")
+        mouseClick(panel, 260, panel.listTop + rowY + 23)
+        tryCompare(panel, "detailOpen", true, 2000)
+        verify(panel.selectedJob.title !== "", "the popup must open with a job")
+        deck.view = ""
+    }
+
     function test_transform_contract() {
         test.loadFixtures()
         var p = win.panelRef
@@ -292,6 +320,11 @@ TestCase {
         var deck = deckLoader.item
         deck.crew = test.crewFeed
         deck.jobs = test.jobsFeed
+        // each case leaves the deck as it found it, so this does not depend on
+        // which case ran before it
+        deck.view = ""
+        deckLoader.visible = true
+        wait(80)
         compare(deck.view, "", "deck starts at rest")
         mouseClick(deck.crewWidget)
         tryCompare(deck, "view", "crew", 2000)
