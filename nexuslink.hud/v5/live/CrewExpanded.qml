@@ -980,7 +980,7 @@ Item {
     // ---- footer legend ---------------------------------------------------
     Item {
         id: footer
-        y: root.listTop + root.listHeight
+        y: root.listTop + root.listHeight + root.timelineH
         width: root.width
         height: root.footerH
         visible: !root.detailOpen
