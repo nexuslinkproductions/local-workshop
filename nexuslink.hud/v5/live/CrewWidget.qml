@@ -297,7 +297,7 @@ WidgetBase {
         Text {
             id: label
             x: 0
-            y: 345
+            y: 338
             width: root.textRight
             horizontalAlignment: Text.AlignRight
             text: qsTr("CREW")

@@ -70,7 +70,7 @@ WidgetBase {
     readonly property real fanX: 175.9
     readonly property real fanY: 151.2
     readonly property real textRight: 80.9
-    readonly property real labelY: 98
+    readonly property real labelY: 90
     readonly property real valueY: 115
     readonly property real battR: 4.62     // s10 dr 4.2 x 1.1
     readonly property real loadLitR: 3.74  // s10 dr 3.4 x 1.1

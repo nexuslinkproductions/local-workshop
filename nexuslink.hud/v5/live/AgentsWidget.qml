@@ -159,7 +159,7 @@ WidgetBase {
         Text {
             id: label
             x: root.leftX
-            y: 14
+            y: 4
             text: "AGENTS"
             color: Tokens.textLabel
             font.family: Tokens.fontFamily

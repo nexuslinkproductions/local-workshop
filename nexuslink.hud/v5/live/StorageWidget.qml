@@ -41,7 +41,7 @@ WidgetBase {
     readonly property real gridCx: 118.15
     readonly property real gridCy: 121.55
     readonly property real textX: 283.6
-    readonly property real labelY: 65.8
+    readonly property real labelY: 60.8
     readonly property real numY: 84.8
     readonly property real capY: 184.8
     readonly property real ageY: 211.8

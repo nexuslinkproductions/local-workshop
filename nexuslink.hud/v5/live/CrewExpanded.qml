@@ -442,8 +442,11 @@ Item {
         var last = m[m.length - 1]
         return last.y + (last.kind === "row" ? root.rowH : root.idleH)
     }
-    // The viewport: as tall as the content, never taller than 8 rows.
-    readonly property int listHeight: Math.max(root.rowH,
+    // The viewport: as tall as the content, never taller than 8 rows, and
+    // never shorter than the role rail pinned at listTop beside it. With a
+    // short or empty lane the bands below used to move up under the rail,
+    // so UTILITY/VERIFIERS printed through LAST 2H.
+    readonly property int listHeight: Math.max(root.lanes.length * root.railRowH,
         Math.min(root.contentHeight, root.maxVisibleRows * root.rowH))
     readonly property int scrollMax: Math.max(0, root.contentHeight - root.listHeight)
     readonly property bool scrollable: root.scrollMax > 0
@@ -607,7 +610,7 @@ Item {
     Text {
         id: backText
         x: root.gut
-        y: 12
+        y: 4
         visible: !root.detailOpen
         text: "< CREW"
         color: Tokens.textLabel
