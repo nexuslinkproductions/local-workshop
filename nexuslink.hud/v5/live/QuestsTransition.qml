@@ -2,11 +2,12 @@ import QtQuick
 
 // QuestsTransition.qml - the quest seam, one shader per transition.
 //
-// Two card states in, one composited frame out. The shaders come from
-// gl-transitions (MIT) and are ported by tools/gltr-build.py, not by hand:
-// each file's body keeps its own contract, `vec4 transition(vec2 uv)` over
-// getFromColor / getToColor / progress, and the generator adds the Qt wrapper.
-// Adding a transition is one vendored .glsl plus one line in the generator.
+// Two card states in, one composited frame out. The shaders are the QUESTS-R6
+// digital set: six bodies written for this card and two vendored from
+// gl-transitions (MIT), all ported by tools/gltr-build.py, not by hand. Each
+// file keeps its own contract, `vec4 transition(vec2 uv)` over getFromColor /
+// getToColor / progress, and the generator adds the Qt wrapper. Adding a
+// transition is one .glsl in shaders/gltr/src plus one line in the generator.
 //
 // Contract, in words the widget can test:
 //   progress 0 -> every pixel shows oldItem (getFromColor)
@@ -16,10 +17,11 @@ import QtQuick
 // p = 0 and p = 1 in a real GL context and asserts the frame equals the layer
 // bit for bit. This item only wires the two textures and the one float.
 //
-// The r4 square dissolve is still selectable as "Pixels". Its pack reads more
-// uniforms than the ported ones (seed, cols, rows, size, slide), so this file
-// declares the union: Qt fills the uniforms a pack declares and ignores the
-// rest, which is why one ShaderEffect can serve both shapes without a switch.
+// The r4 square dissolve is no longer in the picker (Marcel, 2026-10-26: only
+// push/slide survives as a plain option). Its pack is still on disk and its
+// geometry still feeds the uniforms below, so the declarations stay as the
+// union the r4 pack needed; Qt fills the uniforms a pack declares and ignores
+// the rest, which is why one ShaderEffect serves every shape without a switch.
 //
 // Cost at rest is zero: the effect is hidden and the new card draws itself.
 Item {
@@ -28,7 +30,7 @@ Item {
     // ---- in -------------------------------------------------------------
     property Item oldItem: null
     property Item newItem: null
-    property string transition: "DirectionalEased"
+    property string transition: "ScanlineReveal"
     // 0 at the first frame of the seam, 1 at the last. Eased by the caller.
     property real progress: 1
     // True only while the seam runs. Drives visibility and the live grab.
@@ -46,8 +48,7 @@ Item {
     // A name with no pack would silently draw nothing, so the file for a name
     // is derived in one place and tst_quests_transition asserts every
     // selectable name has its pack on disk.
-    readonly property string shaderName: root.transition === "Pixels"
-                                         ? "quests-pixels" : "gltr/" + root.transition
+    readonly property string shaderName: "gltr/" + root.transition
     readonly property url shaderFile: Qt.resolvedUrl("shaders/" + root.shaderName + ".frag.qsb")
 
     // The old card is frozen at the moment the seam opens: a transition between
@@ -92,9 +93,7 @@ Item {
             property Item srcOld: texOld
             property Item srcNew: texNew
             property real progress: root.progress
-            // The r4 pack's uniform is named p, not progress. Same value, both
-            // names, so the legacy option is not silently pinned at 0.
-            property real p: root.progress
+            // r4 geometry, kept while the pixel pack is parked (QUESTS-NOTES).
             property real seed: root.seed
             property real cellPx: root.cellPx
             property real cols: root.cellCols

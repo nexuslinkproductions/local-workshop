@@ -541,8 +541,8 @@ TestCase {
         var tcode = codeLines(tc.responseText).join("\n")
         verify(tcode.indexOf("property real progress: root.progress") >= 0,
                "the shader's progress uniform is fed the seam's progress")
-        verify(tcode.indexOf("property real p: root.progress") >= 0,
-               "the r4 square dissolve's p uniform is fed the same value")
+        verify(tcode.indexOf('readonly property string shaderName: "gltr/" + root.transition') >= 0,
+               "every selectable name resolves into the gltr set, no legacy alias")
         var h = (5 * 7 + 3 * 13 + quests.seed * 31) * 0.618034
         h = h - Math.floor(h)
         var thQml = (1 - quests.cellScatter) * (5 / quests.cellCols) + quests.cellScatter * h

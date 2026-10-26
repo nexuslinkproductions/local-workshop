@@ -6,9 +6,10 @@ import "../kit"
 // QuestsPicker.qml - the transition picker, compact, inside the card.
 //
 // Marcel 2026-10-26: "make it customisable with a little settings button on
-// what transitions i want". So: nine names in two columns and a header strip
-// with the three switches. It fits in the 420 x 154 slot, so it opens no window
-// and covers no neighbour widget.
+// what transitions i want". So: nine names (the eight digital transitions plus
+// the plain Slide) in two columns, and a header strip with the three switches.
+// It fits in the 420 x 154 slot, so it opens no window and covers no neighbour
+// widget.
 //
 // Every name previews live: hovering one runs the seam for a second on the card
 // underneath. The preview clock is the deck tick (property `tick`), not a

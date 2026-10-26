@@ -187,13 +187,17 @@ Adding a transition: drop the .glsl in `src/`, add the name to `NAMES`, run
 `tools/gltr-build.py`, add the same name to `QuestsConfig.names`. The test then
 asserts its pack exists.
 
-Licenses: all eight vendored files carry `// License: MIT` in their own header
-(checked per file, not just the repo LICENSE). Upstream:
+Licenses, as of r6: the three vendored files (`Hexagonalize`, `GlitchDisplace`,
+`Slide`) carry `// License: MIT` in their own header, checked per file and not
+just against the repo LICENSE; the six written for this card are MIT too. One
+further upstream file, `GlitchMemories`, is vendored for the check and is not
+baked (see SOURCES.md). Upstream:
 https://github.com/gl-transitions/gl-transitions at 0efa1651.
 
 ## The picker
 
-Nine names in two columns, header chips for speed (slows 900 ms / normal 520 ms),
+Nine names in two columns (the eight digital candidates and Slide, in picker
+order), header chips for speed (slow 900 ms / normal 520 ms),
 cycle and shuffle. One tap picks and closes, two taps add or drop the name from
 the cycle set (acid dot), the chosen one carries the ice rail. Hovering a name
 runs one second of that transition on the card, off the deck tick (no Timer), and
@@ -206,7 +210,7 @@ writes it atomically (mkdir, temp file, rename; JSON travels as an argv, never
 through a shell string). Nothing is created until the first setting is changed.
 
 Validation is at the trust boundary: the file is external input, so an unknown
-transition name falls back to DirectionalEased, an unknown speed to slow, and a
+transition name falls back to ScanlineReveal, an unknown speed to slow, and a
 pick set of only unknown names keeps the default three.
 
 ## Numbers on this Mac

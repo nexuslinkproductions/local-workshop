@@ -6,15 +6,14 @@ import "../kit"
 
 // QuestsWidget.qml - rotating view of the quest pool.
 //
-// The seam (r5) is a pickable shader: eight transitions ported from
-// gl-transitions (MIT) by tools/gltr-build.py, plus r4's square dissolve kept
-// as one selectable option. Two card textures in, one progress float out
-// (QuestsTransition.qml). Marcel's default is the eased push, 900 ms, cubic
-// bezier [0.65, 0, 0.35, 1]; the picker on the card changes it and the choice
-// is stored in ~/.config/nexuslink/quests.json.
+// The seam (r6) is a pickable shader: the digital set, eight transitions plus a
+// plain Slide, all baked by tools/gltr-build.py. Two card textures in, one
+// progress float out (QuestsTransition.qml). The default is ScanlineReveal at
+// 900 ms on cubic bezier [0.65, 0, 0.35, 1]; the picker on the card changes it
+// and the choice is stored in ~/.config/nexuslink/quests.json.
 //
 // Marcel's defaults, each reversible (see QUESTS-NOTES.md):
-//   transition DirectionalEased (a push), slow 900 ms, bezier [0.65, 0, 0.35, 1]
+//   transition ScanlineReveal, slow 900 ms, bezier [0.65, 0, 0.35, 1]
 //   caret 2 px wide, 24 px tall, no block (r4's 14 x 32 block is gone)
 //   typing 38 ms per character, 1 Hz blink, holds solid 400 ms after the last
 //     character

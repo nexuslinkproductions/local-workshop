@@ -40,25 +40,29 @@ GLTR = os.path.join(ROOT, 'nexuslink.hud', 'v5', 'live', 'shaders', 'gltr')
 SRC = os.path.join(GLTR, 'src')
 
 # The picker's order, and the only files this script will bake. Adding a name
-# here plus its vendored .glsl is the whole cost of a ninth transition.
+# here plus its vendored .glsl is the whole cost of a tenth transition.
+#
+# Order is the picker's: the default first, then the two other recommendations,
+# then the rest of the digital set, then Slide (the plain push) last, because it
+# is an option and never the default.
 NAMES = [
-    'DirectionalEased',
-    'Directional',
-    'WipeLeft',
-    'WindowSlices',
-    'HorizontalOpen',
-    'CrossWarp',
-    'DirectionalWarp',
-    'SquaresWipe',
+    'ScanlineReveal',
+    'DataColumnWipe',
+    'LuminanceKey',
+    'RGBSplitTear',
+    'HologramFlicker',
+    'NoiseDissolve',
+    'Hexagonalize',
+    'GlitchDisplace',
+    'Slide',
 ]
 
-# Baked parameter overrides. The two push transitions default to a vertical
-# push (vec2(0, 1)); the card is 420 x 154 and the quest seam it replaces moved
-# horizontally (old out left, new in from the right), so direction (1, 0) keeps
-# that read: sampling at uv + progress * (1, 0) slides the content left.
+# Baked parameter overrides. Slide's body defaults to a vertical push
+# (vec2(0, 1)); the quest seam it replaces moved horizontally (old out left,
+# new in from the right), so direction (1, 0) keeps that read: sampling at
+# uv + progress * (1, 0) slides the content left.
 BAKED = {
-    'DirectionalEased': {'direction': 'vec2(1.0, 0.0)'},
-    'Directional': {'direction': 'vec2(1.0, 0.0)'},
+    'Slide': {'direction': 'vec2(1.0, 0.0)'},
 }
 
 UNIFORM_DEFAULT = re.compile(
@@ -84,6 +88,11 @@ layout(binding = 2) uniform sampler2D srcNew;
 // globals. That is what lets a gl-transitions body read `progress` verbatim.
 vec4 getFromColor(vec2 uv) { return texture(srcOld, uv); }
 vec4 getToColor(vec2 uv) { return texture(srcNew, uv); }
+
+// The card's aspect, which gl-transitions' own wrapper supplies as `ratio`:
+// Hexagonalize reads it to keep its grid square in screen space. 420 x 154
+// room px, the quest slot.
+const float ratio = 2.7272727;
 """
 
 ES_PROLOGUE = """\
@@ -98,6 +107,10 @@ uniform float qt_Opacity;
 
 vec4 getFromColor(vec2 uv) { return texture2D(srcOld, uv); }
 vec4 getToColor(vec2 uv) { return texture2D(srcNew, uv); }
+
+// Same aspect as the Qt wrapper: the preview canvas is the same 420 x 154 at
+// 2x, so a body that reads `ratio` lays out identically in both.
+const float ratio = 2.7272727;
 """
 
 
@@ -127,6 +140,13 @@ def bake_params(name, body):
         m = UNIFORM_DEFAULT.match(line)
         if m:
             value = over.get(m.group('name'), m.group('value'))
+            # GLSL 440 converts a bare integer to a float const on assignment,
+            # GLSL ES 100 does not ("cannot convert from const int to const
+            # highp float"). Hexagonalize declares `uniform float
+            # horizontalHexagons; // = 20`, so the decimal is added here and
+            # both wrappers get the same source.
+            if m.group('type') == 'float' and re.fullmatch(r'-?[0-9]+', value):
+                value = value + '.0'
             out.append('const %s %s = %s;' % (m.group('type'), m.group('name'), value))
             baked += 1
         else:

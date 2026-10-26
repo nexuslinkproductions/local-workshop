@@ -19,14 +19,18 @@ QtObject {
     id: root
 
     // ---- the shipped set, in picker order -------------------------------
-    // gltr names first (tools/gltr-build.py --list), then the r4 square
-    // dissolve kept as a selectable option.
+    // Exactly tools/gltr-build.py --list, in that order: the default first,
+    // then the two other recommendations, then the rest of the digital set,
+    // and Slide (a plain push) last. Slide is an option, never the default.
     readonly property var names: [
-        "DirectionalEased", "Directional", "WipeLeft", "WindowSlices",
-        "HorizontalOpen", "CrossWarp", "DirectionalWarp", "SquaresWipe",
-        "Pixels"
+        "ScanlineReveal", "DataColumnWipe", "LuminanceKey", "RGBSplitTear",
+        "HologramFlicker", "NoiseDissolve", "Hexagonalize", "GlitchDisplace",
+        "Slide"
     ]
-    readonly property string defaultTransition: "DirectionalEased"
+    // Marcel 2026-10-26: digital transitions, not editorial page turns. The
+    // scanline reveal is the calmest of the set and the only one whose reveal
+    // order is legible on a single still: it is the default.
+    readonly property string defaultTransition: "ScanlineReveal"
     // Slow is Marcel's default: 900 ms on Motion.curveInOut. Normal is the r3
     // ceiling for a seam (under 700 ms).
     readonly property real slowS: 0.9
