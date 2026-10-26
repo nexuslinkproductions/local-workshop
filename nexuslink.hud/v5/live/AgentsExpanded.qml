@@ -110,13 +110,25 @@ Item {
         var out = []
         for (var i = 0; i < Math.min(root.total, root.maxRows); i++) {
             var j = root.rowsAll[i]
-            // host word first, then who holds it, then the one thing to do next
-            // (the blocked reason, else the state line)
+            // host word first, then who holds it, then what it is doing:
+            // the newest non-empty event text from the feed, else `next`,
+            // else the literal "no update". Never the "started 15m ago" line
+            // dressed up as an event.
             var meta = (root.str(j.host) !== "" ? root.str(j.host) : "")
                        + (root.str(j.assignee) !== "" ? "  " + root.str(j.assignee) : "")
-            var next = root.str(j.next) !== "" ? root.str(j.next) : root.str(j.sub)
-            if (next !== "")
-                meta += "  " + next
+            var field = ""
+            if (Array.isArray(j.events)) {
+                for (var e = 0; e < j.events.length; e++) {
+                    var t = root.str(j.events[e] && j.events[e].text)
+                    if (t !== "") {
+                        field = t
+                        break
+                    }
+                }
+            }
+            if (field === "")
+                field = root.str(j.next) !== "" ? root.str(j.next) : "no update"
+            meta += (meta !== "" ? "  " : "") + field
             out.push({
                 "id": root.str(j.id),
                 "title": root.str(j.title),

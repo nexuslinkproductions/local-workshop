@@ -378,6 +378,7 @@ Item {
             hold: root.focusActive
             phase: 5.6
             agents: root.agents
+            jobs: root.jobs
             // the Find results panel opens over this band
             opacity: root.findOpen ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }

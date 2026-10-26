@@ -128,16 +128,15 @@ TestCase {
         wait(50)
         compare(widget.isError, false, "one live host is not the error face")
         compare(widget.dimmed, 1.0, "one live host keeps the box bright")
-        compare(widget.hostOpacity("mac"), 0.45, "the dead host dims to 45 percent")
-        compare(widget.hostOpacity("linux"), 1.0)
-        compare(widget.staleNote, "M stale 1h")
+        compare(widget.hostState("mac"), "error", "the dead host reads error")
+        compare(widget.hostState("linux"), "fresh", "the live host stays fresh")
 
         var t = textsOf(widget)
         verify(t.indexOf("5") >= 0, "the running sum is still drawn, got " + t)
-        verify(t.indexOf("1 blocked,") >= 0, "blocked line still drawn, got " + t)
-        verify(t.indexOf("2 waiting") >= 0, "waiting still drawn, got " + t)
-        verify(t.indexOf("L 2") >= 0, "the live host's mark, got " + t)
-        verify(t.indexOf("M 3") >= 0, "the dead host's last good count, got " + t)
+        verify(t.indexOf("nothing running") >= 0,
+               "no jobs wired: the empty face names itself, got " + t)
+        verify(t.indexOf("1 blocked,") < 0,
+               "the old counts line is gone from the face, got " + t)
     }
 
     // ---- 3. both hosts quiet ----------------------------------------------
@@ -153,8 +152,8 @@ TestCase {
         widget.agents = a
         wait(50)
         compare(widget.isError, false, "a quiet board is not a dead one")
-        compare(widget.hostOpacity("linux"), 0.45, "a stale mark steps back")
-        compare(widget.staleNote, "M stale 3d", "the age token names the older host")
+        compare(widget.hostState("linux"), "stale", "the quiet host reads stale")
+        compare(widget.hostState("mac"), "stale", "and so does the older one")
     }
 
     // ---- 4. unreadable ----------------------------------------------------
@@ -177,34 +176,41 @@ TestCase {
         var t = textsOf(widget)
         verify(t.indexOf("--") >= 0, "count replaced by -- when both are down, got " + t)
         verify(t.indexOf("source error") >= 0, "source error line, got " + t)
-        compare(widget.dotCount, 0, "no dots on error")
         compare(widget.dimmed, 0.45, "both hosts down: the box steps back")
     }
 
-    // ---- 6. the widget draws the sums and both marks ----------------------
+    // ---- 6. the widget draws the numeral and its job lines ----------------
     function test_06_widget_text() {
         widget.agents = load({ "running": 2, "blocked": 1, "waiting": 1 },
                              { "running": 4, "ready": 1, "blocked": 5, "waiting": 2 })
+        widget.jobs = ({ "jobs": [
+            { "id": "j1", "title": "Alpha bravo charlie", "state": "running",
+              "host": "Linux", "assignee": "neji", "age_s": 60 },
+            { "id": "j2", "title": "Delta echo foxtrot", "state": "running",
+              "host": "Mac", "assignee": "levi", "age_s": 300 }
+        ] })
         wait(50)
         var t = textsOf(widget)
         verify(t.indexOf("6") >= 0, "numeral is the running sum, got " + t)
-        verify(t.indexOf("6 blocked,") >= 0, "blocked sum drawn, got " + t)
-        verify(t.indexOf("3 waiting") >= 0, "waiting sum drawn, got " + t)
-        verify(t.indexOf("L 2") >= 0, "L mark drawn, got " + t)
-        verify(t.indexOf("M 4") >= 0, "M mark drawn, got " + t)
-        compare(widget.dotCount, 6, "one dot per running task")
-        compare(widget.staleNote, "", "no age token while both hosts are fresh")
+        compare(widget.briefRows.length, 2, "one line per running job")
+        verify(t.indexOf("Linux 1m") >= 0, "job line carries host and age, got " + t)
+        verify(t.indexOf("Mac 5m") >= 0, "the Mac job's line, got " + t)
+        verify(t.indexOf("6 blocked,") < 0, "the counts line is gone, got " + t)
+        verify(t.indexOf("L 2") < 0, "the host marks live in the popup, got " + t)
     }
 
     // ---- 7. the old single board object still renders ----------------------
     function test_07_hostless_object_still_renders() {
         widget.agents = ({ "status": "fresh", "running": 3, "blocked": 2, "waiting": 4, "ageS": 0 })
+        widget.jobs = ({})
         wait(50)
         compare(widget.isError, false)
         compare(widget.anyHost, false, "no per host data")
         var t = textsOf(widget)
         verify(t.indexOf("3") >= 0, "the old shape still shows its count, got " + t)
-        verify(t.indexOf("2 blocked,") >= 0, "and its status line, got " + t)
+        verify(t.indexOf("nothing running") >= 0,
+               "no job rows to list, got " + t)
+        verify(t.indexOf("2 blocked,") < 0, "the old status line is gone, got " + t)
     }
 
     // ---- 8. the exact line the script prints with a cached Mac sample -----------
