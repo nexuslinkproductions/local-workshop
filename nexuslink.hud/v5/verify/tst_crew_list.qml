@@ -254,12 +254,17 @@ TestCase {
         p.jobs = test.jobsFeed
         p.expandedRoles = []
         p.detailOpen = false
-        // the fixture's running card belongs to a bot named levi
+        // the bot whose board card carries a package path: whichever bot the
+        // board moved to, the merge has to find it by assignee
         var target = null
-        for (var i = 0; i < p.members.length; i++)
-            if (p.members[i].name === "levi")
+        for (var i = 0; i < p.members.length; i++) {
+            var candidate = p.jobForBot(p.members[i].bot)
+            if (candidate.jobPath !== "") {
                 target = p.members[i]
-        verify(target !== null, "no levi in the fixture")
+                break
+            }
+        }
+        verify(target !== null, "no crew row has a board card in the fixture")
         p.openJob(target)
         tryCompare(p, "detailOpen", true, 1000)
         var job = p.selectedJob

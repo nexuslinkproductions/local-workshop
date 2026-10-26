@@ -109,12 +109,22 @@ def blocked_reason(payload):
         data = json.loads(text)
     except ValueError:
         return text
-    if isinstance(data, dict):
+    return one_line(flatten(data), NEXT_CAP)
+
+
+def flatten(value):
+    """Every leaf as text, no Python repr: a nested payload must read as a
+    sentence, not as {'why': 'nested', 'code': 7} in the popup."""
+    if isinstance(value, dict):
         for key in ("reason", "why", "message", "note", "summary"):
-            if data.get(key):
-                return one_line(data[key], NEXT_CAP)
-        return one_line(" ".join(str(v) for v in data.values() if v), NEXT_CAP)
-    return one_line(str(data), NEXT_CAP)
+            if value.get(key):
+                return flatten(value[key])
+        return " ".join(flatten(v) for v in value.values() if v not in (None, ""))
+    if isinstance(value, (list, tuple)):
+        return " ".join(flatten(v) for v in value if v not in (None, ""))
+    if value is None:
+        return ""
+    return str(value)
 
 
 def main():

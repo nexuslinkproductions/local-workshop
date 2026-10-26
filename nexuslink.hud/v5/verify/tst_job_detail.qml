@@ -110,6 +110,11 @@ TestCase {
         for (i = 0; i < d.events.length; i++) {
             var line = d.eventLine(d.events[i])
             verify(line.indexOf("unknown") < 0, "event time not read: " + line)
+            // the event text must be a sentence: a raw payload that reaches the
+            // popup starts with a brace or a bracket
+            var body = String(d.events[i].text)
+            verify(body.charAt(0) !== "{" && body.charAt(0) !== "[",
+                   "raw payload in an event line: " + body)
         }
         compare(d.commits.length, Math.min(3, job.commits.length), "commits capped at 3")
     }

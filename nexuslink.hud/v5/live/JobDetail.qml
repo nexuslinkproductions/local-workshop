@@ -95,9 +95,8 @@ Item {
         if (!e || typeof e !== "object")
             return ""
         // the feed writes ts (seconds); an event without one falls back to age_s
-        var age = (e.ts !== undefined && e.ts !== null)
-                ? Math.max(0, Date.now() / 1000 - root.num(e.ts, 0))
-                : root.num(e.age_s, -1)
+        var ts = root.num(e.ts, 0)
+        var age = ts > 0 ? Math.max(0, Date.now() / 1000 - ts) : root.num(e.age_s, -1)
         var when = root.words(age)
         var kind = root.str(e.kind)
         var text = root.str(e.text)

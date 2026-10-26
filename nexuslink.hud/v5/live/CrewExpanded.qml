@@ -97,12 +97,13 @@ Item {
     // the tick out of the layout chain: the list no longer rebuilds 24 times a
     // second while the panel is open.
     readonly property real nowS: {
-        // reads the snapshot stamp only so the binding re-evaluates when a new
-        // crew.json arrives, then returns the wall clock: ages are true at every
-        // render and the deck tick stays out of the chain
-        var g = (root.crew && typeof root.crew === "object" && !Array.isArray(root.crew))
-              ? root.num(root.crew.generated, 0) : 0
-        return g >= 0 ? Date.now() / 1000 : Date.now() / 1000
+        // Reading the snapshot stamp is the point: it is the dependency that
+        // re-evaluates this binding when a new crew.json arrives. The value
+        // returned is the wall clock, so ages are true at every render and the
+        // deck tick (an uptime counter) never enters the chain.
+        var stamp = (root.crew && typeof root.crew === "object" && !Array.isArray(root.crew))
+                  ? root.num(root.crew.generated, 0) : 0
+        return stamp >= 0 ? Date.now() / 1000 : Date.now() / 1000
     }
     // Hosts are words, never letters: "Mac", "Linux".
     function hostWord(v) {
@@ -517,7 +518,9 @@ Item {
         height: root.listHeight
         // cross fade, not a cut: the list steps back exactly as fast as the
         // detail fades in, on the same curve
-        opacity: root.detailOpen ? Math.max(0, 1 - root.detailFade) : 1
+        // one value drives both directions: on open the list steps back as the
+        // detail arrives, on close it comes back as the detail leaves
+        opacity: Math.max(0, 1 - root.detailFade)
         visible: opacity > 0.01
 
         Repeater {
@@ -745,7 +748,8 @@ Item {
         objectName: "jobDetail"
         width: root.width
         height: root.detailH
-        visible: root.detailOpen
+        // stays mapped until the fade finishes, so a close is a fade and not a cut
+        visible: root.detailOpen || root.detailFade > 0.01
         // The live fade lives on detailFade, so a frozen morph (stills, the
         // frame strip) can read morphProgress directly and an animation still
         // running in the background cannot overwrite the frozen value.
