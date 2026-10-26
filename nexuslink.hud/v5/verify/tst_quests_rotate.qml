@@ -533,8 +533,16 @@ TestCase {
                    "return (1 - root.cellScatter) * (cx / root.cellCols) + root.cellScatter * h")
                >= 0,
                "QML cellThreshold holds the same scattered field")
-        verify(qcode.indexOf("property real p: root.transitionEased") >= 0,
-               "the seam's p uniform is fed the eased progress")
+        verify(qcode.indexOf("progress: root.seamProgress") >= 0,
+               "the seam is fed the eased progress")
+        var tc = new XMLHttpRequest()
+        tc.open("GET", Qt.resolvedUrl("../live/QuestsTransition.qml"), false)
+        tc.send()
+        var tcode = codeLines(tc.responseText).join("\n")
+        verify(tcode.indexOf("property real progress: root.progress") >= 0,
+               "the shader's progress uniform is fed the seam's progress")
+        verify(tcode.indexOf("property real p: root.progress") >= 0,
+               "the r4 square dissolve's p uniform is fed the same value")
         var h = (5 * 7 + 3 * 13 + quests.seed * 31) * 0.618034
         h = h - Math.floor(h)
         var thQml = (1 - quests.cellScatter) * (5 / quests.cellCols) + quests.cellScatter * h

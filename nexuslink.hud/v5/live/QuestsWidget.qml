@@ -4,18 +4,21 @@ import QtQuick
 import QtQuick.Shapes
 import "../kit"
 
-// QuestsWidget.qml - rotating view of the quest pool, the r3 option B sideswipe
-// re-edged: the seam is SQUARE PIXELS now. Hard edged square cells, no round
-// dots, no soft mask, no blur. The pixels dissolve the old quest out and the
-// new quest in, one ShaderEffect over the two card textures.
+// QuestsWidget.qml - rotating view of the quest pool.
+//
+// The seam (r5) is a pickable shader: eight transitions ported from
+// gl-transitions (MIT) by tools/gltr-build.py, plus r4's square dissolve kept
+// as one selectable option. Two card textures in, one progress float out
+// (QuestsTransition.qml). Marcel's default is the eased push, 900 ms, cubic
+// bezier [0.65, 0, 0.35, 1]; the picker on the card changes it and the choice
+// is stored in ~/.config/nexuslink/quests.json.
 //
 // Marcel's defaults, each reversible (see QUESTS-NOTES.md):
-//   pixel cell 8 px at 2560 wide        -> cellPx
-//   transition 900 ms, cubic bezier [0.65, 0, 0.35, 1] = Motion.curveInOut
-//   typing 38 ms per character, block cursor, 1 Hz blink (cursorBlinkS 0.5 s
-//     half period), stops blinking 400 ms after the last char then stays solid
-//   pixel order: seeded scattered sweep, one seed per run (seed, cellScatter)
-//   reduced motion: instant swap, no pixel dissolve
+//   transition DirectionalEased (a push), slow 900 ms, bezier [0.65, 0, 0.35, 1]
+//   caret 2 px wide, 24 px tall, no block (r4's 14 x 32 block is gone)
+//   typing 38 ms per character, 1 Hz blink, holds solid 400 ms after the last
+//     character
+//   reduced motion: instant swap, no seam
 //
 // Kept from r3 (hud-candidates/quests-r3/SPEC.md "The rotating view", src/glyphs.py):
 //   QUEST_ROTATE_S = 45, the 24 dot clock line under the card, pool order,
@@ -23,17 +26,16 @@ import "../kit"
 //   one quest and resets the clock, a resting cursor pauses the line, the empty
 //   pool shows the hollow pin, one tracked quest shows HELD instead of the line.
 //   No commit dots anywhere: `ahead` stays a data field, nothing draws it.
-//   The dissolve motion keeps r3's timing: the old card drifts left on
-//   quest.sideswipe's curve over the edge window, the new card's entry
-//   offset closes on quest.parallax's lag curve.
 //
 // One clock: `tick` from the deck (WidgetBase, 24 Hz). Rotation index, eased
-// transition progress and typed characters are all functions of it. No Timer,
-// no Canvas, no per frame JS geometry, no file reads. shown == false freezes
-// the clock in place and nothing runs; at rest the ShaderEffect is hidden and
-// only the plain card item is drawn, so idle shader cost is zero.
+// transition progress, typed characters and the picker's one second preview are
+// all functions of it. No Timer, no Canvas, no per frame JS geometry, no file
+// reads. shown == false freezes the clock in place and nothing runs; at rest the
+// seam is hidden and only the plain card item is drawn, so idle shader cost is
+// zero.
 //
-// Data in by property only: `pool` (r2 model, verify/fixtures/quests-pool.json).
+// Data in by property only: `pool` (r2 model, verify/fixtures/quests-pool.json)
+// and `config` (QuestsConfig.qml, nullable).
 WidgetBase {
     id: root
 
@@ -47,15 +49,28 @@ WidgetBase {
     property bool reducedMotion: false
     // One seed per run: the pixel shuffle is reproducible for a given value.
     property real seed: 7
+    // The settings object (QuestsConfig.qml). Null is a valid tree: the picks
+    // fall back to the shipped defaults, so a deck with no config file behaves
+    // exactly like the reviewed strip.
+    property var config: null
 
     // ---- r3 numbers --------------------------------------------------------
     readonly property real rotateS: 45.0
     readonly property int dotCount: 24
 
-    // ---- r4 numbers (Marcel's defaults) ------------------------------------
+    // ---- r4 numbers (the Pixels option only, now) --------------------------
     readonly property real cellPx: 8
     readonly property real cellScatter: 0.75
-    readonly property real transitionS: 0.9
+    // ---- r5 numbers --------------------------------------------------------
+    // 900 ms slow (Marcel's default), 520 ms normal, chosen in the picker and
+    // stored in ~/.config/nexuslink/quests.json. With no config object the
+    // widget keeps the slow default, which is what the strip reviews.
+    readonly property real idleTransitionS: 0.9
+    readonly property real transitionS: root.config ? root.config.transitionS : root.idleTransitionS
+    // The caret is a thin line now: 2 px wide (the default), as tall as the
+    // text. The r4 14 x 32 block is gone; 1 and 3 px are in the review sheet.
+    property real caretPx: 2
+    readonly property real caretHeightPx: 24
     readonly property real typeS: 0.038
     readonly property real cursorHoldS: 0.4
     readonly property real cursorBlinkS: 0.5
@@ -109,7 +124,7 @@ WidgetBase {
         root._rotAt = Math.max(0, (Math.floor(rt / root.rotateS) - 1) * root.rotateS)
         root._rotBase = root.tick
     }
-    onClicked: root.advance()
+    onClicked: root.pickerOpen ? root.closePicker() : root.advance()
 
     // ---- rotation -----------------------------------------------------------
     readonly property int rotStep: Math.max(0, Math.floor(root.rotT / root.rotateS))
@@ -120,9 +135,9 @@ WidgetBase {
     readonly property real slotT: Math.max(0, root.rotT - root.rotStep * root.rotateS)
     readonly property real lineP: Math.min(1, root.slotT / root.rotateS)
 
-    // ---- the pixel transition ------------------------------------------------
-    // The window is [boundary, boundary + 900 ms). Compare rotT against the
-    // window end, not slotT against 0.9: 45.9 - 45 rounds to 0.8999999999999986,
+    // ---- the seam ------------------------------------------------------------
+    // The window is [boundary, boundary + transitionS). Compare rotT against
+    // the window end, not slotT against 0: 45.9 - 45 rounds to 0.8999999999999986,
     // which would hold the seam open one frame too long at the exact boundary.
     readonly property bool hasPrev: root.mode === "rotate" && root.rotStep >= 1
     readonly property real transEnd: root.rotStep * root.rotateS + root.transitionS
@@ -131,9 +146,56 @@ WidgetBase {
     readonly property real transitionLinear: root.transitionOn
                                              ? Math.min(1, root.slotT / root.transitionS) : 1.0
     readonly property real transitionEased: root.transitionOn ? root.bezierY(root.transitionLinear) : 1.0
+
+    // Which transition this seam runs. The config owns the pick, the cycle set
+    // and the shuffle; the step index is the rotation step that just closed, so
+    // a cycle walks one entry per quest and a restart replays the same order.
+    readonly property string rotationTransition: root.config
+                                                 ? root.config.nameForStep(root.rotStep - 1)
+                                                 : "DirectionalEased"
+
+    // ---- the picker ----------------------------------------------------------
+    // A small settings button on the card opens it. No window, no timer: the
+    // one-second preview of a hovered name is a function of the deck tick, and
+    // the picker dims to 0.10 while it runs so the motion shows on the card.
+    property bool pickerOpen: false
+    property string previewName: ""
+    property real previewAt: 0
+    readonly property bool previewOn: root.shown && root.pickerOpen
+                                      && root.previewName !== "" && !root.reducedMotion
+    readonly property real previewLinear: root.previewOn
+                                          ? Math.min(1, (root.tick - root.previewAt) / 1.0) : 0
+    readonly property real previewEased: root.previewOn ? root.bezierY(root.previewLinear) : 0
+
+    function openPicker() {
+        root.pickerOpen = true
+        root.paused = true
+    }
+    function closePicker() {
+        root.pickerOpen = false
+        root.previewName = ""
+        root.paused = false
+    }
+    function previewTransition(name) {
+        if (name === root.previewName)
+            return
+        root.previewName = name
+        root.previewAt = root.tick
+    }
+
+    // The seam runs for a rotation change or for a picker preview, and reads
+    // the transition of whichever is driving it.
+    readonly property bool seamRunning: root.transitionOn || root.previewOn
+    readonly property real seamProgress: root.transitionOn ? root.transitionEased
+                                        : (root.previewOn ? root.previewEased : 1.0)
+    readonly property string seamName: root.previewOn ? root.previewName : root.rotationTransition
+
     // Aliases the test reads: at rest the ShaderEffect is hidden, idle cost zero.
     readonly property bool transitionActive: root.transitionOn
-    readonly property bool seamVisible: seam.visible
+    readonly property bool seamVisible: seam.running
+    // True only while the seam stack draws. At rest this must be false: a
+    // ShaderEffectSource left visible paints a stale texture over the card.
+    readonly property bool seamDrawing: seam.drawing
     readonly property Item pipItem: faceNew.pipItem
 
     // Dissolve geometry: the layers overlap, both stay inside the card for the
@@ -239,7 +301,7 @@ WidgetBase {
     readonly property real pipBreath: 1.0 + 0.05 * Math.sin(root.rotT * 2 * Math.PI / 5.5)
 
     // ---- faces -------------------------------------------------------------------
-    // faceNew is the live card at rest (shader hidden, zero cost). faceOld only
+    // faceNew is the live card at rest (seam hidden, zero cost). faceOld only
     // exists for the transition texture: hideSource keeps it off screen always.
     Item {
         id: slot
@@ -255,6 +317,8 @@ WidgetBase {
                  : (root.mode === "held" ? "1/1" : "")
             typedChars: root.typedCount
             cursorOn: root.cursorOn
+            caretPx: root.caretPx
+            caretHeightPx: root.caretHeightPx
             lineP: root.lineP
             paused: root.effPaused && root.shown
             breath: root.pipBreath
@@ -269,52 +333,76 @@ WidgetBase {
             tag: (root.prevIndex + 1) + "/" + root.count
             typedChars: 1000
             cursorOn: false
+            caretPx: root.caretPx
+            caretHeightPx: root.caretHeightPx
             lineP: root.lineP
             paused: false
             breath: 1.0
             iconsLit: false
         }
 
-        // Static during a transition: one grab when the seam opens, then still.
-        ShaderEffectSource {
-            id: texOld
-            sourceItem: faceOld
-            hideSource: true
-            live: false
-            width: slot.width
-            height: slot.height
-        }
-
-        // Live only while the seam runs, so the typing title shows through it.
-        ShaderEffectSource {
-            id: texNew
-            sourceItem: faceNew
-            hideSource: root.transitionOn
-            live: root.transitionOn
-            width: slot.width
-            height: slot.height
-        }
-
-        ShaderEffect {
+        // The seam: two card textures in, one ShaderEffect out. It owns its own
+        // ShaderEffectSources (the old grab frozen, the new one live) so the
+        // widget only says which card is old and which is new.
+        QuestsTransition {
             id: seam
             anchors.fill: parent
-            visible: root.transitionOn
-            blending: true
-            fragmentShader: Qt.resolvedUrl("shaders/quests-pixels.frag.qsb")
+            oldItem: faceOld
+            newItem: faceNew
+            transition: root.seamName
+            progress: root.seamProgress
+            running: root.seamRunning
+            seed: root.seed
+            slideOld: root.slideOldPx
+            slideNew: root.slideNewPx
+        }
 
-            property Item srcOld: texOld
-            property Item srcNew: texNew
-            property real p: root.transitionEased
-            property real seed: root.seed
-            property real cellPx: root.cellPx
-            property real cols: root.cellCols
-            property real rows: root.cellRows
-            property vector2d size: Qt.vector2d(width, height)
-            property vector2d slide: Qt.vector2d(root.slideOldPx, root.slideNewPx)
+        // The picker covers the card, and steps down to 0.10 while a name is
+        // previewed so the seam runs in plain sight.
+        QuestsPicker {
+            id: picker
+            anchors.fill: parent
+            visible: root.pickerOpen
+            opacity: root.previewOn ? 0.10 : 1.0
+            config: root.config
+            tick: root.tick
+            onPreviewRequested: function (name) { root.previewTransition(name) }
+            onPicked: root.closePicker()
+        }
+
+        // The settings button: two hairlines with offset square knobs, no round
+        // shapes. It sits above the picker so the same tap closes it again.
+        Item {
+            id: settingsButton
+            x: 368
+            y: 0
+            width: 22
+            height: 20
+            opacity: root.hovered ? 0.95 : 0.62
+
+            Rectangle { x: 2; y: 5; width: 18; height: 1.4; color: Tokens.ice }
+            Rectangle { x: 2; y: 12; width: 18; height: 1.4; color: Tokens.ice }
+            Rectangle {
+                x: settingsButton.width / 2 - 8
+                y: 2.5
+                width: 4
+                height: 6.5
+                color: root.pickerOpen ? Tokens.acid : Tokens.ice
+            }
+            Rectangle {
+                x: settingsButton.width / 2 + 3
+                y: 9.5
+                width: 4
+                height: 6.5
+                color: root.pickerOpen ? Tokens.acid : Tokens.ice
+            }
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: root.pickerOpen ? root.closePicker() : root.openPicker()
+            }
         }
     }
-
-    onTransitionOnChanged: if (root.transitionOn) texOld.scheduleUpdate()
 
     // ------------------------------------------------------------------ the face
     // One quest card: label line, pip, typed title, reason, next step, age
@@ -329,6 +417,10 @@ WidgetBase {
         property string tag: ""
         property int typedChars: 0
         property bool cursorOn: true
+        // The caret: a thin line, same height as the text. Set by the widget so
+        // the review sheet and the live card come from one number.
+        property real caretPx: 2
+        property real caretHeightPx: 24
         property real lineP: 0
         property bool paused: false
         property real breath: 1.0
@@ -356,6 +448,9 @@ WidgetBase {
                                      : face.lastH <= 48 ? 0.62
                                      : face.lastH <= 168 ? 0.42 : 0.28
         readonly property Item pipItem: pip
+        // The caret item itself, so the test can assert its weight and height
+        // instead of trusting a number in a comment.
+        readonly property Item caretItem: caret
 
         FontMetrics { id: fm30; font.family: Tokens.fontFamily; font.pixelSize: 30; font.weight: Tokens.weightMedium }
         FontMetrics { id: fm18; font.family: Tokens.fontFamily; font.pixelSize: 18; font.weight: Tokens.weightMedium }
@@ -491,12 +586,16 @@ WidgetBase {
                 font.weight: Tokens.weightMedium
                 font.letterSpacing: 0.3
             }
+            // The caret: a thin line, as tall as the type, steady after the last
+            // character. 2 px is the default; the r4 14 x 32 block is gone.
             Rectangle {
+                id: caret
                 visible: face.mode !== "empty" && face.titleText.length > 0 && face.cursorOn
-                width: 15
-                height: 26
+                width: face.caretPx
+                height: face.caretHeightPx
                 radius: 0
                 color: Tokens.ice
+                opacity: 0.9
                 anchors.verticalCenter: parent.verticalCenter
             }
         }

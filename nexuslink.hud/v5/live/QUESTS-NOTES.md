@@ -135,3 +135,104 @@ placed at the r3 rotating slot, `tick` bound to the deck tick.
 `reducedMotion == true`: `transitionOn` stays false, the seam never shows and
 `transitionEased` reads 1. The index still steps on the 45 s boundary, so the
 swap is instant at the change frame and rotation keeps its rhythm.
+
+
+# r5: pickable transitions, thin caret (2026-10-26)
+
+Marcel on r4: "the typing blue bar is too thick" and "the animation/pixelation
+part i dont like that yet, looks wonky ... make it customisable with a little
+settings button on what transitions i want".
+
+## The caret
+
+`caretPx` 2, `caretHeightPx` 24, both properties on the widget and set per
+`QuestFace`. The r4 block (15 x 26 drawn, 14 x 32 in the mockup) is gone;
+`tst_quests_transition` asserts the caret's real width and height and that no
+15 x 26 item is left in the tree. 1 and 3 px are in
+`hud-candidates/quests-r5/q5-caret.jpg`.
+
+## The seam
+
+`QuestsWidget` no longer owns a shader. It hands two card items and one float
+to `QuestsTransition.qml`, which owns both `ShaderEffectSource`s, the single
+`ShaderEffect`, and the rule that the whole stack is visible only while the seam
+runs. That rule is load bearing: a `ShaderEffectSource` draws its own texture, so
+a source left visible at rest paints a stale copy of the card over the live one.
+The still `verify/quests-r5-still.qml` showed it as doubled text (the previous
+quest bleeding through) and `seam.drawing` is now asserted false at rest.
+
+Progress 0 shows only the old card and 1 only the new. That half of the proof
+lives outside QML, in `hud-candidates/quests-r5/src/frames5.py`: it renders each
+shipped body at p = 0 and p = 1 in a real GL context and asserts the frame equals
+the source layer exactly (measured 0.000 mean abs difference on all eight). This
+host still cannot grab a ShaderEffect, so the QML suite proves the endpoints of
+the clock (`progress` exactly 0 on the first frame, 1 on the last) and the
+texture wiring, and the Python harness proves the pixels.
+
+## The shaders, and how to add a ninth
+
+    nexuslink.hud/v5/live/shaders/gltr/src/<Name>.glsl   vendored, MIT, headers kept
+    nexuslink.hud/v5/live/shaders/gltr/<Name>.frag        generated: Qt wrapper + body
+    nexuslink.hud/v5/live/shaders/gltr/<Name>.frag.qsb    baked pack
+    nexuslink.hud/v5/live/shaders/gltr/<Name>.es.frag     same body, GLSL ES, for previews
+
+`tools/gltr-build.py` is the lever. It reads the vendored source, turns each
+documented `uniform x y; // = value` into a `const` (the table `BAKED` overrides
+one where the card needs it, e.g. the push direction), wraps the body with the
+two samplers and the one `progress` float, and bakes the pack through the
+existing `tools/qsb.sh`. `--check` regenerates in memory and fails on any drift;
+`--list` prints the picker order.
+
+Adding a transition: drop the .glsl in `src/`, add the name to `NAMES`, run
+`tools/gltr-build.py`, add the same name to `QuestsConfig.names`. The test then
+asserts its pack exists.
+
+Licenses: all eight vendored files carry `// License: MIT` in their own header
+(checked per file, not just the repo LICENSE). Upstream:
+https://github.com/gl-transitions/gl-transitions at 0efa1651.
+
+## The picker
+
+Nine names in two columns, header chips for speed (slows 900 ms / normal 520 ms),
+cycle and shuffle. One tap picks and closes, two taps add or drop the name from
+the cycle set (acid dot), the chosen one carries the ice rail. Hovering a name
+runs one second of that transition on the card, off the deck tick (no Timer), and
+the panel drops to 0.10 opacity while it runs so the motion is visible.
+
+`QuestsConfig.qml` holds the model and the validation and imports no Quickshell,
+so the test harness drives it. `feeds/QuestsConfigShell.qml` is the disk half: one
+`FileView` watch on `~/.config/nexuslink/quests.json` and one `Process` that
+writes it atomically (mkdir, temp file, rename; JSON travels as an argv, never
+through a shell string). Nothing is created until the first setting is changed.
+
+Validation is at the trust boundary: the file is external input, so an unknown
+transition name falls back to DirectionalEased, an unknown speed to slow, and a
+pick set of only unknown names keeps the default three.
+
+## Numbers on this Mac
+
+    tst_quests_transition            11 passed, 0 failed, 45 ms
+    tst_quests_rotate                13 passed, 0 failed, 524 ms
+    tst_crew_expanded                13 passed, 0 failed, 388 ms
+    tst_corner_controls               8 passed, 0 failed, 5078 ms (rhi)
+    tst_easing_curves                 5 passed, 1 failed (identical on the base)
+    qmllint QuestsWidget / QuestsTransition / QuestsPicker / QuestsConfig   0
+    qmllint feeds/QuestsConfigShell  16, all the Quickshell-not-on-macOS class
+    tools/gltr-build.py --check      8 shaders clean
+    frames5.py endpoints             0.000 mean abs diff on all eight
+
+## Registration
+
+Unchanged from r4, plus the config:
+
+    QuestsWidget { pool: questsFeed.pool; tick: root.tick; reducedMotion: root.reducedMotion }
+
+The config object is optional: with `config: null` the widget uses the shipped
+defaults and the picker still opens, it just cannot persist. Wire it with
+
+    QuestsConfig {
+        id: questsCfg
+        saver: QuestsConfigShell { onLoaded: (text) => questsCfg.loadText(text) }
+    }
+
+in the same integrator-owned file that places the widget.
