@@ -105,6 +105,12 @@ TestCase {
         verify(blob.indexOf("LATEST COMMITS") >= 0, "commits label missing")
         verify(blob.indexOf("ACCEPTANCE") >= 0, "acceptance label missing")
         compare(d.events.length, Math.min(5, job.events.length), "events capped at 5")
+        // event times come from ts: the feed never writes age_s, so a line that
+        // says "unknown" means the reader is looking at the wrong key
+        for (i = 0; i < d.events.length; i++) {
+            var line = d.eventLine(d.events[i])
+            verify(line.indexOf("unknown") < 0, "event time not read: " + line)
+        }
         compare(d.commits.length, Math.min(3, job.commits.length), "commits capped at 3")
     }
 

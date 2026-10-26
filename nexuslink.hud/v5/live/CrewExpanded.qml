@@ -32,9 +32,9 @@ import "CrewRoles.js" as Roles
 //         card whose title matches its current_title. With no match the row
 //         still opens, with the bot's own facts and honest blanks.
 //
-// Cost: no Timer and no animation at rest. The layout model rebuilds only when
-// the feed signature changes (generated, a state flip, a title), so the deck's
-// 24 Hz tick does not reach this file.
+// Cost: no Timer, no animation at rest, and no dependency on the deck tick: the
+// ages come from the wall clock, so the layout model rebuilds only when the feed
+// itself changes (a new snapshot, a state flip, a title).
 Item {
     id: root
 
@@ -91,14 +91,18 @@ Item {
         var n = Number(v)
         return isFinite(n) ? n : d
     }
+    // Wall clock, never the deck tick: tick is a monotonic uptime counter
+    // (DeckView.qml), and adding it to the feed's `generated` made every age
+    // wrong by the deck's age. Reading Date.now() inside a binding also keeps
+    // the tick out of the layout chain: the list no longer rebuilds 24 times a
+    // second while the panel is open.
     readonly property real nowS: {
-        // tick is the deck clock. A still passes 0, so the feed's own
-        // `generated` is the clock then and the rows still age honestly.
+        // reads the snapshot stamp only so the binding re-evaluates when a new
+        // crew.json arrives, then returns the wall clock: ages are true at every
+        // render and the deck tick stays out of the chain
         var g = (root.crew && typeof root.crew === "object" && !Array.isArray(root.crew))
               ? root.num(root.crew.generated, 0) : 0
-        if (root.tick > 0)
-            return g > 0 ? g + Math.min(root.tick, 86400) : root.tick
-        return g > 0 ? g : Date.now() / 1000
+        return g >= 0 ? Date.now() / 1000 : Date.now() / 1000
     }
     // Hosts are words, never letters: "Mac", "Linux".
     function hostWord(v) {
@@ -511,7 +515,10 @@ Item {
         y: root.listTop
         width: root.width
         height: root.listHeight
-        visible: !root.detailOpen
+        // cross fade, not a cut: the list steps back exactly as fast as the
+        // detail fades in, on the same curve
+        opacity: root.detailOpen ? Math.max(0, 1 - root.detailFade) : 1
+        visible: opacity > 0.01
 
         Repeater {
             model: root.listModel
@@ -668,10 +675,9 @@ Item {
                     color: tick.index === 0 ? Tokens.acid : Tokens.white
                 }
                 Text {
-                    y: 18
-                    // newest tick labels to its left edge, the rest centre on
-                    // the tick, and every one is clamped so a long bot name
-                    // cannot run past the panel gutter
+                    // two rows of labels: three ticks inside two hours sit close
+                    // together, and one row of names overprinted at the right end
+                    y: tick.index === 0 ? 18 : 6
                     x: Math.min(tick.index === 0 ? 0 : -12,
                                 root.width - root.gut - tick.x - width)
                     text: tick.modelData.name + " " + tick.modelData.age

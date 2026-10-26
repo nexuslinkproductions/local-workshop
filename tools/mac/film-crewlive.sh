@@ -44,11 +44,14 @@ if [ ! -s "$png" ]; then
 fi
 
 cp "$png" "$out/crew-live-transform.png"
-# sips writes the JPEG at a quality that keeps 10 frames of text under 1 MB
-sips -s format jpeg -s formatOptions 72 "$png" --out "$out/crew-live-transform.jpg" >/dev/null 2>&1 \
-    || { echo "error: sips failed" >&2; exit 1; }
-
-bytes=$(wc -c < "$out/crew-live-transform.jpg" | tr -d ' ')
+# 10 frames of 18 px text on near black: quality is walked down only as far as
+# the 1 MB cap needs, so the strip stays as readable as the cap allows
+for q in 72 64 56 48; do
+    sips -s format jpeg -s formatOptions "$q" "$png" --out "$out/crew-live-transform.jpg" \
+        >/dev/null 2>&1 || { echo "error: sips failed" >&2; exit 1; }
+    bytes=$(wc -c < "$out/crew-live-transform.jpg" | tr -d ' ')
+    [ "$bytes" -lt 1048576 ] && break
+done
 printf 'strip: %s/crew-live-transform.jpg  %s bytes  frames %s\n' \
     "$out" "$bytes" "$(ls "$frames"/crewlive-frame-*.png 2>/dev/null | wc -l | tr -d ' ')"
 [ "$bytes" -lt 1048576 ] || { echo "error: jpeg over 1 MB" >&2; exit 1; }

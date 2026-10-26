@@ -26,16 +26,22 @@ QtObject {
     property int _code: 0
     property string _text: ""
 
+    // argv[0] is the command itself (JobDetail hands `packCommand` first), so the
+    // arguments after it are the script's own and job-pack never sees its own
+    // name as the verb. The `script` property is only the fallback for a caller
+    // that passes bare arguments.
     function run(argv, cb) {
         if (proc.running) {
             if (cb)
                 cb(1, "job-pack is already running")
             return
         }
+        var list = Array.isArray(argv) ? argv.slice(0) : []
+        var cmd = list.length > 0 ? list.shift() : script
         _cb = cb ? cb : null
         _code = 0
         _text = ""
-        proc.command = ["nice", "-n", String(niceLevel), "bash", script].concat(argv)
+        proc.command = ["nice", "-n", String(niceLevel), "bash", cmd].concat(list)
         proc.running = true
     }
 

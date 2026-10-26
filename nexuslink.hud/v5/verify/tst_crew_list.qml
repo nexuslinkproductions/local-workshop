@@ -33,6 +33,35 @@ TestCase {
     property var jobsFeed: ({})
     property bool loaded: false
 
+
+    // The fixture is a real snapshot, so its timestamps are as old as the day it
+    // was taken. Shift them so `generated` is now: the panel reads the wall
+    // clock, and a test that renders a two hour old snapshot as if it were live
+    // would only be measuring its own staleness.
+    function freshen(feed) {
+        if (!feed || !feed.generated || !feed.bots)
+            return feed
+        var now = Date.now() / 1000
+        var delta = now - feed.generated
+        var out = JSON.parse(JSON.stringify(feed))
+        out.generated = now
+        for (var i = 0; i < out.bots.length; i++) {
+            var b = out.bots[i]
+            if (typeof b.last_active === "number")
+                b.last_active = b.last_active + delta
+            if (Array.isArray(b.events))
+                for (var j = 0; j < b.events.length; j++) {
+                    var ev = b.events[j]
+                    if (Array.isArray(ev) && typeof ev[0] === "number") {
+                        ev[0] = ev[0] + delta
+                        if (typeof ev[1] === "number")
+                            ev[1] = ev[1] + delta
+                    }
+                }
+        }
+        return out
+    }
+
     function loadFixtures() {
         if (test.loaded)
             return
@@ -40,7 +69,7 @@ TestCase {
         xhr.open("GET", "fixtures/crew-live.json", false)
         xhr.send()
         if (xhr.status === 0 || xhr.status === 200)
-            test.crewFeed = JSON.parse(xhr.responseText)
+            test.crewFeed = test.freshen(JSON.parse(xhr.responseText))
         var x2 = new XMLHttpRequest()
         x2.open("GET", "fixtures/jobs.json", false)
         x2.send()
@@ -163,7 +192,17 @@ TestCase {
                 last = rank
             }
         }
-        compare(p.runningCount, p.countState("running"))
+        // against the fixture, not against the function that defines it
+        var want = 0
+        for (i = 0; i < test.crewFeed.bots.length; i++) {
+            var b = test.crewFeed.bots[i]
+            if (b.blocked === true)
+                continue
+            if (String(b.state).toLowerCase() === "active"
+                    && (test.crewFeed.generated - Number(b.last_active)) <= 120)
+                want++
+        }
+        compare(p.runningCount, want, "running count from the fixture")
     }
 
     function test_idle_collapses_and_expands() {
@@ -263,6 +302,22 @@ TestCase {
         tryCompare(panel, "detailOpen", true, 2000)
         verify(panel.selectedJob.title !== "", "the popup must open with a job")
         deck.view = ""
+    }
+
+    // Ages come from the wall clock, not from the deck's uptime counter: with the
+    // old form a deck that had been up an hour aged every bot by an hour.
+    function test_ages_use_the_wall_clock() {
+        test.loadFixtures()
+        var p = win.panelRef
+        p.crew = test.crewFeed
+        tryCompare(p, "memberCount", test.crewFeed.bots.length, 1000)
+        var now = Date.now() / 1000
+        verify(Math.abs(p.nowS - now) < 5, "nowS is not the wall clock: " + p.nowS + " vs " + now)
+        // and the deck tick must not re-evaluate the layout chain
+        var before = p.nowS
+        p.tick = 99999
+        wait(50)
+        compare(p.nowS, before, "the tick must not move the clock")
     }
 
     function test_transform_contract() {

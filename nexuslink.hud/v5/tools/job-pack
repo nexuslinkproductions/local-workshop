@@ -11,7 +11,9 @@
 # nexuslink.hud/v5/gamemode/game_mode_watch.py (the game mode file keys and the
 # 300 s heartbeat window that keeps updated_at fresh); `devin --help` and
 # `hermes chat --help` on this Mac for the launch flags that actually exist
-# (devin -p/--print with --prompt-file, hermes chat --query-file with --yolo).
+# (devin -p/--print with --prompt-file, hermes chat --query-file).
+# The hermes launch does NOT pass --yolo: a button press is not consent to run an
+# unattended agent with the approval prompts off.
 #
 # Decisions that are not obvious:
 # - JSON is read by one awk flattener into path<TAB>value lines, not jq: this
@@ -279,7 +281,7 @@ launch() {
     hermes)
       bin=hermes
       command -v hermes >/dev/null 2>&1 || die 5 "hermes not on PATH"
-      ( cd "$ws" && nohup hermes chat --query-file "$pack" --yolo >/dev/null 2>&1 & ) ;;
+      ( cd "$ws" && nohup hermes chat --query-file "$pack" >/dev/null 2>&1 & ) ;;
     *) usage ;;
   esac
   printf 'started %s in %s with %s\n' "$bin" "$ws" "$pack"

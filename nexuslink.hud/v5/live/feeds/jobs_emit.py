@@ -132,7 +132,9 @@ def main():
             events.setdefault(parts[1], []).append({
                 "ts": int(parts[2] or 0),
                 "kind": parts[3],
-                "text": one_line(parts[4], EVENT_CAP),
+                # payload is JSON on the board: flatten it, else the popup prints
+                # braces and key names instead of a sentence
+                "text": one_line(blocked_reason(parts[4]), EVENT_CAP),
             })
         elif kind == "B" and len(parts) >= 4:
             bodies.setdefault(parts[1], []).append(parts[3])

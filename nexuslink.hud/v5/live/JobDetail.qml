@@ -94,7 +94,11 @@ Item {
     function eventLine(e) {
         if (!e || typeof e !== "object")
             return ""
-        var when = root.words(root.num(e.age_s, -1))
+        // the feed writes ts (seconds); an event without one falls back to age_s
+        var age = (e.ts !== undefined && e.ts !== null)
+                ? Math.max(0, Date.now() / 1000 - root.num(e.ts, 0))
+                : root.num(e.age_s, -1)
+        var when = root.words(age)
         var kind = root.str(e.kind)
         var text = root.str(e.text)
         var out = when
@@ -126,6 +130,9 @@ Item {
             root.reason = "no command runner wired in this build"
             return false
         }
+        // argv[0] is the command to run and the seam executes exactly that, so a
+        // test (or a different install) can swap packCommand without touching
+        // this file. The verbs after it are the script's own arguments.
         var argv = [root.packCommand, verb]
         if (verb === "open")
             argv.push(target)

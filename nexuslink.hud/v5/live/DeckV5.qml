@@ -121,7 +121,13 @@ Item {
     AgentsFeed { id: agentsFeed; active: root.shown; paused: GameMode.paused }
     // The popup rows for the Crew list and the Agents popup, plus the job json
     // each row's buttons hand to job-pack. Same gate as every other feed.
-    JobsFeed { id: jobsFeed; active: root.live; paused: GameMode.paused }
+    // Only while a panel that draws rows is open: at rest the deck must not pay
+    // for a board read it cannot show (card item 5, no new timer at rest).
+    JobsFeed {
+        id: jobsFeed
+        active: root.live && (deckView.view === "crew" || deckView.view === "agents")
+        paused: GameMode.paused
+    }
     // job-pack, through ONE Process: no pack logic in QML, no file written by
     // the deck (the feed writes the job json, the script writes the markdown).
     JobPackShell { id: jobPack }

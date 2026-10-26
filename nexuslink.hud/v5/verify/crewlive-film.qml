@@ -32,6 +32,35 @@ TestCase {
     property var crewFeed: ({})
     property var jobsFeed: ({})
 
+
+    // The fixture is a real snapshot, so its timestamps are as old as the day it
+    // was taken. Shift them so `generated` is now: the panel reads the wall
+    // clock, and a test that renders a two hour old snapshot as if it were live
+    // would only be measuring its own staleness.
+    function freshen(feed) {
+        if (!feed || !feed.generated || !feed.bots)
+            return feed
+        var now = Date.now() / 1000
+        var delta = now - feed.generated
+        var out = JSON.parse(JSON.stringify(feed))
+        out.generated = now
+        for (var i = 0; i < out.bots.length; i++) {
+            var b = out.bots[i]
+            if (typeof b.last_active === "number")
+                b.last_active = b.last_active + delta
+            if (Array.isArray(b.events))
+                for (var j = 0; j < b.events.length; j++) {
+                    var ev = b.events[j]
+                    if (Array.isArray(ev) && typeof ev[0] === "number") {
+                        ev[0] = ev[0] + delta
+                        if (typeof ev[1] === "number")
+                            ev[1] = ev[1] + delta
+                    }
+                }
+        }
+        return out
+    }
+
     function loadJson(path) {
         var xhr = new XMLHttpRequest()
         try {
@@ -120,7 +149,7 @@ TestCase {
     }
 
     function test_strip() {
-        test.crewFeed = test.loadJson("fixtures/crew-live.json")
+        test.crewFeed = test.freshen(test.loadJson("fixtures/crew-live.json"))
         test.jobsFeed = test.loadJson("fixtures/jobs.json")
         verify(test.crewFeed && test.crewFeed.bots, "crew fixture missing")
         verify(test.jobsFeed && test.jobsFeed.jobs, "jobs fixture missing")
