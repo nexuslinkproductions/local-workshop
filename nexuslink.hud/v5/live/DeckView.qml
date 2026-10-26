@@ -50,6 +50,13 @@ Item {
     // Shell seam for job-pack, injected by DeckV5: function(argv, cb).
     property var jobRun: null
     property string packCommand: "job-pack"
+    // Shell seams for the MAC and STORAGE popups (card MACLINK-STORAGE). DeckV5
+    // injects Quickshell Processes; a harness leaves them null and both popups
+    // then poll nothing at all (no runner, no timer).
+    property var macRun: null
+    property string macMemCommand: ""
+    property var storageRun: null
+    property string storageUtil: "storage-utils"
     property var nowPlaying: ({})
     property var today: ({})
     property var apps: []
@@ -682,6 +689,8 @@ Item {
             MacExpanded {
                 link: root.link
                 tick: root.tick
+                runner: root.macRun
+                memCommand: root.macMemCommand
                 onCloseRequested: root.view = ""
             }
         }
@@ -708,6 +717,8 @@ Item {
         sourceComponent: Component {
             StorageExpanded {
                 disks: root.disks
+                runner: root.storageRun
+                util: root.storageUtil
                 onCloseRequested: root.view = ""
             }
         }

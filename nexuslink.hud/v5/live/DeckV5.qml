@@ -130,6 +130,18 @@ Item {
     // job-pack, through ONE Process: no pack logic in QML, no file written by
     // the deck (the feed writes the job json, the script writes the markdown).
     JobPackShell { id: jobPack }
+    // The argv runner is generic (argv[0] is the command, a path runs under bash,
+    // the rest is passed through), so the two popup shells below reuse it instead
+    // of growing a second Process wrapper: one process each, a second call while
+    // running is refused with code 1 instead of stacking.
+    //   memPack         maclink.sh mem for the MAC popup: the same single ssh as
+    //                   the widget, 2 s while that popup is open.
+    //   storageStatus   storage-utils status, 2 s while the STORAGE popup is open.
+    //   storageAction   plan/run/big for the buttons, separate so a poll in flight
+    //                   can never swallow a press.
+    JobPackShell { id: memPack }
+    JobPackShell { id: storageStatus }
+    JobPackShell { id: storageAction }
     NowPlayingFeed { id: nowPlayingFeed; active: root.live }
     TodayFeed { id: todayFeed; active: root.live }
     FindFeed {
@@ -193,6 +205,17 @@ Item {
         agents: agentsFeed.agents
         jobs: jobsFeed.jobs
         jobRun: function (argv, cb) { jobPack.run(argv, cb) }
+        macRun: function (argv, cb) { memPack.run(argv, cb) }
+        macMemCommand: Qt.resolvedUrl("feeds/maclink.sh").toString().replace("file://", "")
+        storageRun: function (argv, cb) {
+            // status is the 2 s poll and must never sit in front of a button
+            var verb = (argv && argv.length > 1) ? String(argv[1]) : ""
+            if (verb === "status")
+                storageStatus.run(argv, cb)
+            else
+                storageAction.run(argv, cb)
+        }
+        storageUtil: "storage-utils"
         nowPlaying: nowPlayingFeed.nowPlaying
         today: todayFeed.today
         apps: root.apps

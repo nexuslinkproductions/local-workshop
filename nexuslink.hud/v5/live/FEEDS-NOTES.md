@@ -14,6 +14,14 @@ sets active true. Outputs are read-only properties shaped as listed below.
   so only `{"running","ready","blocked"}` crosses the wire. Read-only. `mac.kanban` is null
   when the board is unreadable.
 - Cache guard: mtime check plus `flock -w 5` on maclink-ssh.lock; `timeout 12` on ssh.
+- `maclink.sh mem` (card t_9a46cf68): the MAC popup's poller. Same ONE ssh, same cache
+  (`MACLINK_MAC_TTL`, 2 s), no tailscale ping, no kanban read; prints
+  `{ts, mem:{totalB,usedB,freeB,pageBytes}, disk:{mount,totalB,usedB,freeB}}`. Memory on the
+  Mac is `used = total - (free + inactive + speculative) pages`; that formula lives in the
+  awk and nowhere else. `maclink.sh --parse` reads raw remote text on stdin and is what
+  `verify/test_maclink_parse.sh` drives (no ssh needed).
+- Disk total: df's total column on APFS is the container, not the volume, so the popup shows
+  `used / (used + free)` (MacExpanded.diskTotalB) instead of that column.
 - Ring: last 60 RTT samples in `<cache>/maclink-rtt` (`epoch rtt`, one per 12 s poll);
   median/min/max/last computed per run. tunnel down + null RTT when ping fails; mac fields null when ssh fails.
 - Interval: deck-visible Timer 12 s, `triggeredOnStart`, skipped while a run is in flight.
