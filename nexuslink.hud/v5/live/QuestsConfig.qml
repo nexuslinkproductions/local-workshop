@@ -70,7 +70,9 @@ QtObject {
         if (root.names.indexOf(name) < 0)
             return false
         root.transition = name
-        if (root.picks.indexOf(name) < 0 && root.picks.length < 4)
+        // Picking adds the name to the cycle set, same rule as togglePick: the
+        // set is whatever Marcel marked, there is no cap to get asymmetric about.
+        if (root.picks.indexOf(name) < 0)
             root.picks = root.picks.concat([name])
         root.save()
         return true

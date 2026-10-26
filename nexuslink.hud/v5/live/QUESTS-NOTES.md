@@ -225,10 +225,12 @@ pick set of only unknown names keeps the default three.
 
 Unchanged from r4, plus the config:
 
-    QuestsWidget { pool: questsFeed.pool; tick: root.tick; reducedMotion: root.reducedMotion }
+    QuestsWidget { pool: questsFeed.pool; tick: root.tick
+                   reducedMotion: root.reducedMotion; config: questsCfg }
 
-The config object is optional: with `config: null` the widget uses the shipped
-defaults and the picker still opens, it just cannot persist. Wire it with
+The config object is optional: with `config: null` the widget builds its own
+`QuestsConfig`, so the picker still lists nine names and still picks; without the
+shell there is simply nothing to persist to. Wire it with
 
     QuestsConfig {
         id: questsCfg
@@ -284,3 +286,24 @@ Two more from looking at the still at 2x:
 - `tst_explorer::test_08_middle_click_copies_path` and `test_fileops_sh`: fail
   intermittently and on the base too (clipboard and shell environment), not
   touched by this card.
+
+## Repair 2, after the second independent round (REPAIR)
+
+- The hover preview used to die on a row to row move: every row emitted an empty
+  name on leave, and Qt delivers that leave after the next row's enter, so the
+  empty string won. The rows now emit enter only, and the widget times the run out
+  after one second (`previewElapsed < 1.0`). One second, then it ends by itself,
+  so the panel cannot be left dimmed and re-hovering the same row starts a fresh
+  run. `tst_quests_transition` covers the move, the auto stop and the restart.
+- The gear is an in-card control, so the deck's own hover cannot see the pointer
+  over it: the card resumed its clock and the button dimmed under the pointer.
+  `gearHovered` feeds `pointerInside`, which now drives both `effPaused` and the
+  button's opacity. Measured on a second widget parked outside the window, where a
+  hover can only have come from the gear.
+- `tools/gltr-build.py --check` was baking in place and then comparing, so a check
+  wrote into the tree it was checking. It bakes to a temp file now and removes it.
+- The cycle set had a cap in `setTransition` and none in `togglePick`. There is no
+  cap now, one rule in one place.
+- `NowPlayingWidget.qml`'s "glyph clicks are not wired because the shell area sits
+  above the content" is no longer true; the comment says what happened and that
+  wiring the glyphs is a separate card.

@@ -84,6 +84,16 @@ TestCase {
             tick: 0
             config: conf
         }
+
+        // Parked outside the 520 x 240 window: no pointer can reach it, so a
+        // hover here has exactly one possible source.
+        QuestsWidget {
+            id: spare
+            x: 900
+            y: 0
+            tick: 0
+            config: conf
+        }
     }
 
     function trackedList(n) {
@@ -114,6 +124,12 @@ TestCase {
         quests.pickerOpen = false
         quests.previewName = ""
         quests.caretPx = 2
+        quests.gearHovered = false
+        // A known non-default state, so a rejected document cannot be confused
+        // with a reset to defaults.
+        junkCfg.transition = "CrossWarp"
+        junkCfg.speed = "normal"
+        junkCfg.picks = ["CrossWarp", "WipeLeft"]
         quests.pool = pool3
         // A clean clock base per case: the pause latch keeps its own origin, so
         // a case that stepped the tick while the picker held it would otherwise
@@ -247,13 +263,16 @@ TestCase {
         compare(conf.setTransition("Crossfade9000"), false, "no such transition")
         compare(conf.transition, "WindowSlices", "unchanged after a refused pick")
 
-        // corrupt input leaves the defaults in place
+        // corrupt input leaves the object exactly as it was (junkCfg starts on a
+        // known non-default state, so "untouched" cannot be mistaken for a reset)
         compare(junkCfg.loadText("{ this is not json"), false)
-        compare(junkCfg.transition, "DirectionalEased", "default survives a broken file")
+        compare(junkCfg.transition, "CrossWarp", "a broken file changes nothing")
+        compare(junkCfg.speed, "normal", "not even the speed")
+        compare(junkCfg.picks.length, 2)
         compare(junkCfg.loadText('{"transition":"Nope","speed":"hyper","picks":["Nope"]}'), true)
-        compare(junkCfg.transition, "DirectionalEased", "unknown name falls back")
-        compare(junkCfg.speed, "slow", "unknown speed falls back")
-        compare(junkCfg.picks.length, 3, "an all-unknown pick set keeps the default set")
+        compare(junkCfg.transition, "CrossWarp", "an unknown name is ignored, not applied")
+        compare(junkCfg.speed, "normal", "an unknown speed is ignored")
+        compare(junkCfg.picks.length, 2, "an all-unknown pick set is ignored")
     }
 
     function test_05_cycle_and_shuffle_are_deterministic() {
@@ -297,11 +316,26 @@ TestCase {
         quests.tick = 90.5
         var half = quests.previewEased
         verify(half > 0.05 && half < 0.95, "half way through the preview: " + half)
-        quests.tick = 91.0
-        compare(quests.previewEased, 1.0, "the preview is one second long")
-        quests.tick = 95.0
-        compare(quests.previewEased, 1.0, "and holds the new card until the pointer leaves")
 
+        // moving from one row to the next must restart, not cancel: this is the
+        // path that used to emit an empty name right after the new one
+        quests.previewTransition("SquaresWipe")
+        compare(quests.previewName, "SquaresWipe", "row to row keeps a preview running")
+        compare(quests.previewOn, true)
+        compare(quests.previewLinear, 0, "and restarts the run")
+        quests.tick = 91.49
+        verify(quests.previewLinear > 0.98, "the run reaches 1 at one second: "
+               + quests.previewLinear)
+
+        // then it ends on its own, so the panel cannot stay dimmed
+        quests.tick = 91.5
+        compare(quests.previewOn, false, "the preview stops after one second")
+        compare(quests.previewEased, 0)
+        compare(quests.seamName, quests.rotationTransition, "the seam goes back to the pick")
+
+        // hovering the same row again starts a fresh run
+        quests.previewTransition("SquaresWipe")
+        compare(quests.previewOn, true, "re-hovering restarts it")
         quests.previewTransition("")
         compare(quests.previewOn, false)
 
@@ -379,6 +413,30 @@ TestCase {
         var rotBefore = quests.rotT
         mouseClick(win.contentItem, body.x, body.y, Qt.LeftButton)
         verify(quests.rotT > rotBefore, "a press on the card body still advances the rotation")
+    }
+
+    // The gear is an in-card control, so the deck's own hover cannot see the
+    // pointer over it. Without this the card resumes its clock while the pointer
+    // sits on the button and the button dims under the pointer.
+    function test_10b_gear_holds_the_hover() {
+        // `spare` is parked outside the window, so its deck area can never hold
+        // hover: anything that pauses it comes from the gear.
+        spare.pool = pool3
+        spare.tick = 200.0
+        spare.gearHovered = false
+        compare(spare.hovered, false, "no pointer can reach the parked card")
+        compare(spare.pointerInside, false)
+        compare(spare.effPaused, false)
+        var p1 = spare.rotT
+        spare.gearHovered = true
+        compare(spare.pointerInside, true, "the gear reports the pointer")
+        compare(spare.effPaused, true, "and the clock holds while it does")
+        spare.tick = 230.0
+        compare(spare.rotT, p1, "30 s of ticks under the pointer move nothing")
+        spare.gearHovered = false
+        compare(spare.effPaused, false)
+        spare.tick = 231.0
+        verify(spare.rotT > p1, "and the clock resumes off the gear: " + spare.rotT)
     }
 
     function test_09_caret_is_a_thin_line() {

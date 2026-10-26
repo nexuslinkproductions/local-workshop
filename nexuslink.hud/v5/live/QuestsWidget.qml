@@ -102,8 +102,13 @@ WidgetBase {
     // into _rotAt; leaving it re-bases so the line comes back where it left.
     property bool paused: false
     property bool pauseOnHover: true
+    // The deck's own hover only covers plain card content: an in-card control takes
+    // the pointer, so it reports its own hover and the pause and the grow follow
+    // whichever one is true.
+    property bool gearHovered: false
+    readonly property bool pointerInside: root.hovered || root.gearHovered
     readonly property bool effPaused: !root.shown || root.paused
-                                      || (root.pauseOnHover && root.hovered && root.interactive)
+                                      || (root.pauseOnHover && root.pointerInside && root.interactive)
     property real _rotAt: 0
     property real _rotBase: 0
     readonly property real rotT: root.effPaused ? root._rotAt
@@ -162,10 +167,15 @@ WidgetBase {
     property bool pickerOpen: false
     property string previewName: ""
     property real previewAt: 0
-    readonly property bool previewOn: root.shown && root.pickerOpen
-                                      && root.previewName !== "" && !root.reducedMotion
+    // One second, then it ends by itself: the preview is a run, not a state, so
+    // pointing at a row cannot leave the panel stuck at 0.10 opacity and a row
+    // to row move simply starts the next run.
+    readonly property real previewElapsed: root.previewName === "" ? 0
+                                           : Math.max(0, root.tick - root.previewAt)
+    readonly property bool previewOn: root.shown && root.pickerOpen && root.previewName !== ""
+                                      && !root.reducedMotion && root.previewElapsed < 1.0
     readonly property real previewLinear: root.previewOn
-                                          ? Math.min(1, (root.tick - root.previewAt) / 1.0) : 0
+                                          ? Math.min(1, root.previewElapsed / 1.0) : 0
     readonly property real previewEased: root.previewOn ? root.bezierY(root.previewLinear) : 0
 
     function openPicker() {
@@ -178,7 +188,12 @@ WidgetBase {
         root.paused = false
     }
     function previewTransition(name) {
-        if (name === root.previewName)
+        if (name === "") {
+            root.previewName = ""
+            return
+        }
+        // Re-hovering the same row restarts it once the previous run finished.
+        if (name === root.previewName && root.previewElapsed < 1.0)
             return
         root.previewName = name
         root.previewAt = root.tick
@@ -390,7 +405,7 @@ WidgetBase {
             width: 22
             height: 20
             visible: !root.pickerOpen
-            opacity: root.hovered ? 0.95 : 0.62
+            opacity: root.pointerInside ? 0.95 : 0.62
 
             Rectangle { x: 2; y: 5; width: 18; height: 1.4; color: Tokens.ice }
             Rectangle { x: 2; y: 12; width: 18; height: 1.4; color: Tokens.ice }
@@ -409,8 +424,10 @@ WidgetBase {
                 color: root.pickerOpen ? Tokens.acid : Tokens.ice
             }
             MouseArea {
+                id: gearArea
                 anchors.fill: parent
                 hoverEnabled: true
+                onContainsMouseChanged: root.gearHovered = containsMouse
                 onClicked: root.pickerOpen ? root.closePicker() : root.openPicker()
             }
         }

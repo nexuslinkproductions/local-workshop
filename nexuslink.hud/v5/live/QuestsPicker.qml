@@ -167,12 +167,11 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true
-                onContainsMouseChanged: {
-                    if (containsMouse)
-                        root.previewRequested(cell.name)
-                    else
-                        root.previewRequested("")
-                }
+                // Enter only. A leave signal fired after the next row's enter
+                // (Qt delivers it that way when the pointer crosses a cell
+                // boundary), and the empty name cancelled the preview the user
+                // had just started. The widget times the preview out instead.
+                onContainsMouseChanged: if (containsMouse) root.previewRequested(cell.name)
                 onClicked: {
                     if (!root.config)
                         return

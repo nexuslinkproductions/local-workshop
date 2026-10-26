@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -199,23 +200,36 @@ def write(path, text, check):
 
 
 def bake_qsb(name, check):
+    """Bake one pack. In check mode it bakes to a temp file and compares, so
+    --check never writes into the tree it is checking."""
     frag = os.path.join(GLTR, name + '.frag')
     qsb = frag + '.qsb'
-    before = open(qsb, 'rb').read() if os.path.isfile(qsb) else None
-    r = subprocess.run([os.path.join(HERE, 'qsb.sh'), frag, qsb],
+    if not check:
+        r = subprocess.run([os.path.join(HERE, 'qsb.sh'), frag, qsb],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print('QSB FAIL %s: %s' % (name, (r.stdout + r.stderr).strip()))
+            return False
+        print('QSB  %s.frag.qsb %d B' % (name, os.path.getsize(qsb)))
+        return True
+
+    on_disk = open(qsb, 'rb').read() if os.path.isfile(qsb) else None
+    tmp = os.path.join(tempfile.gettempdir(), 'gltr-%s.frag.qsb' % name)
+    r = subprocess.run([os.path.join(HERE, 'qsb.sh'), frag, tmp],
                        capture_output=True, text=True)
+    ok = True
     if r.returncode != 0:
         print('QSB FAIL %s: %s' % (name, (r.stdout + r.stderr).strip()))
-        return False
-    after = open(qsb, 'rb').read()
-    if check:
-        if before != after:
+        ok = False
+    else:
+        baked = open(tmp, 'rb').read()
+        if on_disk != baked:
             print('DRIFT %s.frag.qsb (%d B baked, %d B on disk)'
-                  % (name, len(after), len(before or b'')))
-            return False
-        return True
-    print('QSB  %s.frag.qsb %d B' % (name, len(after)))
-    return True
+                  % (name, len(baked), len(on_disk or b'')))
+            ok = False
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    return ok
 
 
 def main(argv):
