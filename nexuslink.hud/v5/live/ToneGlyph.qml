@@ -35,14 +35,6 @@ Item {
     property bool baked: false
     // 0 rest, 1 active (hover, focus or running). Animated by the owner.
     property real level: 0
-    // true while a focus view (a popup, or Find) owns the deck. The FocusDim
-    // stage is one layer and its blur one MultiEffect, and an item that carries
-    // its own layer.effect cannot be composited inside another layered item on
-    // this Qt build: measured 2026-10-26, three of eleven launcher glyphs (and
-    // only their structure wash) drew nothing while a popup was open. The wash
-    // is invisible under a 26 percent dim and a 10 px blur, so it steps aside
-    // instead: no layer, no effect, the plain structure image.
-    property bool flat: false
     // SVG raster size in px; the tile renders at 64, the corner controls at 44.
     property int sourcePx: 128
     // Structure opacity at rest and at full level.
@@ -109,7 +101,7 @@ Item {
         asynchronous: false
         visible: status === Image.Ready
         opacity: g.structOpacity
-        layer.enabled: !g.flat
+        layer.enabled: true
         layer.effect: MultiEffect {
             // The rest wash: 15 percent #cfe4ff and 10 percent desaturated,
             // both gone at level 1. Baked marks get nothing, so their own hues

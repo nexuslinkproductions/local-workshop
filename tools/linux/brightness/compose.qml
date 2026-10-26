@@ -47,7 +47,6 @@ Item {
                  rtt_ms: { median: 7.5, last: 8, min: 5, max: 92,
                            samples: [8, 7, 7, 11, 5, 92, 11, 6, 8, 7, 7, 7, 71, 8, 6, 5, 9, 9, 17, 62, 5, 8, 6, 8] },
                  mac: { load: [3.94, 4.45, 4.81], batt: 100, state: "charged", rem: "0:00", up_min: 13 } })
-        localAi: ({ present: true, active: false, model: "embeddinggemma", sizeGb: 0.33, vramGb: 0, tokS: 0, activity: 0 })
         disks: [
             { label: "ROOT", fs: "btrfs", mount: "/", usedPct: 47, sizeBytes: 1.2e12, usedBytes: 5.64e11, freeBytes: 6.85e11 },
             { label: "T7", fs: "exfat", mount: "/run/media/nexuslink/T7", usedPct: 81, sizeBytes: 1.0e12, usedBytes: 8.1e11, freeBytes: 1.9e11 },

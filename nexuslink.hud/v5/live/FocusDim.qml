@@ -2,22 +2,24 @@ import QtQuick
 import QtQuick.Effects
 import "../kit"
 
-// FocusDim.qml - dim, soften and pull back HUD content while a focus view opens.
+// FocusDim.qml - dim and soften HUD content while a focus view opens.
 //
 // WHAT IT IS
 // Wrap the deck's HUD content in FocusDim and put the expanded Crew or Storage
 // panel (or the Find results) OUTSIDE it. While active the wrapped content dims
-// to Tokens.focusDim, gains a Tokens.focusBlur px MultiEffect blur, scales to
-// Motion.focusScale and sits under a Tokens.focusScrim black scrim. The deck
-// keeps Tokens.field and the panel outside, so neither is dimmed or blurred.
+// to Tokens.focusDim, gains a Tokens.focusBlur px MultiEffect blur as its own
+// layer effect, and sits under a Tokens.focusScrim black scrim. Nothing is
+// scaled or moved: a popup never moves the deck behind it (card POPUP-POLISH
+// item 2). The deck keeps Tokens.field and the panel outside, so neither is
+// dimmed or blurred.
 // MOTION
 // In: Motion.focusInMillis with an out curve. Scrim: Motion.scrimMillis.
 // Out: Motion.focusOutMillis with InOutQuad, no overshoot.
 // COST
 // At rest (and once the return animation has settled) there is no layer, no
 // MultiEffect and no scrim: a single visible Item. Nothing runs while idle.
-// The blur is GPU only. Software offscreen renders show dim, scale and scrim
-// but not the MultiEffect blur; grade the blur with tools/linux/v5-shot.sh.
+// The blur is GPU only. Software offscreen renders show dim and scrim but not
+// the MultiEffect blur; grade the blur with tools/mac/polish-stills.sh (rhi).
 // ASCII only. Pure QtQuick plus the kit singletons.
 Item {
     id: root
@@ -65,39 +67,40 @@ Item {
         }
     }
 
-    // ---- the content, pulled back and dimmed -----------------------------
+    // ---- the content, dimmed in place ------------------------------------
+    // No pull-back: while a popup is open, nothing on the deck may move or
+    // resize (card POPUP-POLISH item 2, Marcel: "everything moves in the
+    // background when a pop up is expanded"). A stage scale of 0.965 was what
+    // moved every widget and the launcher band; the dim, the blur and the
+    // scrim carry the look on their own.
     Item {
         id: stage
         objectName: "focusStage"
         anchors.fill: parent
-        transformOrigin: Item.Center
-        scale: 1 - (1 - Motion.focusScale) * root.dimAmount
         opacity: 1 - (1 - Tokens.focusDim) * root.dimAmount
         // The texture is only forced while the effect needs it.
         layer.enabled: root.liveLayer && root.shaderBackend
         layer.smooth: true
-        visible: !root.shaderBackend || !blur.visible
+        // The blur is the stage's OWN layer effect, never a sibling effect that
+        // draws the stage: an item carrying its own layer.effect (ToneGlyph's
+        // wash, the launcher and the corner control glyphs) does not composite
+        // inside another layered item on this Qt build, so a sibling effect made
+        // every one of those glyphs draw nothing while a popup was open
+        // (measured 2026-10-26: chromium 3008 lit px at rest, 0 with a popup).
+        // blurMax 32 is the unit MultiEffect works in; Tokens.focusBlur (10 px)
+        // is expressed as 10/32 of that and ramps with focus so it never pops on.
+        layer.effect: MultiEffect {
+            objectName: "focusBlur"
+            autoPaddingEnabled: true
+            blurEnabled: true
+            blurMax: 32
+            blur: (Tokens.focusBlur / blurMax) * root.dimAmount
+        }
 
         Item {
             id: holder
             anchors.fill: parent
         }
-    }
-
-    // ---- the blur --------------------------------------------------------
-    // blurMax 32 is the unit MultiEffect works in; Tokens.focusBlur (10 px) is
-    // expressed as 10/32 of that and ramps with focus so it never pops on.
-    MultiEffect {
-        id: blur
-        objectName: "focusBlur"
-        anchors.fill: stage
-        source: stage
-        visible: root.liveLayer && root.shaderBackend
-        autoPaddingEnabled: true
-        blurEnabled: true
-        blurMax: 32
-        blur: (Tokens.focusBlur / blurMax) * root.dimAmount
-        opacity: 1
     }
 
     // ---- the scrim -------------------------------------------------------

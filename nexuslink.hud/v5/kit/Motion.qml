@@ -89,6 +89,8 @@ QtObject {
     readonly property int knotRecedeMillis: 900
     readonly property real knotRecedeScale: 0.94
     readonly property real knotRecedeOpacity: 0.45
+    // kept as a palette value only: the deck no longer pulls HUD content back
+    // when a popup opens (a popup must not move the deck, card POPUP-POLISH)
     readonly property real focusScale: 0.965
 
     // ---- curves ----------------------------------------------------------

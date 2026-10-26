@@ -194,8 +194,29 @@ Item {
             var w = deck[names[k]]
             if (!w)
                 continue
-            console.log("RECT " + names[k] + " " + Math.round(w.x) + " " + Math.round(w.y)
+            // DECK coordinates, not the widget's parent: the whole HUD sits in
+            // the focus stage, so a stage transform moves every widget without
+            // touching w.x or w.y (that is how a pull-back hid from this gate
+            // once already).
+            var q = w.mapToItem(root, 0, 0)
+            console.log("RECT " + names[k] + " " + Math.round(q.x) + " " + Math.round(q.y)
                         + " " + Math.round(w.width) + " " + Math.round(w.height))
+        }
+        // the five s10 corner controls: the bottom band the tile scan never
+        // looked at, and where the glyph wash was still vanishing.
+        var cc = deck.cornerControls
+        if (cc) {
+            var n = 0
+            for (var c = 0; c < cc.children.length; c++) {
+                var ctl = cc.children[c]
+                if (!ctl || ctl.width < 8 || ctl.height < 8)
+                    continue
+                var r = ctl.mapToItem(root, 0, 0)
+                console.log("CORNERBOX " + n + " " + Math.round(r.x) + " " + Math.round(r.y)
+                            + " " + Math.round(ctl.width) + " " + Math.round(ctl.height)
+                            + " " + ctl.label)
+                n++
+            }
         }
     }
 }

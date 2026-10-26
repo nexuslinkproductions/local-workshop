@@ -63,7 +63,6 @@ Item {
                    rtt_ms: { median: 7.5, last: 8, min: 5, max: 92,
                              samples: [8, 7, 7, 11, 5, 92, 11, 6, 8, 7, 7, 7, 71, 8, 6, 5, 9, 9, 17, 62, 5, 8, 6, 8] },
                    mac: { load: [3.94, 4.45, 4.81], batt: 100, state: "charged", rem: "0:00", up_min: 13 } }
-        d.localAi = ({ present: true, active: false, model: "embeddinggemma", sizeGb: 0.33, vramGb: 0, tokS: 0, activity: 0 })
         d.disks = [
             { label: "ROOT", fs: "btrfs", mount: "/", usedPct: 47, sizeBytes: 1.2e12, usedBytes: 5.64e11, freeBytes: 6.85e11 },
             { label: "T7", fs: "exfat", mount: "/run/media/nexuslink/T7", usedPct: 81, sizeBytes: 1.0e12, usedBytes: 8.1e11, freeBytes: 1.9e11 },
@@ -478,14 +477,15 @@ Item {
             }
             // MAC push while CREW is fully grown (last park was the CREW centre)
             var mi = root.namedIndex("MacWidget")
-            var li = root.namedIndex("LocalWidget")
+            // the LOCAL widget retired (card POPUP-POLISH); AGENTS sits in its slot
+            var li = root.namedIndex("AgentsWidget")
             var si = root.namedIndex("StorageWidget")
             var mac = root.wlist[mi]
             var push = { crewGrow: root.r3(crew.it.grow),
                          macPushX: root.r3(mac.it.pushX), macPushY: root.r3(mac.it.pushY),
                          macPushAnimX: root.r3(mac.it.pushAnimX), macPushAnimY: root.r3(mac.it.pushAnimY),
-                         localPushX: root.r3(root.wlist[li].it.pushX),
-                         localPushY: root.r3(root.wlist[li].it.pushY),
+                         agentsPushX: root.r3(root.wlist[li].it.pushX),
+                         agentsPushY: root.r3(root.wlist[li].it.pushY),
                          storagePushX: root.r3(root.wlist[si].it.pushX),
                          storagePushY: root.r3(root.wlist[si].it.pushY),
                          macGrow: root.r3(mac.it.grow) }

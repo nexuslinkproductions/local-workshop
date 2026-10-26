@@ -10,17 +10,19 @@ import "../live"
 // going back out" and "everything moves in the background when a pop up is
 // expanded".
 //
-// Two roots, held here:
-//   1. the FocusDim stage is one layer, and a per glyph layer.effect cannot be
-//      composited inside it on this Qt build (three of eleven tiles drew
-//      nothing). The glyph wash drops its layer while a focus view is open, so
-//      ToneGlyph.flat is true for every tile and false at rest.
+// Three roots, held here:
+//   1. the FocusDim blur is the stage's OWN layer.effect. As a sibling effect
+//      that drew a hidden stage it made every nested layer.effect (the glyph
+//      wash on all 11 launcher tiles and all 5 corner controls) draw nothing.
 //      The RENDERED half of that fix is tools/mac/polish-stills.sh, which counts
-//      lit pixels per tile in every popup state.
-//   2. the proximity field pushed and grew widgets while a popup was open, and
+//      lit pixels per tile AND per corner control in every popup state.
+//   2. the focus stage carried a 0.965 scale, which moved every widget and the
+//      launcher band by up to 38 px. It is gone: with a focus view open the
+//      stage scale is 1 and every rect is where it was at rest, measured in DECK
+//      coordinates (mapToItem), not in the widget's own parent.
+//   3. the proximity field pushed and grew widgets while a popup was open, and
 //      the idle drift kept wandering. A popup never pushes: with a focus view
-//      open every widget is still (pushAnim 0, drift 0, grow 0) and every rect
-//      is where it was at rest.
+//      open every widget is still (pushAnim 0, drift 0, grow 0).
 //
 // Run: tools/mac/run-qml-tests.sh tst_popup_stable
 TestCase {
@@ -82,9 +84,15 @@ TestCase {
         return pred(item)
     }
 
+    // Deck coordinates. A parent-relative x/y would miss exactly the bug this
+    // watches for: the whole HUD content sits inside the focus stage, so a
+    // stage transform moves every widget without touching w.x or w.y.
     function rectOf(w) {
-        return [w.x, w.y, w.width, w.height]
+        var p = w.mapToItem(deck, 0, 0)
+        return [Math.round(p.x), Math.round(p.y), Math.round(w.width), Math.round(w.height)]
     }
+
+    readonly property var stage: findChild(deck, "focusStage")
 
     function test_01_pointer_grows_and_pushes_at_rest() {
         test.loadApps()
@@ -97,8 +105,7 @@ TestCase {
         verify(Math.abs(deck.crewWidget.driftX) + Math.abs(deck.crewWidget.driftY) > 0.01,
                "the idle drift must be alive at rest")
         compare(test.tiles().length, 11, "eleven launcher tiles")
-        for (var i = 0; i < test.tiles().length; i++)
-            compare(test.tiles()[i].flat, false, "no tile is flat at rest")
+        compare(test.stage.scale, 1, "the focus stage is unscaled at rest")
     }
 
     function test_02_every_popup_holds_the_deck_still() {
@@ -132,14 +139,16 @@ TestCase {
                 // the rect itself, as the card asks: all other widget rects identical
                 compare(test.rectOf(w), rest[i], "rect moved behind " + states[s])
             }
+            // the deck itself: the stage must dim in place, never scale. That the
+            // glyphs are still DRAWN is not provable from item properties (the
+            // failure was a texture/composite one) and is graded on the rendered
+            // frames by tools/mac/polish-stills.sh instead.
+            compare(test.stage.scale, 1, "the focus stage scales behind " + states[s])
             compare(test.tiles().length, tileRest.length,
                     "tile count changed behind " + states[s])
-            for (i = 0; i < test.tiles().length; i++) {
+            for (i = 0; i < test.tiles().length; i++)
                 compare(test.rectOf(test.tiles()[i]), tileRest[i],
                         "launcher tile " + i + " moved behind " + states[s])
-                compare(test.tiles()[i].flat, true,
-                        "tile " + i + " kept its glyph layer behind " + states[s])
-            }
             deck.view = ""
             wait(200)
         }
@@ -155,14 +164,12 @@ TestCase {
             }, f, 2500), "the deck still moves behind Find: grow=" + f.grow)
             compare(test.rectOf(f), rest[i], "rect moved behind Find")
         }
-        for (i = 0; i < test.tiles().length; i++)
-            compare(test.tiles()[i].flat, true, "tile " + i + " behind Find")
+        compare(test.stage.scale, 1, "the focus stage scales behind Find")
         deck.findOpen = false
         wait(300)
 
         // closing restores the pointer behaviour: the gate is not a dead field
         verify(deck.crewWidget.grow > 0.5, "the field comes back after the last popup")
-        for (i = 0; i < test.tiles().length; i++)
-            compare(test.tiles()[i].flat, false, "tile " + i + " after closing")
+        compare(test.stage.scale, 1, "the stage stays unscaled after closing")
     }
 }

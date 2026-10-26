@@ -45,9 +45,6 @@ Item {
     property real launchFade: 0
     property real breath: 0
     property real pressVis: 1
-    // true while a focus view owns the deck: the glyph wash drops its own layer
-    // (see ToneGlyph.qml). Set by LauncherArc from the deck's focus state.
-    property bool flat: false
     property int ringPulse: 0
     // Two rings per ripple, read by the tests.
     readonly property int rippleRingCount: 2
@@ -119,7 +116,6 @@ Item {
         accent: tile.accentHex
         baked: tile.baked
         level: tile.level
-        flat: tile.flat
         sourcePx: tile.sourcePx
         opacity: tile.glyphOpacity
     }

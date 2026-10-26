@@ -226,6 +226,10 @@ rows_to_json() {
 # Fixture board: one running card on a real temp git repo, one recent blocked
 # with a reason, one blocked outside the window, one todo. jobs.sh --self-check
 if [ "$SELFCHECK" = 1 ]; then
+    # Re-run this same file from the self-check: "$0" is a bare name when the
+    # suite calls `bash jobs.sh --self-check`, and a bare name is not on PATH,
+    # which reported 127 for every sub-run and read as a merge failure.
+    SELF=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/$(basename -- "${BASH_SOURCE[0]}")
     T=$(mktemp -d "${TMPDIR:-/tmp}/jobs.XXXXXX") || exit 1
     trap 'rm -rf -- "$T"' EXIT
     DB=$T/board.db
@@ -262,7 +266,7 @@ if [ "$SELFCHECK" = 1 ]; then
           ('t_old','blocked','{\"reason\": \"long gone\"}', strftime('%s','now')-40*86400);
     " || exit 1
 
-    OUT=$(JOBS_DB=$DB XDG_STATE_HOME=$T/state "$0" --host mac)
+    OUT=$(JOBS_DB=$DB XDG_STATE_HOME=$T/state "$SELF" --host mac)
     RC=$?
     PK=$T/state/nexuslink/packs
     fail=0
@@ -296,7 +300,7 @@ if [ "$SELFCHECK" = 1 ]; then
         printf 'ok   pack file is balanced JSON with the right id and path\n'
     else printf 'FAIL pack file does not parse as the t_run job\n'; fail=1; fi
 
-    DOUT=$(JOBS_DB=$T/no-such.db XDG_STATE_HOME=$T/state2 "$0" --host mac)
+    DOUT=$(JOBS_DB=$T/no-such.db XDG_STATE_HOME=$T/state2 "$SELF" --host mac)
     DRC=$?
     if [ "$DRC" = 0 ]; then printf 'ok   dead board exits 0\n'
     else printf 'FAIL dead board exited %s\n' "$DRC"; fail=1; fi
@@ -320,7 +324,7 @@ if [ "$SELFCHECK" = 1 ]; then
             strftime('%s','now')-40*86400, NULL, '','','','ibiki');" || exit 1
     REMOTE="sqlite3 -separator '$SEP' '$DB2' \"SELECT 'T', id, status, title, started_at, created_at, workspace_path, branch_name, last_failure_error, COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), COALESCE(created_at,0)), '', assignee FROM tasks WHERE status IN ('running','blocked','todo','ready','scheduled','triage') AND (status <> 'blocked' OR COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), created_at) >= strftime('%s','now') - 604800);\""
     BOUT=$(JOBS_DB=$DB JOBS_OTHER_HOST=otherbox JOBS_REMOTE_CMD="$REMOTE" \
-           XDG_STATE_HOME=$T/state3 "$0" --host both)
+           XDG_STATE_HOME=$T/state3 "$SELF" --host both)
     BRC=$?
     if [ "$BRC" = 0 ]; then printf 'ok   --host both exits 0\n'
     else printf 'FAIL --host both exited %s\n' "$BRC"; fail=1; fi

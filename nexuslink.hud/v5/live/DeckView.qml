@@ -415,9 +415,6 @@ Item {
             shown: root.live
             apps: root.apps
             runningApps: root.runningApps
-            // the glyph wash (its own layer.effect) cannot live inside the
-            // layered focus stage: it steps aside while a popup or Find is open
-            flat: root.focusActive
             onLaunchRequested: app => root.launchRequested(app)
         }
 
