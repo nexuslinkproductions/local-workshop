@@ -1,0 +1,508 @@
+{
+  "generated": 1792849000,
+  "stale_days": 3,
+  "note": "FIXTURE for tst_quests_rotate.qml, not live data. Shape and values copied verbatim from hud-candidates/quests-r3/src/quests3.json (r2 field names, r3 mockup defaults, not measurements). There is no live quest pool on this Mac.",
+  "quests": [
+    {
+      "id": "hud-knot-m1",
+      "title": "Knot M1",
+      "short": "Knot M1",
+      "project": "HUD",
+      "state": "active",
+      "reason": "commits landed 1 h ago, nothing waiting on you",
+      "host": "mac",
+      "tracked": true,
+      "last_h": 1,
+      "ago": "1 h ago",
+      "next": "install the M1 shader on Linux, then the idle CPU gate",
+      "branch": "ws/v5-s10-knotm1",
+      "worktree": "~/hud-wt/knotm1",
+      "ahead": 9,
+      "behind": 0,
+      "dirty": 2,
+      "commits": [
+        "shader: one round dot, source over",
+        "bake knot-m1.png from the 4096 mask",
+        "tst_knot_mark: 6 cases, green"
+      ],
+      "files": 5,
+      "paths": [
+        "live/shaders/knot.frag",
+        "tools/knot-m1/build_points_m1.py",
+        "REPORT.md"
+      ],
+      "card": [
+        "t_854f2b98",
+        "running"
+      ],
+      "sessions": [
+        [
+          "8f2a9c",
+          "agent_close"
+        ],
+        [
+          "1d70b4",
+          "idle_timeout"
+        ]
+      ],
+      "days": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        2,
+        1,
+        0,
+        3,
+        2,
+        0,
+        1,
+        2,
+        3
+      ],
+      "pack": {
+        "kb": 18,
+        "files": 12,
+        "decisions": 4,
+        "questions": 1,
+        "files_list": "knot.frag, KnotSwarm.qml, build_points_m1.py",
+        "decisions_list": "M1 levelled, dots sampled inside the mask",
+        "questions_list": "does the 30 s sweep stay on the live shell"
+      }
+    },
+    {
+      "id": "crew-v2",
+      "title": "Crew v2",
+      "short": "Crew v2",
+      "project": "HUD",
+      "state": "blocked",
+      "reason": "the lane split is open, four roles, no owner",
+      "host": "mac",
+      "tracked": true,
+      "last_h": 11,
+      "ago": "11 h ago",
+      "next": "decide the lane split before the next wave",
+      "branch": "ws/v5-s10-crewv2",
+      "worktree": "plugins/.worktrees/crewv2",
+      "ahead": 5,
+      "behind": 1,
+      "dirty": 0,
+      "commits": [
+        "crew: four lanes at 70 percent",
+        "tokens: initial, lane tag, 2 px bar",
+        "drop the old 5 role grid"
+      ],
+      "files": 2,
+      "paths": [
+        "live/Crew.qml",
+        "live/Tokens.qml",
+        "verify/tst_crew_expanded.qml"
+      ],
+      "card": [
+        "t_3c21c950",
+        "blocked"
+      ],
+      "sessions": [
+        [
+          "4b1e70",
+          "agent_close"
+        ]
+      ],
+      "days": [
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "pack": {
+        "kb": 11,
+        "files": 9,
+        "decisions": 3,
+        "questions": 2,
+        "files_list": "Crew.qml, Tokens.qml, lane fixtures",
+        "decisions_list": "70 percent size, four lanes, no role toggles",
+        "questions_list": "who owns UTILITY, 12 tokens is a lot"
+      }
+    },
+    {
+      "id": "vari8-verify",
+      "title": "Vari8 verify",
+      "short": "Vari8 verify",
+      "project": "VARI8",
+      "state": "stalled",
+      "reason": "last touched 4 days ago, past the 3 day line",
+      "host": "linux",
+      "tracked": true,
+      "last_h": 96,
+      "ago": "4 d ago",
+      "next": "re-run the matrix on beta/base-green-2",
+      "branch": "beta/auth-restyle-r1",
+      "worktree": "~/vari8-worktrees/auth-restyle-r1",
+      "ahead": 3,
+      "behind": 6,
+      "dirty": 1,
+      "commits": [
+        "auth: restyle the sign in card",
+        "matrix: 14 of 18 cases green",
+        "note the two flaky cases"
+      ],
+      "files": 1,
+      "paths": [
+        "src/auth/SignIn.tsx",
+        "test/matrix.json",
+        "NOTES.md"
+      ],
+      "card": [
+        "t_1f9c22aa",
+        "blocked"
+      ],
+      "sessions": [
+        [
+          "77c0de",
+          "startup_orphan_reap"
+        ]
+      ],
+      "days": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "pack": {
+        "kb": 9,
+        "files": 7,
+        "decisions": 2,
+        "questions": 1,
+        "files_list": "SignIn.tsx, matrix.json, both flaky cases",
+        "decisions_list": "restyle only, no logic change",
+        "questions_list": "is beta/base-green-2 still the base"
+      }
+    },
+    {
+      "id": "agents-both",
+      "title": "Agents both",
+      "short": "Agents both",
+      "project": "HUD",
+      "state": "active",
+      "reason": "shipped, card done, kept out of the pool",
+      "host": "mac",
+      "tracked": false,
+      "last_h": 3,
+      "ago": "3 h ago",
+      "next": "check the Linux board on a cold boot",
+      "branch": "ws/v5-s10-agentsboth",
+      "worktree": "plugins/.worktrees/agentsboth",
+      "ahead": 2,
+      "behind": 0,
+      "dirty": 0,
+      "commits": [
+        "agents: read the Mac board and the Linux board",
+        "feed: one ssh, the SQL on the far side"
+      ],
+      "files": 0,
+      "paths": [
+        "feeds/agentsboth.sh",
+        "live/Agents.qml",
+        "verify/tst_agents.qml"
+      ],
+      "card": [
+        "t_1b11e529",
+        "done"
+      ],
+      "sessions": [
+        [
+          "9a2f01",
+          "agent_close"
+        ]
+      ],
+      "days": [
+        0,
+        0,
+        0,
+        1,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        3
+      ],
+      "pack": {
+        "kb": 6,
+        "files": 5,
+        "decisions": 2,
+        "questions": 0,
+        "files_list": "agentsboth.sh, Agents.qml, board schema",
+        "decisions_list": "one ssh per refresh, query only reads",
+        "questions_list": "none open"
+      }
+    },
+    {
+      "id": "yuri-03",
+      "title": "YURI 03",
+      "short": "YURI 03",
+      "project": "YURI",
+      "state": "parked",
+      "reason": "pinned as parked, wire it after the pool lands",
+      "host": "linux",
+      "tracked": true,
+      "last_h": 144,
+      "ago": "6 d ago",
+      "next": "wire quests into the yuri cli",
+      "branch": "stage03-quests",
+      "worktree": "~/NEXUS_AI_CENTER/04_PROJECTS/YURI",
+      "ahead": 0,
+      "behind": 4,
+      "dirty": 0,
+      "commits": [
+        "index: one file per host",
+        "cmd: dry run for search"
+      ],
+      "files": 0,
+      "paths": [
+        "src/yuri/cmd/index.rs",
+        "src/yuri/store.rs",
+        "SPEC.md"
+      ],
+      "card": [
+        null,
+        null
+      ],
+      "sessions": [],
+      "days": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "pack": {
+        "kb": 6,
+        "files": 4,
+        "decisions": 1,
+        "questions": 1,
+        "files_list": "cmd/index.rs, store.rs, SPEC.md",
+        "decisions_list": "read only, no daemon",
+        "questions_list": "per host file or one merged pool"
+      }
+    },
+    {
+      "id": "icons",
+      "title": "Icons",
+      "short": "Icons",
+      "project": "HUD",
+      "state": "parked",
+      "reason": "shipped on ws/v5-s10-icons, kept for the hover pass",
+      "host": "mac",
+      "tracked": false,
+      "last_h": 30,
+      "ago": "1 d ago",
+      "next": "check the hover ring at 2x",
+      "branch": "ws/v5-s10-icons",
+      "worktree": "plugins/.worktrees/icons",
+      "ahead": 2,
+      "behind": 0,
+      "dirty": 0,
+      "commits": [
+        "icons: 16 glyphs, one accent hue each",
+        "controls: CORNERS hue table"
+      ],
+      "files": 0,
+      "paths": [
+        "apps.json",
+        "live/Controls.qml",
+        "brand/glyphs.svg"
+      ],
+      "card": [
+        "t_ac0c38fe",
+        "done"
+      ],
+      "sessions": [
+        [
+          "3c8e12",
+          "agent_close"
+        ]
+      ],
+      "days": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "pack": {
+        "kb": 4,
+        "files": 3,
+        "decisions": 2,
+        "questions": 0,
+        "files_list": "apps.json, Controls.qml, glyph sheet",
+        "decisions_list": "one hue per app, ice structure layer",
+        "questions_list": "none open"
+      }
+    },
+    {
+      "id": "cgs-shop",
+      "title": "CGS shop",
+      "short": "CGS shop",
+      "project": "CGS",
+      "state": "stalled",
+      "reason": "last touched 12 days ago, past the 3 day line",
+      "host": "linux",
+      "tracked": false,
+      "last_h": 288,
+      "ago": "12 d ago",
+      "next": "empty checkout state, then the night polish",
+      "branch": "feat/checkout-empty-state",
+      "worktree": "~/NEXUS_AI_CENTER/04_PROJECTS/CGS-WEBSHOP",
+      "ahead": 4,
+      "behind": 2,
+      "dirty": 3,
+      "commits": [
+        "checkout: empty state copy de and en",
+        "cart: line item spacing"
+      ],
+      "files": 3,
+      "paths": [
+        "src/checkout/Empty.tsx",
+        "locales/de.json",
+        "styles/cart.css"
+      ],
+      "card": [
+        null,
+        null
+      ],
+      "sessions": [],
+      "days": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "pack": {
+        "kb": 8,
+        "files": 6,
+        "decisions": 2,
+        "questions": 1,
+        "files_list": "Empty.tsx, de.json, cart.css",
+        "decisions_list": "de first, en follows",
+        "questions_list": "which photo for the empty state"
+      }
+    },
+    {
+      "id": "kube-deck",
+      "title": "Kube deck",
+      "short": "Kube deck",
+      "project": "DECK",
+      "state": "blocked",
+      "reason": "waiting on the tailscale key on the far host",
+      "host": "linux",
+      "tracked": false,
+      "last_h": 52,
+      "ago": "2 d ago",
+      "next": "get the key, then the first deploy",
+      "branch": "feat/deck-kube",
+      "worktree": "~/deck-wt/kube",
+      "ahead": 6,
+      "behind": 0,
+      "dirty": 0,
+      "commits": [
+        "deck: kube context switch",
+        "docs: the three step deploy"
+      ],
+      "files": 0,
+      "paths": [
+        "deploy/kube.yaml",
+        "docs/deploy.md",
+        "tools/ctx.sh"
+      ],
+      "card": [
+        "t_88fd10ce",
+        "blocked"
+      ],
+      "sessions": [
+        [
+          "5e0a77",
+          "killed_manually"
+        ]
+      ],
+      "days": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "pack": {
+        "kb": 7,
+        "files": 5,
+        "decisions": 1,
+        "questions": 1,
+        "files_list": "kube.yaml, deploy.md, ctx.sh",
+        "decisions_list": "one context per deck",
+        "questions_list": "who holds the tailscale key"
+      }
+    }
+  ]
+}
