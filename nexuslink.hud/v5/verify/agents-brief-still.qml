@@ -170,13 +170,13 @@ Window {
         repeat: false
         onTriggered: {
             win.contentItem.grabToImage(function (res) {
-                if (res.width < 100) {
-                    console.log("BRIEF grab failed, image " + res.width + "x" + res.height)
-                    Qt.exit(1)
-                    return
-                }
                 res.saveToFile(win.outPath)
-                console.log("BRIEF grab " + win.outPath + " " + res.width + "x" + res.height)
+                // No size guard here: Qt 6's grab result carries no width on
+                // this build (it logged "undefinedxundefined"), so the guard
+                // could never fire. The real net is one layer up:
+                // tools/mac/render-still.sh removes the file first and fails
+                // when the PNG is absent or flat.
+                console.log("BRIEF grab " + win.outPath)
                 Qt.exit(0)
             })
         }
