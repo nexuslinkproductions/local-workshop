@@ -9,9 +9,11 @@ import "../live"
 //   1. every field of the job object reaches the screen, read only: title,
 //      state (word), host (word), age (words), NEXT or BLOCKER, project folder,
 //      branch, the last 5 events, the latest 3 commits, acceptance;
-//   2. the three buttons call the ONE runner with exactly
-//      [packCommand, "copy", jobPath] and [packCommand, "open", "devin"|"hermes",
+//   2. the buttons call the ONE runner with exactly
+//      [packCommand, "copy", jobPath] and [packCommand, "open", "devin"|"hermes"|"mac",
 //      jobPath] and nothing else: no shell strings, no pack logic in QML;
+//      the mac action exists for a card whose host is Mac only, and a dry run
+//      appends --dry-run to a launch and never to a copy;
 //   3. a non zero exit shows its single line in amber (that is how job-pack's
 //      game mode refusal reaches the popup), a zero exit clears it;
 //   4. with no runner wired the popup says so in amber instead of failing
@@ -148,6 +150,60 @@ TestCase {
         compare(test.calls[0].join("|"), "job-pack|open|devin|" + test.job.jobPath)
         compare(test.calls[1].join("|"), "job-pack|open|hermes|" + test.job.jobPath)
         compare(d.reason, "")
+    }
+
+    function test_mac_button_only_for_mac_jobs() {
+        var job = test.fixtureJob()
+        var d = win.detailRef
+        test.job = job
+        wait(60)
+        compare(d.str(d.job.host), "Mac", "the fixture is a Mac card")
+        var seen = 0
+        var texts = collectTexts(d, [])
+        for (var i = 0; i < texts.length; i++)
+            if (texts[i].text === "OPEN ON MAC IN HERMES")
+                seen++
+        compare(seen, 1, "a Mac card offers the Mac launch")
+        // the same card as this box sees it: no fourth action
+        var local = JSON.parse(JSON.stringify(job))
+        local.host = "Linux"
+        test.job = local
+        wait(60)
+        texts = collectTexts(d, [])
+        for (i = 0; i < texts.length; i++)
+            verify(texts[i].text !== "OPEN ON MAC IN HERMES",
+                   "a Linux card must not offer the Mac launch")
+        // the three that already worked still work on a Mac card
+        test.job = job
+        wait(60)
+        texts = collectTexts(d, [])
+        var labels = ""
+        for (i = 0; i < texts.length; i++)
+            labels += texts[i].text + "\n"
+        verify(labels.indexOf("COPY PACKAGE") >= 0, "copy is gone")
+        verify(labels.indexOf("OPEN IN DEVIN NEXT") >= 0, "devin is gone")
+        verify(labels.indexOf("OPEN IN HERMES") >= 0, "hermes is gone")
+    }
+
+    function test_mac_button_argv_dry_run() {
+        test.job = test.fixtureJob()
+        test.calls = []
+        test.lastCode = 0
+        test.lastText = "dry-run mac-open: ssh -T mac hermes -p default chat"
+        var d = win.detailRef
+        d.dryRun = true
+        d.call("open", "mac")
+        compare(test.calls.length, 1, "one call")
+        compare(test.calls[0].join("|"),
+                "job-pack|open|mac|" + test.job.jobPath + "|--dry-run",
+                "the Mac launch is a fixed argv plus the flag")
+        tryCompare(d, "confirmation", "opening the card on the Mac", 1000)
+        // a copy never takes the flag: job-pack answers an unknown argument with
+        // the usage line and the clipboard would get nothing
+        test.calls = []
+        d.call("copy", "")
+        compare(test.calls[0].length, 3, "copy is verb plus path, flag never added")
+        d.dryRun = false
     }
 
     function test_pack_command_is_replaceable() {

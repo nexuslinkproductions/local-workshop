@@ -40,7 +40,13 @@
 # out of tasks.body.
 #
 # The one write: ${XDG_STATE_HOME:-$HOME/.local/state}/nexuslink/packs/ID.job.json
-# written with tmp plus mv so a reader never sees half a pack.
+# written with tmp plus mv so a reader never sees half a pack. Cards that run on
+# the other box get one too (card MACJOB-PACK): their row carries origin_path,
+# the folder as that board has it, and the pack says so in its first line. A row
+# without a usable id or a title gets no pack and no path. Packs older than 24 h
+# whose card is on neither board are pruned in the --host both run, one bounded
+# pass per run; that is the only read that sees both boards, so a pack written by
+# a host this run did not read is left alone rather than guessed at.
 #
 # Load: sqlite3, bash, awk, sed, git. No jq, no python.
 # Output, one line:
@@ -218,11 +224,13 @@ rows_to_json() {
     # reason or an event payload carries a quote, and one bad escape reads on
     # the deck as a dead feed (measured 2026-10-26). Python is already a
     # dependency of this box (tokens/crew.py) and stdlib only here.
-    # $1 work dir, $2 jobs out, $3 feed line out, $4 host word, $5 packs dir
-    local work=$1 jobs=$2 final=$3 hostw=${4:-$HOSTW} packs=${5:-$PACKS}
+    # $1 work dir, $2 jobs out, $3 feed line out, $4 host word, $5 packs dir,
+    # $6 "far" for the other host's rows (they get a pack here too, because the
+    # deck's buttons must work for a card that runs on the Mac).
+    local work=$1 jobs=$2 final=$3 hostw=${4:-$HOSTW} packs=${5:-$PACKS} far=${6:-}
     : > "$jobs"
     python3 "$HERE/jobs_emit.py" "$SEP" "$work" "$jobs" "$final" \
-        "$NOW" "$hostw" "$packs" "$HOSTARG" || : > "$final"
+        "$NOW" "$hostw" "$packs" "$HOSTARG" "$far" || : > "$final"
     if [ ! -s "$final" ]; then
         printf '{"fetchedAt":%s,"host":"%s","packs":"%s","jobs":[]}\n' \
             "$NOW" "$HOSTARG" "$packs" > "$final"
@@ -257,6 +265,10 @@ if [ "$SELFCHECK" = 1 ]; then
            'branch + sha, tests green, frame strip' || char(10) ||
            '## Notes' || char(10) || 'not this line',
            'running', strftime('%s','now')-900, strftime('%s','now')-600, '$REPO', NULL, NULL, 'levi'),
+          ('../t_local_bad','A local id that is not a board id','', 'todo',
+           strftime('%s','now')-90, NULL, '', '', '', 'ibiki'),
+          ('t_no_title','','', 'todo',
+           strftime('%s','now')-80, NULL, '', '', '', 'yamato'),
           ('t_blk','Fixture blocked card','', 'blocked',
            strftime('%s','now')-3600, NULL, '', '', '', 'neji'),
           ('t_old','Fixture old blocked card','', 'blocked',
@@ -277,8 +289,8 @@ if [ "$SELFCHECK" = 1 ]; then
     nok() { case "$2" in *"$1"*) printf 'FAIL %s\n     did not want %s in %s\n' "$3" "$1" "$2"; fail=1 ;; *) printf 'ok   %s\n' "$3" ;; esac }
 
     cnt=$(printf '%s' "$OUT" | grep -o '"id":"' | wc -l | tr -d ' ')
-    if [ "$cnt" = 3 ]; then printf 'ok   three open cards listed (old blocked card out)\n'
-    else printf 'FAIL job count is %s, want 3\n     %s\n' "$cnt" "$OUT"; fail=1; fi
+    if [ "$cnt" = 5 ]; then printf 'ok   five open cards listed (old blocked card out)\n'
+    else printf 'FAIL job count is %s, want 5\n     %s\n' "$cnt" "$OUT"; fail=1; fi
     ok '"state":"running"' "$OUT" "running maps to running"
     ok '"state":"blocked"' "$OUT" "blocked maps to blocked"
     ok '"state":"waiting"' "$OUT" "todo maps to waiting"
@@ -303,6 +315,19 @@ if [ "$SELFCHECK" = 1 ]; then
         printf 'ok   pack file is balanced JSON with the right id and path\n'
     else printf 'FAIL pack file does not parse as the t_run job\n'; fail=1; fi
 
+    # a local row with an id that is not a board id, and a row with no title, get
+    # no package path and no pack file: the id rule lives in one place
+    for bad in '../t_local_bad' 't_no_title'; do
+        line=$(printf '%s' "$OUT" | tr '}' '\n' | grep "\"id\":\"$bad\"")
+        case $line in
+            *'"jobPath":""'*) printf 'ok   %s gets no package path\n' "$bad" ;;
+            *) printf 'FAIL %s carries a path\n     %s\n' "$bad" "$line"; fail=1 ;;
+        esac
+    done
+    if [ -f "$PK/t_local_bad.job.json" ] || [ -f "$T/t_local_bad.job.json" ] || [ -f "$PK/t_no_title.job.json" ]; then
+        printf 'FAIL a pack was written for a row with no usable id or title\n'; fail=1
+    else printf 'ok   no pack written for a local row with no usable id or title\n'; fi
+
     DOUT=$(JOBS_DB=$T/no-such.db XDG_STATE_HOME=$T/state2 "$SELF" --host mac)
     DRC=$?
     if [ "$DRC" = 0 ]; then printf 'ok   dead board exits 0\n'
@@ -313,7 +338,8 @@ if [ "$SELFCHECK" = 1 ]; then
     # ---- --host both: two boards, one list (card POPUP-POLISH) ------------
     # The remote half is the test seam JOBS_REMOTE_CMD, so this proves the merge
     # with no ssh and no second machine: same row contract, other host word, and
-    # no package path (job-pack reads this host's packs only).
+    # (card MACJOB-PACK) a package path for the far rows too, because nearly
+    # every running card lives on the Mac.
     DB2=$T/board2.db
     sqlite3 "$DB2" "
         CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT,
@@ -322,10 +348,27 @@ if [ "$SELFCHECK" = 1 ]; then
         CREATE TABLE task_events(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT,
                                  kind TEXT, payload TEXT, created_at INTEGER);
         INSERT INTO tasks VALUES ('t_far','Mac side card','','running',
-            strftime('%s','now')-300, strftime('%s','now')-200, '','','','levi');
+            strftime('%s','now')-300, strftime('%s','now')-200,
+            '/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD',
+            'ws/v5-s10-macjob-pack','','levi');
+        INSERT INTO tasks VALUES ('t_far_evil','Hostile \$(touch $T/PWNED) \"q\" \`id\` card','','todo',
+            strftime('%s','now')-200, NULL,
+            '/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD','','','neji');
+        INSERT INTO tasks VALUES ('../t_far_bad','Not a board id','','todo',
+            strftime('%s','now')-100, NULL,'','','','ibiki');
         INSERT INTO tasks VALUES ('t_far_old','Far old blocked','','blocked',
             strftime('%s','now')-40*86400, NULL, '','','','ibiki');" || exit 1
     REMOTE="sqlite3 -separator '$SEP' '$DB2' \"SELECT 'T', id, status, title, started_at, created_at, workspace_path, branch_name, last_failure_error, COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), COALESCE(created_at,0)), '', assignee FROM tasks WHERE status IN ('running','blocked','todo','ready','scheduled','triage') AND (status <> 'blocked' OR COALESCE((SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = tasks.id), created_at) >= strftime('%s','now') - 604800);\""
+    # packs left over from earlier runs: one whose card is gone, one live. Both
+    # written by this host, or the prune leaves them alone by design.
+    mkdir -p "$T/state3/nexuslink/packs"
+    printf '{"id":"t_gone","host":"%s"}' "$HOSTW" > "$T/state3/nexuslink/packs/t_gone.job.json"
+    printf '{"id":"t_far_evil","host":"%s"}' "$OTHERW" > "$T/state3/nexuslink/packs/t_far_evil.job.json"
+    printf '{"id":"t_other_box","host":"%s","origin_path":"/Users/x/NEXUS_AI_CENTER/y"}' "$OTHERW" \
+        > "$T/state3/nexuslink/packs/t_other_box.job.json"
+    touch -t 202001010000 "$T/state3/nexuslink/packs/t_gone.job.json" \
+        "$T/state3/nexuslink/packs/t_far_evil.job.json" \
+        "$T/state3/nexuslink/packs/t_other_box.job.json"
     BOUT=$(JOBS_DB=$DB JOBS_OTHER_HOST=otherbox JOBS_REMOTE_CMD="$REMOTE" \
            XDG_STATE_HOME=$T/state3 "$SELF" --host both)
     BRC=$?
@@ -333,8 +376,8 @@ if [ "$SELFCHECK" = 1 ]; then
     else printf 'FAIL --host both exited %s\n' "$BRC"; fail=1; fi
     ok '"host":"both"' "$BOUT" "both mode says both"
     bcnt=$(printf '%s' "$BOUT" | grep -o '"id":"' | wc -l | tr -d ' ')
-    if [ "$bcnt" = 4 ]; then printf 'ok   four rows: three local plus one far (old blocked out)\n'
-    else printf 'FAIL both mode has %s rows, want 4\n     %s\n' "$bcnt" "$BOUT"; fail=1; fi
+    if [ "$bcnt" = 8 ]; then printf 'ok   eight rows: five local plus three far (old blocked out)\n'
+    else printf 'FAIL both mode has %s rows, want 8\n     %s\n' "$bcnt" "$BOUT"; fail=1; fi
     ok '"id":"t_far"' "$BOUT" "a card from the other board appears"
     nok '"id":"t_far_old"' "$BOUT" "the other board's 40 day old blocked card stays out"
     # The words follow the box the suite runs on: the far row is the OTHER host,
@@ -342,18 +385,53 @@ if [ "$SELFCHECK" = 1 ]; then
     # made the suite pass only where it was written.
     ok "\"id\":\"t_far\",\"title\":\"Mac side card\",\"state\":\"running\",\"host\":\"$OTHERW\"" "$BOUT" \
        "the far row carries the other host's word ($OTHERW)"
-    ok "\"id\":\"t_far\"" "$BOUT" "the far row is in the list"
     # Regression ws/v5-s10-jobsfix: on Linux the merge never ran because HOSTARG
     # was reset to linux before the gate, so --host both returned this box's
     # rows alone. Both words must be in the list, one per board actually read.
     ok "\"host\":\"$HOSTW\"" "$BOUT" "the local rows carry this box's word ($HOSTW)"
     ok "\"host\":\"$OTHERW\"" "$BOUT" "the far rows carry the other box's word ($OTHERW)"
-    # the far row must not hand the popup a package this host cannot open
+    # Card MACJOB-PACK: the far row hands the popup a package this host can open
+    PK3=$T/state3/nexuslink/packs
+    FP=$PK3/t_far.job.json
+    EP=$PK3/t_far_evil.job.json
     farline=$(printf '%s' "$BOUT" | tr '}' '\n' | grep '"id":"t_far"')
-    case "$farline" in
-        *'"jobPath":""'*) printf 'ok   the far row carries no package path\n' ;;
-        *) printf 'FAIL far row jobPath is not empty\n     %s\n' "$farline"; fail=1 ;;
+    case $farline in
+        *"\"jobPath\":\"$FP\""*) printf 'ok   the far row carries its package path\n' ;;
+        *) printf 'FAIL far row jobPath wrong\n     %s\n' "$farline"; fail=1 ;;
     esac
+    nok '"why":' "$BOUT" "no far row explains itself away"
+    if [ -f "$FP" ]; then printf 'ok   a pack is written for a far card\n'
+    else printf 'FAIL no pack for the far card at %s\n' "$FP"; fail=1; fi
+    ok '"origin_path":"/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD"' "$(cat "$FP" 2>/dev/null)" \
+       "the far pack names the Mac work folder"
+    ok "\"host\":\"$OTHERW\"" "$(cat "$FP" 2>/dev/null)" "the far pack carries the other host's word"
+    ok '"jobPath":"'"$FP"'"' "$(cat "$FP" 2>/dev/null)" "the far pack's jobPath is its own file"
+    # hostile inputs: an id that is not a board id gets no path and no pack, a
+    # title full of shell text is text in a pack that still parses
+    badline=$(printf '%s' "$BOUT" | tr '}' '\n' | grep '"id":"../t_far_bad"')
+    case $badline in
+        *'"jobPath":""'*) printf 'ok   a row with an unusable id gets no package path\n' ;;
+        *) printf 'FAIL bad id row carries a path\n     %s\n' "$badline"; fail=1 ;;
+    esac
+    if [ -f "$PK3/t_far_bad.job.json" ] || [ -f "$PK3/..t_far_bad.job.json" ] || [ -f "$T/t_far_bad.job.json" ]; then
+        printf 'FAIL a pack was written for an unusable id\n'; fail=1
+    else printf 'ok   no pack written for an unusable id\n'; fi
+    if [ -f "$EP" ] && grep -q 'touch' "$EP" \
+       && [ "$(tr -cd '{' < "$EP" | wc -c | tr -d ' ')" = "$(tr -cd '}' < "$EP" | wc -c | tr -d ' ')" ] \
+       && grep -q '"id":"t_far_evil"' "$EP"; then
+        printf 'ok   a hostile title is data in a pack that still parses\n'
+    else printf 'FAIL hostile title broke the far pack\n'; fail=1; fi
+    if [ -e "$T/PWNED" ]; then printf 'FAIL a card title was executed\n'; fail=1
+    else printf 'ok   no card title was executed\n'; fi
+    # the prune: one day old and on neither board goes, a live card's pack stays,
+    # and a pack the other host wrote is not touched when this run did not read
+    # that board (its ids can never be in this run's set)
+    if [ -f "$PK3/t_gone.job.json" ]; then printf 'FAIL a dead pack survived the prune\n'; fail=1
+    else printf 'ok   a pack for a card on neither board is pruned after a day\n'; fi
+    if [ -f "$EP" ]; then printf 'ok   a live card keeps its pack\n'
+    else printf 'FAIL the prune ate a live pack\n'; fail=1; fi
+    if [ -f "$PK3/t_other_box.job.json" ]; then printf 'ok   a pack from the other host survives a prune it cannot see\n'
+    else printf 'FAIL the prune deleted a pack it could not judge\n'; fail=1; fi
     # the local card keeps its package, and it is on disk
     case "$BOUT" in
         *'"id":"t_run"'*) printf 'ok   the local card is still listed\n' ;;
@@ -365,8 +443,6 @@ if [ "$SELFCHECK" = 1 ]; then
     esac
     if [ -f "$T/state3/nexuslink/packs/t_run.job.json" ]; then printf 'ok   both mode still writes the local pack\n'
     else printf 'FAIL both mode wrote no local pack\n'; fail=1; fi
-    if [ -f "$T/state3/nexuslink/packs/t_far.job.json" ]; then printf 'FAIL both mode wrote a pack for a far card\n'; fail=1
-    else printf 'ok   no pack written for a far card\n'; fi
     ob=$(printf '%s' "$BOUT" | tr -cd '{' | wc -c); cb=$(printf '%s' "$BOUT" | tr -cd '}' | wc -c)
     if [ "$ob" = "$cb" ] && [ "$ob" -gt 0 ]; then printf 'ok   both mode JSON is balanced\n'
     else printf 'FAIL both mode JSON open=%s close=%s\n' "$ob" "$cb"; fail=1; fi
@@ -411,7 +487,9 @@ printf '%s\n' "$RAW" | rows_to_json "$WORK/local" "$WORK/local/jobs.ndjson" \
 
 # the other host's rows, for --host both only: ONE ssh (or the test seam),
 # bounded, read only, and never at rest (the feed runs only while a popup is
-# open). No branch, no commits, no pack from there: those live on that host.
+# open). No branch and no commits from there: those live on that host. But the
+# pack is written HERE (card MACJOB-PACK): nearly every running card is on the
+# Mac, and a row without a package path made all three buttons refuse it.
 if [ "$HOSTARG" = both ] && [ -n "$OTHER" ]; then
     mkdir -p "$WORK/other"
     : > "$WORK/other/rows"
@@ -423,40 +501,34 @@ if [ "$HOSTARG" = both ] && [ -n "$OTHER" ]; then
     fi
     git_maps "" "$WORK/other"
     rows_to_json "$WORK/other" "$WORK/other/jobs.ndjson" "$WORK/other/final.json" \
-        "$OTHERW" "$WORK/other/packs" < "$WORK/other/rows"
+        "$OTHERW" "$PACKS" far < "$WORK/other/rows"
 fi
 
 # ---- output --------------------------------------------------------------
+# The pack write lives in jobs_emit.py and nowhere else: it is the one place
+# that decides whether a row may have a path at all, so a row with an unusable
+# id, no id or no title can never make a file name here (card MACJOB-PACK: this
+# function used to write $PACKS/$id.job.json from whatever the row said).
 if [ "$HOSTARG" != both ]; then
-    # packs: the one write, one per job, tmp plus mv
-    if [ -s "$WORK/local/jobs.ndjson" ]; then
-        while IFS= read -r line; do
-            [ -n "$line" ] || continue
-            jid=$(printf '%s' "$line" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
-            [ -n "$jid" ] || continue
-            if printf '%s\n' "$line" > "$PACKS/$jid.job.json.tmp" 2>/dev/null; then
-                mv "$PACKS/$jid.job.json.tmp" "$PACKS/$jid.job.json" 2>/dev/null
-            fi
-        done < "$WORK/local/jobs.ndjson"
-    fi
     cat "$WORK/local/final.json"
     exit 0
 fi
 
 # both: one list, running first, then blocked, then waiting, newest first inside
 # a group, de-duplicated by card id (a card can be on one board only, but a
-# stale pack must never shadow a live row) and capped at 40 rows. The remote
-# rows carry no package path: job-pack reads this host's packs only, so a row
-# from the other host says so instead of handing over a path that cannot open.
-python3 - "$WORK" "$NOW" "$PACKS" <<'PY'
+# stale pack must never shadow a live row) and capped at 40 rows. Both halves
+# now carry a pack path (card MACJOB-PACK): the far rows' packs are written by
+# their own rows_to_json run above, in this host's packs dir, so every button
+# works whichever box the card runs on.
+python3 - "$WORK" "$NOW" "$PACKS" "$HOSTW" <<'PY'
 import json
 import os
 import sys
 
-work, now, packs = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+work, now, packs, ownword = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 rank = {"running": 0, "blocked": 1, "waiting": 2}
 rows = []
-for name, host in (("local", None), ("other", None)):
+for name in ("local", "other"):
     path = os.path.join(work, name, "jobs.ndjson")
     if not os.path.isfile(path):
         continue
@@ -469,9 +541,6 @@ for name, host in (("local", None), ("other", None)):
                 job = json.loads(line)
             except ValueError:
                 continue
-            if name == "other":
-                job["jobPath"] = ""
-                job["why"] = "no package on this host: the card runs on " + str(job.get("host") or "")
             rows.append(job)
 
 rows.sort(key=lambda j: (rank.get(j.get("state"), 3), -(j.get("age_s") or 0)))
@@ -488,18 +557,45 @@ out = out[:40]
 with open(os.path.join(work, "both.json"), "w", encoding="utf-8") as fh:
     fh.write(json.dumps({"fetchedAt": now, "host": "both", "packs": packs, "jobs": out},
                         ensure_ascii=False, separators=(",", ":")) + "\n")
+
+# One bounded prune pass per feed run (card MACJOB-PACK): a pack older than a day
+# whose card is on neither board is dead weight, and the packs dir would grow
+# forever now that far rows write there too. Only a sample of the dir is read,
+# only 60 files go per run, an id in this run's rows is never touched, and a pack
+# the other host wrote is left alone when that board was not read this run (on a
+# Mac the far read is off by default, so those ids are not in `live` and deleting
+# them would be a guess).
+live = set(j.get("id") for j in rows if j.get("id"))
+cut = now - 86400
+removed = 0
+try:
+    names = sorted(os.listdir(packs))[:200]
+except OSError:
+    names = []
+for name in names:
+    if removed >= 60 or not name.endswith(".job.json"):
+        continue
+    path = os.path.join(packs, name)
+    try:
+        if os.path.getmtime(path) > cut:
+            continue
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            pack = json.load(fh)
+    except (OSError, ValueError):
+        continue
+    if not isinstance(pack, dict) or pack.get("host") != ownword:
+        continue
+    if name[:-len(".job.json")] in live:
+        continue
+    try:
+        os.unlink(path)
+        removed += 1
+    except OSError:
+        pass
 PY
 
-# the local packs are the only packs: written here, for this host's cards
-if [ -s "$WORK/local/jobs.ndjson" ]; then
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        jid=$(printf '%s' "$line" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
-        [ -n "$jid" ] || continue
-        if printf '%s\n' "$line" > "$PACKS/$jid.job.json.tmp" 2>/dev/null; then
-            mv "$PACKS/$jid.job.json.tmp" "$PACKS/$jid.job.json" 2>/dev/null
-        fi
-    done < "$WORK/local/jobs.ndjson"
-fi
+# Both halves wrote their packs in jobs_emit.py above, this host's last, so a
+# far row's pack is never the only copy of a card that is here too. Nothing is
+# written here: one writer, one id rule.
 cat "$WORK/both.json"
 exit 0

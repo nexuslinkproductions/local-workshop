@@ -17,8 +17,9 @@ import Quickshell.Io
 // deck's live gate rather than only while a popup is open: the quests card
 // draws one row at rest, so it needs the pool, and the popups now open onto a
 // list that is already warm. One board read and one bounded ssh per minute.
-// Rows from the other host carry no package path (job-pack only reads this
-// host's packs) and say so in the detail.
+// Rows from the other host carry a package path too (card MACJOB-PACK): their
+// pack says which box the card runs on and where its code lives, so all four
+// popup buttons work whichever machine holds the work.
 //
 // Poll 60 s while the deck is shown. The board moves on a human timescale, and
 // every run re-reads a git log per workspace, so a faster beat would buy

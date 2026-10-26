@@ -25,6 +25,8 @@ Item {
     // function(argv, cb), cb(code, text). Null in a still, the test injects a fake.
     property var runner: null
     property string packCommand: "job-pack"
+    // A dry run asks job-pack to print the folder and the argv and start nothing.
+    property bool dryRun: false
     property string reason: ""
     property string confirmation: ""
     property bool busy: false
@@ -136,6 +138,10 @@ Item {
         if (verb === "open")
             argv.push(target)
         argv.push(path)
+        // Only a launch takes the flag: copy never launches and job-pack answers
+        // an unknown argument with the usage line.
+        if (verb === "open" && root.dryRun)
+            argv.push("--dry-run")
         root.reason = ""
         root.confirmation = ""
         root.busy = true
@@ -144,8 +150,12 @@ Item {
             var line = root.str(text).split("\n")[0]
             if (code === 0) {
                 root.reason = ""
-                root.confirmation = verb === "copy"
-                    ? "package on the clipboard" : ("launching " + target + " in the workspace")
+                if (verb === "copy")
+                    root.confirmation = "package on the clipboard"
+                else if (target === "mac")
+                    root.confirmation = "opening the card on the Mac"
+                else
+                    root.confirmation = "launching " + target + " in the workspace"
             } else {
                 root.confirmation = ""
                 root.reason = line !== "" ? line : ("job-pack exited " + code)
@@ -426,14 +436,17 @@ Item {
         id: buttons
         x: root.gut
         y: 660
-        spacing: 34
+        // 28, not 34: the fourth action (OPEN ON MAC IN HERMES, card MACJOB-PACK)
+        // has to fit the approved 860 px popup on one line
+        spacing: 28
         visible: !root.empty
 
         Repeater {
             model: [
-                { "label": "COPY PACKAGE", "verb": "copy", "target": "" },
-                { "label": "OPEN IN DEVIN NEXT", "verb": "open", "target": "devin" },
-                { "label": "OPEN IN HERMES", "verb": "open", "target": "hermes" }
+                { "label": "COPY PACKAGE", "verb": "copy", "target": "", "mac": false },
+                { "label": "OPEN IN DEVIN NEXT", "verb": "open", "target": "devin", "mac": false },
+                { "label": "OPEN IN HERMES", "verb": "open", "target": "hermes", "mac": false },
+                { "label": "OPEN ON MAC IN HERMES", "verb": "open", "target": "mac", "mac": true }
             ]
 
             delegate: Item {
@@ -441,10 +454,14 @@ Item {
                 required property var modelData
                 width: buttonLabel.width
                 height: 34
-                // the labels are 18 px: the row is as wide as the three of them
+                // the labels are 18 px: the row is as wide as the four of them
                 readonly property string label: button.modelData.label
                 readonly property string verb: button.modelData.verb
                 readonly property string target: button.modelData.target
+                // The Mac launch only exists for a card that runs on the Mac.
+                // A Row skips an invisible item, so the other three keep their
+                // place on a local card.
+                visible: !button.modelData.mac || root.str(root.job.host) === "Mac"
                 readonly property bool hovered: buttonArea.containsMouse
 
                 Text {

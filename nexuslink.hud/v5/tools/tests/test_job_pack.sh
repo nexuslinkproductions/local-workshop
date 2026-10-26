@@ -153,12 +153,218 @@ case_open_devin() {
   return 0
 }
 
+# A Mac pack: the card runs on the Mac, this box is the Linux deck that opened
+# the copy. host says Mac, origin_path says where the code really lives.
+macmap="$HOME/NEXUS_AI_CENTER/04_PROJECTS/HUD"
+mkdir -p "$macmap"
+macjob="$tmp/t_73c2dc9f-mac.job.json"
+cat > "$macjob" <<JSON
+{ "id": "t_73c2dc9f", "title": "MACJOB: the buttons open a card that runs on the Mac",
+  "state": "running", "host": "Mac", "age_s": 300,
+  "sub": "started 5m ago", "next": "",
+  "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD",
+  "origin_path": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD",
+  "branch": "ws/v5-s10-macjob-pack",
+  "events": [ {"ts": $((now - 120)), "kind": "heartbeat", "text": "pack written for a far row"} ],
+  "commits": [ {"sha": "af5b9b2", "subject": "feeds: --host both merges again on Linux"} ],
+  "acceptance": "branch + sha, tests green, live proof",
+  "files": ["nexuslink.hud/v5/tools/job-pack"],
+  "jobPath": "$macjob" }
+JSON
+
+# Written with a title full of shell metacharacters and a newline: none of it
+# may reach an argv, and the newline may not break the pack's shape.
+eviljob="$tmp/t_0badf00d.job.json"
+cat > "$eviljob" <<JSON
+{ "id": "t_0badf00d", "title": "evil \"quoted\" \$(touch $tmp/PWNED) \`id\` ; rm -rf / {brace} \\n second line",
+  "state": "running", "host": "Mac", "age_s": 60,
+  "sub": "started 1m ago", "next": "",
+  "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD",
+  "origin_path": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD",
+  "branch": "main", "events": [], "commits": [], "acceptance": "none",
+  "files": [], "jobPath": "$eviljob" }
+JSON
+
+# ssh and scp stubs: record the argv they were handed, run nothing.
+cat > "$tmp/bin/ssh" <<'SH'
+#!/usr/bin/env bash
+{ printf 'ssh'; printf ' [%s]' "$@"; printf '\n'; } >> "$STUB_SSH"
+exit "${STUB_SSH_RC:-0}"
+SH
+cat > "$tmp/bin/scp" <<'SH'
+#!/usr/bin/env bash
+{ printf 'scp'; printf ' [%s]' "$@"; printf '\n'; } >> "$STUB_SCP"
+SH
+cat > "$tmp/bin/hermes" <<'SH'
+#!/usr/bin/env bash
+{ printf 'arg=%s\n' "$@"; printf 'cwd=%s\n' "$PWD"; } > "$STUB_HERMES"
+SH
+chmod +x "$tmp/bin/ssh" "$tmp/bin/scp" "$tmp/bin/hermes"
+
+case_mac_header() {
+  local out rc want pack
+  out=$(JOB_PACK_LOCAL_HOST=Linux "$jp" build "$macjob" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  build exited %s: %s\n' "$rc" "$out"; return 1; }
+  want="Runs on the Mac (host Mac). Board card t_73c2dc9f. Work folder on the Mac: /Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD. This copy was opened on the Linux box."
+  case $out in *"$want"*) ;; *) printf '  header missing, got:\n%s\n' "$(printf '%s' "$out" | head -4)"; return 1 ;; esac
+  # at the top means the first line of the package, above the title
+  case $(printf '%s' "$out" | head -1) in
+    "$want"|"$want Use \`ssh mac\` to reach that folder.") ;;
+    *) printf '  header is not the first line: %s\n' "$(printf '%s' "$out" | head -1)"; return 1 ;;
+  esac
+  case $out in *'ssh mac'*) ;; *) printf '  no ssh mac hint\n'; return 1 ;; esac
+  # the package stays under the 6000 char cap the popup's copy is held to
+  pack="$tmp/t_73c2dc9f.md"
+  "$jp" build "$macjob" > "$pack" 2>/dev/null
+  len=$(wc -c < "$pack" | tr -d ' ')
+  [ "$len" -lt 6000 ] || { printf '  pack is %s bytes, cap is 6000\n' "$len"; return 1; }
+  # a local card's pack says nothing about the Mac
+  out=$("$jp" build "$job" 2>&1)
+  case $out in *"Runs on the"*) printf '  a local pack grew a far header\n'; return 1 ;; esac
+  return 0
+}
+
+case_map_existing() {
+  local out rc
+  out=$("$jp" open hermes "$macjob" --dry-run 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$out"; return 1; }
+  case $out in *"cwd=$macmap"*) ;; *) printf '  mapped folder missing: %s\n' "$out"; return 1 ;; esac
+  case $out in *"hermes chat --query-file"*) ;; *) printf '  no hermes argv: %s\n' "$out"; return 1 ;; esac
+  case $out in *"/Users/marcelspatz"*) printf '  dry-run still prints the Mac path as cwd: %s\n' "$out"; return 1 ;; esac
+  return 0
+}
+
+case_map_missing() {
+  local out rc
+  rm -rf "$HOME/NEXUS_AI_CENTER/04_PROJECTS/HUD/.worktrees"
+  cat > "$tmp/deep.job.json" <<JSON
+{ "id": "t_73c2dc9f", "title": "deep worktree", "state": "running", "host": "Mac",
+  "age_s": 60, "sub": "", "next": "",
+  "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD/.worktrees/macjob-pack",
+  "origin_path": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD/.worktrees/macjob-pack",
+  "branch": "main", "events": [], "commits": [], "acceptance": "", "files": [],
+  "jobPath": "$tmp/deep.job.json" }
+JSON
+  out=$("$jp" open hermes "$tmp/deep.job.json" --dry-run 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$out"; return 1; }
+  case $out in *"cwd=$macmap"*) ;; *) printf '  no fallback to the project folder: %s\n' "$out"; return 1 ;; esac
+  return 0
+}
+
+case_map_none() {
+  local out rc lines
+  # the stub launcher, so a bug here can never start a real agent
+  export STUB_HERMES="$tmp/hermes3.ran"
+  rm -f "$STUB_HERMES"
+  mv "$HOME/NEXUS_AI_CENTER" "$HOME/NEXUS_AI_CENTER.away"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" open hermes "$macjob" 2>&1); rc=$?
+  mv "$HOME/NEXUS_AI_CENTER.away" "$HOME/NEXUS_AI_CENTER"
+  [ "$rc" -ne 0 ] || { printf '  exit 0 with no folder: %s\n' "$out"; return 1; }
+  [ ! -s "$STUB_HERMES" ] || { printf '  launched anyway: %s\n' "$(cat "$STUB_HERMES")"; return 1; }
+  lines=$(printf '%s\n' "$out" | grep -c .)
+  [ "$lines" -eq 1 ] || { printf '  %s lines, wanted 1: %s\n' "$lines" "$out"; return 1; }
+  case $out in *"cwd=$HOME "*) printf '  fell back to the home root: %s\n' "$out"; return 1 ;; esac
+  case $out in *"no folder"*) ;; *) printf '  message does not say what is missing: %s\n' "$out"; return 1 ;; esac
+  return 0
+}
+
+case_mac_dry_run() {
+  local out rc
+  export STUB_SSH="$tmp/ssh.ran" STUB_SCP="$tmp/scp.ran"
+  rm -f "$STUB_SSH" "$STUB_SCP" "$tmp/PWNED"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" open mac "$macjob" --dry-run 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$out"; return 1; }
+  [ ! -s "$STUB_SSH" ] || { printf '  dry-run ran ssh: %s\n' "$(cat "$STUB_SSH")"; return 1; }
+  [ ! -s "$STUB_SCP" ] || { printf '  dry-run ran scp: %s\n' "$(cat "$STUB_SCP")"; return 1; }
+  case $out in *"scp -q"*) ;; *) printf '  no scp argv: %s\n' "$out"; return 1 ;; esac
+  case $out in *"mac:/tmp/jobpack-t_73c2dc9f.md"*) ;; *) printf '  temp name not derived from the id: %s\n' "$out"; return 1 ;; esac
+  case $out in *"hermes -p default chat -c t_73c2dc9f --create-if-missing --query-file /tmp/jobpack-t_73c2dc9f.md"*) ;; *) printf '  no hermes argv: %s\n' "$out"; return 1 ;; esac
+  case $out in *"/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD"*) ;; *) printf '  the Mac work folder is not in the argv: %s\n' "$out"; return 1 ;; esac
+  return 0
+}
+
+case_mac_launch() {
+  local out rc
+  export STUB_SSH="$tmp/ssh2.ran" STUB_SCP="$tmp/scp2.ran" STUB_SSH_RC=0
+  rm -f "$STUB_SSH" "$STUB_SCP" "$tmp/PWNED"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" open mac "$eviljob" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$out"; return 1; }
+  [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { printf '  not one line: %s\n' "$out"; return 1; }
+  [ -s "$STUB_SCP" ] || { printf '  scp never ran\n'; return 1; }
+  [ -s "$STUB_SSH" ] || { printf '  ssh never ran\n'; return 1; }
+  case $(cat "$STUB_SCP") in *"[mac:/tmp/jobpack-t_0badf00d.md]"*) ;; *) printf '  scp target: %s\n' "$(cat "$STUB_SCP")"; return 1 ;; esac
+  case $(cat "$STUB_SSH") in *"[-c] [t_0badf00d]"*) ;; *) printf '  the card id is not passed: %s\n' "$(cat "$STUB_SSH")"; return 1 ;; esac
+  # the title is text in the pack, never a word on a command line
+  case $(cat "$STUB_SSH")$(cat "$STUB_SCP") in
+    *"evil"*|*'$(touch'*|*'rm -rf'*) printf '  row text reached an argv: %s\n' "$(cat "$STUB_SSH")"; return 1 ;;
+  esac
+  [ ! -e "$tmp/PWNED" ] || { printf '  a title was executed\n'; return 1; }
+  # a newline in the title is flattened into the pack, it does not split it
+  local pack="$tmp/t_0badf00d.md"
+  [ "$(grep -c '^job ' "$pack")" -eq 1 ] || { printf '  the newline broke the pack lines\n'; return 1; }
+  [ "$(head -1 "$pack" | cut -c1-2)" = "# " ] || { printf '  the title line is not the first line\n'; return 1; }
+  return 0
+}
+
+case_hostile_id() {
+  local out rc bad_id
+  bad_id="$tmp/bad.job.json"
+  cat > "$bad_id" <<JSON
+{ "id": "../../etc/t_evil", "title": "hostile id", "state": "running", "host": "Mac",
+  "age_s": 60, "sub": "", "next": "", "workspace": "$ws", "branch": "main",
+  "events": [], "commits": [], "acceptance": "", "files": [], "jobPath": "$bad_id" }
+JSON
+  out=$("$jp" copy "$bad_id" 2>&1); rc=$?
+  [ "$rc" -ne 0 ] || { printf '  hostile id accepted: %s\n' "$out"; return 1; }
+  [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { printf '  not one line: %s\n' "$out"; return 1; }
+  [ ! -e "$tmp/../../etc/t_evil.md" ] || { printf '  wrote outside the packs dir: %s\n' "$tmp/../../etc/t_evil.md"; rm -f "$tmp/../../etc/t_evil.md"; return 1; }
+  [ ! -e "$tmp/t_evil.md" ] || { printf '  wrote a pack for a hostile id\n'; return 1; }
+  # a second hostile id, this time built to run something
+  cat > "$bad_id" <<JSON
+{ "id": "t_\$(touch $tmp/PWNED)", "title": "hostile id 2", "state": "running", "host": "Mac",
+  "age_s": 60, "sub": "", "next": "", "workspace": "$ws", "branch": "main",
+  "events": [], "commits": [], "acceptance": "", "files": [], "jobPath": "$bad_id" }
+JSON
+  out=$("$jp" open mac "$bad_id" 2>&1); rc=$?
+  [ "$rc" -ne 0 ] || { printf '  hostile id launched: %s\n' "$out"; return 1; }
+  [ ! -e "$tmp/PWNED" ] || { printf '  the id was executed\n'; return 1; }
+  return 0
+}
+
+case_hostile_origin() {
+  local out rc
+  export STUB_SSH="$tmp/ssh3.ran" STUB_SCP="$tmp/scp3.ran"
+  rm -f "$STUB_SSH" "$STUB_SCP"
+  cat > "$tmp/badorigin.job.json" <<JSON
+{ "id": "t_0badf00d", "title": "bad origin", "state": "running", "host": "Mac",
+  "age_s": 60, "sub": "", "next": "",
+  "workspace": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD; rm -rf /",
+  "origin_path": "/Users/marcelspatz/NEXUS_AI_CENTER/04_PROJECTS/HUD; rm -rf /",
+  "branch": "main", "events": [], "commits": [], "acceptance": "", "files": [],
+  "jobPath": "$tmp/badorigin.job.json" }
+JSON
+  out=$(PATH="$tmp/bin:$PATH" "$jp" open mac "$tmp/badorigin.job.json" 2>&1); rc=$?
+  [ "$rc" -ne 0 ] || { printf '  hostile folder accepted: %s\n' "$out"; return 1; }
+  [ ! -s "$STUB_SSH" ] || { printf '  ssh ran on a hostile folder: %s\n' "$(cat "$STUB_SSH")"; return 1; }
+  [ ! -s "$STUB_SCP" ] || { printf '  scp ran on a hostile folder: %s\n' "$(cat "$STUB_SCP")"; return 1; }
+  [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { printf '  not one line: %s\n' "$out"; return 1; }
+  return 0
+}
+
 check "build: title, workspace, branch, acceptance, commits, under 1200 words" case_build
 check "build: missing job json exits 2 with one line" case_missing_job
 check "open: fresh gaming flag exits 3 and names the class" case_game_fresh
 check "open: 400 s old flag does not refuse" case_game_stale
 check "copy: stub wl-copy gets the pack, exit 0, one line" case_copy
 check "open: stub devin gets --prompt-file and -p in the workspace, no block" case_open_devin
+check "build: a Mac pack states the host, the card and the Mac work folder" case_mac_header
+check "open hermes: a Mac workspace maps to this box's existing folder (dry-run)" case_map_existing
+check "open hermes: a Mac-only worktree falls back to the nearest parent (dry-run)" case_map_missing
+check "open hermes: no folder on this box refuses, never the home root" case_map_none
+check "open mac: dry-run prints the scp and ssh argv, runs nothing" case_mac_dry_run
+check "open mac: stubs get the fixed argv, the title never reaches it" case_mac_launch
+check "copy: a hostile id is refused and writes nothing" case_hostile_id
+check "open mac: a hostile work folder is refused before any ssh" case_hostile_origin
 
 printf '%s: %s ok, %s failed\n' "$([ "$bad" -eq 0 ] && printf PASS || printf FAIL)" "$pass" "$bad"
 [ "$bad" -eq 0 ] || exit 1

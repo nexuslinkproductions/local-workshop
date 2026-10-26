@@ -17,7 +17,7 @@ Output: one job JSON object per line to argv[3] (the packs are written by the
 caller), and the single feed line to argv[4].
 
 argv: 1 SEP  2 work dir  3 jobs out  4 final out  5 now  6 host word
-      7 packs dir  8 host argument
+      7 packs dir  8 host argument  9 "far" for the other host's rows
 
 Stdlib only. Exit 0 always: a feed that exits nonzero reads as a dead feed.
 """
@@ -28,6 +28,10 @@ import sys
 
 SEP, WORK, JOBS_OUT, FINAL_OUT = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 NOW, HOSTW, PACKS, HOSTARG = int(sys.argv[5]), sys.argv[6], sys.argv[7], sys.argv[8]
+# The other host's half of a --host both run. Its rows carry a path on THAT box,
+# so the pack has to say where it really is: the cards run there, the deck does
+# not.
+FAR = len(sys.argv) > 9 and sys.argv[9] == "far"
 
 ACCEPT_CAP = 400
 SUBS = 90
@@ -35,6 +39,9 @@ NEXT_CAP = 160
 EVENT_CAP = 120
 FILE_MAX = 8
 STATE = {"running": "running", "blocked": "blocked"}
+# The id names a pack file, so it has to be a board id and nothing else: no
+# slash, no quote, no dot. A title never reaches a path.
+SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 def read_map(path, width):
@@ -170,7 +177,7 @@ def main():
         else:
             sub = "todo, not started"
         resolved = branch or (branches.get(workspace, [""])[0] if workspace else "")
-        jobs.append({
+        job = {
             "id": tid,
             "title": title,
             "state": state,
@@ -185,14 +192,22 @@ def main():
             # `workspace`. Without both keys a press resolved to `cd ''` and an
             # empty launcher path. One word, both consumers.
             "project": workspace,
+            # The other host writes packs too (card MACJOB-PACK): a row from the
+            # Mac carries a Mac path, and its pack has to say so, because the
+            # agent that receives the copy works on that box.
+            "origin_path": workspace if FAR else "",
             "branch": resolved,
             "events": events.get(tid, [])[:5],
             "commits": [{"sha": c[0], "subject": c[1] if len(c) > 1 else ""}
                         for c in commits.get(workspace, [])[:3]],
             "acceptance": acceptance(bodies.get(tid, [])),
             "files": files_of(body_text),
-            "jobPath": os.path.join(PACKS, tid + ".job.json"),
-        })
+            # A pack needs a card id a file can be named after and a title: a row
+            # without either gets no path, so no button can point at it.
+            "jobPath": (os.path.join(PACKS, tid + ".job.json")
+                        if SAFE_ID.match(tid or "") and one_line(title, 1) else ""),
+        }
+        jobs.append(job)
 
     with open(JOBS_OUT, "w", encoding="utf-8") as fh:
         for job in jobs:
@@ -215,6 +230,8 @@ def main():
         return
     for job in jobs:
         path = job["jobPath"]
+        if not path:
+            continue
         tmp = path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as fh:

@@ -4,7 +4,8 @@
 # Usage:
 #   job-pack build JOBJSON               markdown package on stdout
 #   job-pack copy  JOBJSON               build, clipboard, one line on stdout
-#   job-pack open  devin|hermes JOBJSON  write ID.md beside the job json, launch
+#   job-pack open  devin|hermes|mac JOBJSON [--dry-run]
+#                                        write ID.md beside the job json, launch
 #   job-pack --self-check                run tools/tests/test_job_pack.sh
 #
 # Sources: docs/spec-crewlive.md (job shape, pack contents, exit contract);
@@ -16,6 +17,19 @@
 # unattended agent with the approval prompts off.
 #
 # Decisions that are not obvious:
+# - A card that runs on the other box arrives here as a pack whose host is not
+#   this box and whose origin_path is where the code really lives. The pack says
+#   so in its first line, and `open devin|hermes` launches in the matching
+#   folder on THIS box (see launch_folder: the foreign home prefix is rewritten
+#   to $HOME/NEXUS_AI_CENTER and a folder this box never cloned falls back to
+#   the nearest existing parent project folder). `open mac` is the other way
+#   round: it copies the pack to the Mac and starts hermes there over ssh, so
+#   the card is worked where its code lives.
+# - `open mac` never puts row text in a shell: the card id is matched against
+#   the board's fixed pattern, the remote file name is built from that id, the
+#   remote folder must be a plain path (no quotes, spaces, $, backtick or ..),
+#   and the remote side runs one constant script with argv positionals.
+# - --dry-run prints the folder and the argv and starts nothing.
 # - JSON is read by one awk flattener into path<TAB>value lines, not jq: this
 #   directory has to run on a bare Mac and on the VPS where jq is not installed.
 # - The pack lands beside the job json (its packs dir), so the file a launch
@@ -30,14 +44,20 @@
 set -u
 
 J_id=""; J_title=""; J_state=""; J_host=""; J_age_s=""; J_sub=""; J_next=""
-J_workspace=""; J_branch=""; J_acceptance=""; J_jobPath=""
+J_workspace=""; J_origin_path=""; J_branch=""; J_acceptance=""; J_jobPath=""
 jobfile=""
+DRY=0
+# The word for the box this pack is opened on, and the ssh name of the Mac.
+# JOB_PACK_LOCAL_HOST exists so the suite can prove the Linux sentence on a Mac;
+# a real run only ever reads the platform.
+LOCALHOST=${JOB_PACK_LOCAL_HOST:-$([ -d /Users ] && printf Mac || printf Linux)}
+MAC_HOST=${JOB_PACK_MAC_HOST:-mac}
 ev_ts=(); ev_kind=(); ev_text=(); ev_n=0
 cm_sha=(); cm_sub=(); cm_n=0
 f_path=(); f_n=0
 
 usage() {
-  printf 'job-pack: usage: job-pack build|copy JOBJSON | open devin|hermes JOBJSON | --self-check\n' >&2
+  printf 'job-pack: usage: job-pack build|copy JOBJSON | open devin|hermes|mac JOBJSON [--dry-run] | --self-check\n' >&2
   exit 2
 }
 
@@ -123,7 +143,7 @@ load_job() {
   jobfile="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"
   while IFS=$'\t' read -r p v; do
     case $p in
-      id|title|state|host|age_s|sub|next|workspace|branch|acceptance|jobPath)
+      id|title|state|host|age_s|sub|next|workspace|branch|acceptance|jobPath|origin_path)
         printf -v "J_$p" '%s' "$v" ;;
       events#*)
         rest=${p#events#}; idx=${rest%%.*}; key=${rest#*.}
@@ -163,14 +183,53 @@ pack_path() {
   if [ -z "$id" ]; then
     id=$(basename "$jobfile"); id=${id%.job.json}; id=${id%.json}
   fi
+  # The id names a file, so it has to be a board id and nothing else: a title or
+  # a body never reaches a path, and ../ or a quote in the id is refused here
+  # instead of being resolved by the filesystem.
+  case $id in
+    ''|.*|*[!A-Za-z0-9_-]*) die 5 "job id is not a board id: '$id'" ;;
+  esac
   printf '%s/%s.md' "$(dirname "$jobfile")" "$id"
 }
 
+# The folder to launch in on THIS box. A pack for a card that runs on the other
+# box carries that box's path; the two layouts are the same under
+# <home>/NEXUS_AI_CENTER, so the foreign home prefix is rewritten to $HOME and,
+# when the folder is a worktree this box never cloned, the nearest existing
+# parent project folder is used. Never a path that does not exist, never the
+# home folder root.
+launch_folder() {  # $1 workspace -> folder on stdout; 1 when this box has none
+  local raw=${1:-} cand rest hops=0
+  case $raw in
+    /Users/*/NEXUS_AI_CENTER/*) rest=${raw#/Users/}; cand="$HOME/NEXUS_AI_CENTER/${rest#*/NEXUS_AI_CENTER/}" ;;
+    /home/*/NEXUS_AI_CENTER/*)  rest=${raw#/home/};  cand="$HOME/NEXUS_AI_CENTER/${rest#*/NEXUS_AI_CENTER/}" ;;
+    *) cand=$raw ;;
+  esac
+  while [ "$hops" -lt 12 ] && [ -n "$cand" ] && [ "$cand" != "/" ] && [ "$cand" != "$HOME" ]; do
+    if [ -d "$cand" ]; then printf '%s' "$cand"; return 0; fi
+    cand=$(dirname "$cand")
+    hops=$((hops + 1))
+  done
+  return 1
+}
+
 build_pack() {
-  local now n i ws branch
+  local now n i ws branch origin
   now=$(date +%s)
   ws=${J_workspace:-unknown}
   branch=${J_branch:-unknown}
+  # A card that runs on the other box: the agent that receives this copy has to
+  # know where the code lives before it reads anything else, and that this copy
+  # was opened somewhere else. It is the first line of the package, above the
+  # title, because the person who pastes it reads that line and nothing else.
+  origin=${J_origin_path:-}
+  if [ -n "$origin" ] && [ "${J_host:-}" != "$LOCALHOST" ]; then
+    printf 'Runs on the %s (host %s). Board card %s. Work folder on the %s: %s. This copy was opened on the %s box.' \
+      "${J_host:-?}" "${J_host:-?}" "${J_id:-?}" "${J_host:-?}" "$origin" "$LOCALHOST"
+    [ "${J_host:-}" = Mac ] && [ "$LOCALHOST" = Linux ] &&
+      printf ' Use `ssh %s` to reach that folder.' "$MAC_HOST"
+    printf '\n'
+  fi
   printf '# %s\n\n' "${J_title:-${J_id:-job}}"
   printf 'job %s / state %s / host %s / age %s\n\n' \
     "${J_id:-?}" "${J_state:-?}" "${J_host:-?}" "$(age_words "${J_age_s:-}")"
@@ -269,22 +328,79 @@ game_guard() {
   printf 'game mode: flag for %s is %ss old, launch allowed\n' "$class" "$((now - epoch))" >&2
 }
 
+show_argv() {  # $1 label, rest argv: one readable line, nothing runs
+  local label=$1
+  shift
+  local IFS=' '
+  printf 'dry-run %s: %s\n' "$label" "$*"
+}
+
 launch() {
-  local app=$1 pack=$2 ws=$3 bin
-  [ -d "$ws" ] || die 5 "workspace not found: $ws"
+  local app=$1 pack=$2 ws=$3 folder
+  local -a argv
   case $app in
-    devin)
-      bin=devin
-      command -v devin >/dev/null 2>&1 || die 5 "devin not on PATH"
-      # Detached on purpose: the launcher must return to the HUD immediately.
-      ( cd "$ws" && nohup devin --prompt-file "$pack" -p >/dev/null 2>&1 & ) ;;
-    hermes)
-      bin=hermes
-      command -v hermes >/dev/null 2>&1 || die 5 "hermes not on PATH"
-      ( cd "$ws" && nohup hermes chat --query-file "$pack" >/dev/null 2>&1 & ) ;;
+    devin)  argv=(devin --prompt-file "$pack" -p) ;;
+    hermes) argv=(hermes chat --query-file "$pack") ;;
     *) usage ;;
   esac
-  printf 'started %s in %s with %s\n' "$bin" "$ws" "$pack"
+  # The card may have run on the other box: this box still needs a folder that
+  # exists, so the workspace is mapped before anything starts. The folder is
+  # resolved before the game guard prints, so a refusal here is one line.
+  folder=$(launch_folder "$ws") || die 5 "no folder on this box for $ws"
+  if [ "$DRY" = 1 ]; then
+    show_argv open "cwd=$folder" "${argv[@]}"
+    return 0
+  fi
+  game_guard
+  command -v "${argv[0]}" >/dev/null 2>&1 || die 5 "${argv[0]} not on PATH"
+  # Detached on purpose: the launcher must return to the HUD immediately.
+  ( cd "$folder" && nohup "${argv[@]}" >/dev/null 2>&1 & )
+  printf 'started %s in %s with %s\n' "${argv[0]}" "$folder" "$pack"
+}
+
+# The card's code lives on the Mac, so the agent is started there: the pack is
+# copied to a temp name built from the validated card id and ssh runs one
+# constant script with the folder and the hermes argv as positionals. No row
+# text is ever interpolated into a shell, here or there.
+launch_mac() {  # $1 pack, $2 Mac work folder, $3 card id
+  local pack=$1 origin=$2 id=$3 remote err rc
+  local -a hit cp runv
+  [[ ${id:-} =~ ^t_[0-9a-f]{8}$ ]] ||
+    die 5 "cannot open this card on the Mac: '$id' is not a board id"
+  case ${origin:-} in
+    /*) ;;
+    *) die 5 "the pack names no Mac work folder" ;;
+  esac
+  # The folder travels to the far shell, so it may hold nothing a shell reads.
+  case $origin in
+    *[!A-Za-z0-9._/-]*|*..*) die 5 "unsafe Mac work folder in the pack: $origin" ;;
+  esac
+  remote="/tmp/jobpack-$id.md"
+  hit=(ssh -T -o BatchMode=yes -o ConnectTimeout=5 "$MAC_HOST" test -d "$origin")
+  cp=(scp -q -o BatchMode=yes -o ConnectTimeout=5 -- "$pack" "$MAC_HOST:$remote")
+  runv=(ssh -T -o BatchMode=yes "$MAC_HOST"
+        sh -c 'cd "$1" || exit 5; shift; exec "$@"' sh "$origin"
+        hermes -p default chat -c "$id" --create-if-missing --query-file "$remote")
+  if [ "$DRY" = 1 ]; then
+    show_argv mac-check "${hit[@]}"
+    show_argv mac-copy "${cp[@]}"
+    show_argv mac-open "${runv[@]}"
+    return 0
+  fi
+  command -v ssh >/dev/null 2>&1 || die 5 "ssh not on PATH"
+  command -v scp >/dev/null 2>&1 || die 5 "scp not on PATH"
+  err=$("${hit[@]}" 2>&1); rc=$?
+  err=${err%%$'\n'*}
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" = 255 ]; then die 5 "cannot reach the Mac: ${err:-ssh $MAC_HOST failed}"; fi
+    die 5 "no work folder on the Mac: $origin${err:+ ($err)}"
+  fi
+  err=$("${cp[@]}" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || die 5 "cannot copy the pack to the Mac: ${err:-scp failed}"
+  # Detached, like the local launches: the ssh call starts the agent on the other
+  # box. The two calls above are what makes a failure visible here.
+  ( nohup "${runv[@]}" >/dev/null 2>&1 </dev/null & )
+  printf 'opened %s in hermes on the Mac (%s) over ssh %s\n' "$id" "$origin" "$MAC_HOST"
 }
 
 cmd=${1:-}
@@ -296,7 +412,7 @@ case $cmd in
   copy)
     [ $# -eq 2 ] || usage
     load_job "$2"
-    out=$(pack_path)
+    out=$(pack_path) || exit $?
     write_pack "$out"
     if ! clip_copy "$out"; then
       printf 'no clipboard tool, pack written to %s\n' "$out"
@@ -304,13 +420,19 @@ case $cmd in
     fi
     printf 'copied %s (%s bytes) to clipboard\n' "$out" "$(wc -c < "$out" | tr -d ' ')" ;;
   open)
-    [ $# -eq 3 ] || usage
-    case ${2:-} in devin|hermes) ;; *) usage ;; esac
+    [ $# -ge 3 ] || usage
+    case ${2:-} in devin|hermes|mac) ;; *) usage ;; esac
+    case ${4:-} in --dry-run) DRY=1 ;; '') ;; *) usage ;; esac
     load_job "$3"
-    game_guard
-    out=$(pack_path)
-    write_pack "$out"
-    launch "$2" "$out" "${J_workspace:-}" ;;
+    # pack_path refuses a hostile id by exiting; inside $( ) that exit is the
+    # subshell's, so it has to be carried out by hand or the write goes on.
+    out=$(pack_path) || exit $?
+    case ${2:-} in
+      mac) write_pack "$out"
+           launch_mac "$out" "${J_origin_path:-${J_workspace:-}}" "${J_id:-}" ;;
+      *)   write_pack "$out"
+           launch "$2" "$out" "${J_workspace:-}" ;;
+    esac ;;
   --self-check)
     t="$(cd "$(dirname "$0")" && pwd)/tests/test_job_pack.sh"
     [ -r "$t" ] || die 1 "self-check missing: $t"
