@@ -246,6 +246,13 @@ Item {
         return (b / 1073741824).toFixed(1) + " GB"
     }
 
+    // Folder weight reads as a count, singular at one: "1 item", never "1 items".
+    function itemsText(n) {
+        if (!(n >= 0))
+            return "folder"
+        return n === 1 ? "1 item" : n + " items"
+    }
+
     function dateText(ms) {
         var n = Number(ms)
         return n > 0 ? Qt.formatDateTime(new Date(n), "yyyy-MM-dd hh:mm") : ""
@@ -2373,7 +2380,7 @@ Item {
                 x: 78
                 y: cell.height - 42
                 width: cell.width - 90
-                text: (cell.dir ? (root.childCount(cell.path) >= 0 ? root.childCount(cell.path) + " items" : "folder")
+                text: (cell.dir ? root.itemsText(root.childCount(cell.path))
                                 : root.sizeText(cell.size))
                     + (root.metaLine({ path: cell.path, kind: cell.kind, name: cell.name }) !== ""
                         ? "   " + root.metaLine({ path: cell.path, kind: cell.kind, name: cell.name }) : "")
@@ -2717,6 +2724,13 @@ Item {
         return { x: root.mainX + col * root.cellW + root.cellW / 2,
                  y: root.mainTop + root.groupHead + r * root.cellH + root.cellH / 2 }
     }
+    // Scroll of the active view, for the host and the tests (tst_explorer holds
+    // that clearing the query comes back to the same scroll position).
+    readonly property real viewScrollY: root.mode === "list" ? list.contentY : grid.contentY
+    function setViewScrollY(y) {
+        var v = root.mode === "list" ? list : grid
+        v.contentY = Math.max(0, Math.min(Math.max(0, v.contentHeight - v.height), y))
+    }
 
     // ---- dot scrollbar ------------------------------------------------------
     Item {
@@ -2805,7 +2819,7 @@ Item {
                 var rowsOut = [
                     { label: "Kind", value: root.typeText(r) },
                     { label: "Size", value: r.kind === "dir"
-                        ? (root.childCount(r.path) >= 0 ? root.childCount(r.path) + " items" : "folder")
+                        ? root.itemsText(root.childCount(r.path))
                         : root.sizeText(r.size) },
                     { label: "Modified", value: root.dateText(r.mtime) },
                     { label: "Detail", value: root.metaLine(r) },

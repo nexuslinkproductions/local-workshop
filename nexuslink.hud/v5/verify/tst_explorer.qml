@@ -5,9 +5,11 @@ import "../live"
 
 // tst_explorer.qml - the s11 Find explorer, offscreen, no compositor, no windows.
 //
-// Opens the explorer from Find (Down on an empty query), then drives it with
-// real keys, clicks and wheel. The launch seam records argv instead of running
-// it, and the feeds are a fake Item, so the test starts nothing.
+// Find opens ON the directory: an empty query shows the listing with no key
+// pressed, a typed query switches to the yuri results, clearing it comes back to
+// the same folder and scroll (FIND-OVERVIEW). The launch seam records argv
+// instead of running it, and the feeds are a fake Item, so the test starts
+// nothing.
 //
 // Run (see tools/linux/explorer-gate.sh):
 //   cd v5/verify && nice -n 19 ionice -c3 env QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
@@ -187,15 +189,26 @@ TestCase {
         return { x: 360 + p.x, y: 151 + p.y }
     }
 
+    // Find opens on the directory, so this only opens Find and waits for the
+    // listing to have rows. No key is pressed (FIND-OVERVIEW).
     function openExplorerFromFind() {
         win.requestActivate()
         wait(80)
         find.open = true
-        wait(150)
         find.focusInput()
         wait(60)
-        keyClick(Qt.Key_Down)
-        wait(150)
+        var waited = 0
+        while ((ex === null || ex.rowCount === 0) && waited < 2000) {
+            wait(25)
+            waited += 25
+        }
+        wait(120)
+    }
+
+    // The launch seam is owned by FindPill and bound into the explorer, so the
+    // test arms the host property: an item recreated mid-run keeps recording.
+    function armLaunch() {
+        find.launch = function (argv) { test.launched.push(argv) }
     }
 
     function settle() { wait(350) }
@@ -206,18 +219,54 @@ TestCase {
         wait(20)
     }
 
-    function test_01_closed_costs_nothing_then_down_opens() {
-        find.home = "/home/nexuslink"
+    // Time from "open" to a listing with rows, no key pressed. The offscreen
+    // platform ticks its render loop on a coarse timer (55 to 90 ms a frame), so
+    // the poll runs at 1 ms and the number is the paint-free latency.
+    function openAndTime() {
+        var t0 = Date.now()
+        find.open = true
+        var waited = 0
+        while ((ex === null || ex.rowCount === 0) && waited < 3000) {
+            wait(1)
+            waited += 1
+        }
+        return Date.now() - t0
+    }
+
+    // FIND-OVERVIEW: closed costs nothing, and open shows the real directory
+    // with no key pressed, folders first, under 150 ms warm.
+    function test_01_closed_costs_nothing_then_open_shows_the_directory() {
+        find.home = test.fixture
         find.open = false
         wait(120)
-        compare(find.explorer, null, "loader inactive while closed (no explorer item)")
-        openExplorerFromFind()
-        compare(find.explorerOpen, true)
-        verify(ex !== null, "explorer loaded")
-        compare(find.hitCount(), 0, "Find hits are hidden while the explorer is open")
-        ex.launch = function (argv) { test.launched.push(argv) }
+        compare(find.explorer, null, "closed: the loader owns no item, no FolderListModel")
+        compare(find.explorerOpen, false, "closed: no view on screen")
+        compare(find.hitCount(), 0, "closed: no hits either")
+
+        win.requestActivate()
+        wait(60)
+        // cold: the first open compiles the component as well as reads the folder
+        var coldMs = openAndTime()
+        verify(ex !== null, "the explorer exists on open")
+        compare(find.explorerOpen, true, "the directory is the resting state")
+        compare(ex.folder, test.fixture, "the current directory is the home it was given")
+        compare(ex.rowCount, 38, "rows equal ls of the folder, no key pressed")
+        verify(ex.rowAt(0).isDir === true, "folders first")
+        verify(ex.rowAt(ex.rowCount - 1).isDir === false, "then files")
+        compare(ex.rowCount - ex.headersInRows(), 38, "the status line counts 38 items")
+
+        // warm: the deck already holds the component, so this is the budget
+        find.open = false
+        wait(150)
+        compare(find.explorer, null, "closed again: no item, no model")
+        var warmMs = openAndTime()
+        console.log("find open to rows: cold " + coldMs + " ms, warm " + warmMs + " ms")
+        verify(warmMs < 150, "warm open to rows under 150 ms, measured " + warmMs
+               + " ms (cold " + coldMs + " ms)")
+        compare(ex.rowCount, 38, "rows after the warm open")
+
+        armLaunch()
         ex.view = "list"
-        ex.folder = test.fixture
         settle()
         compare(ex.width, 1840)
         compare(ex.height, 1137)
@@ -265,18 +314,42 @@ TestCase {
         compare(ex.folder, test.fixture)
     }
 
-    function test_06_typing_reaches_the_input_and_filters() {
+    // FIND-OVERVIEW: typing switches the list to the yuri results; clearing the
+    // query comes back to the same folder and the same scroll position.
+    function test_06_typing_switches_to_results_then_clearing_restores() {
+        openExplorerFromFind()
         ex.view = "list"
         settle()
-        compare(find.editing, true, "Find input holds focus while the explorer is open")
+        compare(find.editing, true, "Find input holds focus while the directory is up")
+
+        var folderBefore = ex.folder
+        ex.current = 24
+        ex.setViewScrollY(8 * ex.rowH)
+        settle()
+        var scrollBefore = ex.viewScrollY
+        verify(scrollBefore > 0, "scrolled into the listing: " + scrollBefore)
+
+        find.results = [
+            { path: test.fixture + "/f01.txt", kind: "file" },
+            { path: test.fixture + "/f02.txt", kind: "file" }
+        ]
         keyClick("f")
         keyClick("0")
         settle()
         compare(find.query, "f0", "typed characters reach the TextInput")
-        compare(ex.rowCount, 9, "f01 to f09 only")
-        find.query = ""
+        compare(find.explorerOpen, false, "typing switches the list to the results")
+        compare(find.hitCount(), 2, "the yuri hits are the list")
+        compare(ex.rowCount, 38, "the directory stays put behind the results")
+
+        keyClick(Qt.Key_Escape)
         settle()
-        compare(ex.rowCount, 38)
+        compare(find.query, "", "Escape clears the query first")
+        compare(find.open, true, "Find stays open")
+        compare(find.explorerOpen, true, "the directory is back")
+        compare(ex.folder, folderBefore, "same folder")
+        compare(ex.viewScrollY, scrollBefore, "same scroll position")
+        find.results = []
+        settle()
     }
 
     function test_07_enter_file_runs_xdg_open_and_closes_find() {
@@ -292,7 +365,7 @@ TestCase {
 
     function test_08_middle_click_copies_path() {
         openExplorerFromFind()
-        ex.launch = function (argv) { test.launched.push(argv) }
+        armLaunch()
         ex.view = "list"
         ex.folder = test.fixture
         settle()
@@ -320,19 +393,28 @@ TestCase {
         verify(ex.fileOps !== null && ex.fileOps.actions.length === 4, "fileOps seam is wired")
     }
 
-    function test_10_escape_steps_back_then_closes() {
+    // FIND-OVERVIEW: with nothing typed there is nothing to clear, so one
+    // Escape closes Find (the step back to results is gone). A context menu left
+    // open by the previous case is the topmost layer and closes first.
+    function test_10_escape_closes_when_nothing_is_typed() {
+        openExplorerFromFind()
+        if (ex.menu !== null) {
+            keyClick(Qt.Key_Escape)
+            wait(120)
+        }
+        compare(ex.menu, null, "the context menu closed first")
+        compare(find.open, true, "the menu press leaves Find open")
+        compare(find.query, "", "nothing typed")
         keyClick(Qt.Key_Escape)
-        wait(80)
-        compare(find.explorerOpen, false, "first Escape leaves the explorer")
-        compare(find.open, true, "Find stays open")
-        keyClick(Qt.Key_Escape)
-        wait(80)
-        compare(find.open, false, "second Escape closes Find")
+        wait(120)
+        compare(find.open, false, "one Escape closes Find")
+        compare(find.explorerOpen, false, "and takes the listing with it")
+        compare(find.explorer, null, "the loader is torn down, no model left")
     }
 
     function test_11_mac_place_reads_fixture_and_caches() {
         openExplorerFromFind()
-        ex.launch = function (argv) { test.launched.push(argv) }
+        armLaunch()
         ex.setPlace("mac")
         settle()
         compare(ex.macState, "fresh")
@@ -470,14 +552,14 @@ TestCase {
             { path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HUD/02-plan/CONTEXT.md", title: "02-plan" },
             { path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HAZE/CONTEXT.md", title: "HAZE" }
         ]
-        find.query = "hud"
+        ex.filterText = "hud"
         settle()
         var hits = ex.searchHits()
         compare(hits.length, 2)
         compare(hits[0].title, "02-plan")
         verify(ex.chainOf(hits[0].path).indexOf("04_PROJECTS") === 0, "chain drops the home prefix")
         verify(ex.chainOf(hits[0].path).indexOf("  .  ") > 0, "segments joined by dots")
-        find.query = ""
+        ex.filterText = ""
         ex.searchResults = []
         settle()
         compare(ex.searchHits().length, 0, "no query, no hit list")
@@ -530,7 +612,7 @@ TestCase {
         find.open = false
         wait(100)
         openExplorerFromFind()
-        ex.launch = function (argv) { test.launched.push(argv) }
+        armLaunch()
         ex.searchResults = []
         find.query = ""
         ex.thumbs = true
@@ -546,7 +628,7 @@ TestCase {
         saveStill("explorer2-projects")
 
         ex.setPlace("projects")
-        find.query = "hud"
+        ex.filterText = "hud"
         ex.searchResults = [
             { path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HUD/02-plan/CONTEXT.md", title: "02-plan" },
             { path: "/home/nexuslink/NEXUS_AI_CENTER/04_PROJECTS/HUD/03-build/CONTEXT.md", title: "03-build" },
@@ -554,7 +636,7 @@ TestCase {
         ]
         settle()
         saveStill("explorer2-search")
-        find.query = ""
+        ex.filterText = ""
         ex.searchResults = []
 
         ex.setPlace("mac")
@@ -783,12 +865,12 @@ TestCase {
         ex.setPlace("documents")
         settle()
         compare(ex.rowCount, 2)
-        // typing a name that is not there is an empty state, not a blank
-        find.query = "zz-nothing"
+        // a name filter that matches nothing is an empty state, not a blank
+        ex.filterText = "zz-nothing"
         settle()
         compare(ex.rowCount, 0)
         compare(ex.listing, "empty", "no match reports empty")
-        find.query = ""
+        ex.filterText = ""
         settle()
         compare(ex.listing, "ready")
         // a folder that does not exist is an error state
@@ -802,5 +884,24 @@ TestCase {
         ex.jumpTo({ path: test.homeFixture + "/Documents" })
         settle()
         compare(ex.listing, "ready")
+    }
+
+    // FIND-OVERVIEW: a reopen comes back to the folder last visited, not to Home.
+    function test_34_reopen_returns_to_the_last_folder() {
+        openExplorerFromFind()
+        ex.view = "list"
+        ex.folder = test.fixture + "/beta"
+        settle()
+        compare(ex.rowCount, 1, "beta lists its own file")
+
+        keyClick(Qt.Key_Escape)
+        wait(200)
+        compare(find.open, false, "closed")
+        compare(find.explorer, null, "no item, no model while closed")
+
+        openExplorerFromFind()
+        compare(ex.folder, test.fixture + "/beta", "the reopen lands on the last folder visited")
+        compare(ex.rowCount, 1, "and lists it")
+        compare(ex.rowAt(0).name, "inside.txt")
     }
 }
