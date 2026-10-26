@@ -16,7 +16,10 @@ import QtQuick
 // Whether tightBoundingRect already includes that depends on the text engine, so the
 // ink width is the untracked tight width plus the gaps, never a double count.
 // Multi line texts fall back to the content rect. The 2 px tolerance is unchanged.
-// Exits 1 when violations remain, so audit.sh is a real gate.
+// An opaque item painted later in the walk (the focus panel fill over the dimmed
+// deck) hides the ink it fully contains, so pairs where either side is covered
+// cannot collide on screen and are skipped. Exits 1 when violations remain, so
+// audit.sh is a real gate.
 Item {
     id: root
     width: 2560
@@ -31,12 +34,13 @@ Item {
     FontMetrics { id: fm }
     TextMetrics { id: tm }
 
-    function collect(it, eo, out) {
+    function collect(it, eo, ctx) {
         if (!it || !it.visible)
             return
         var o = eo * it.opacity
         if (o < 0.12)
             return
+        var order = ctx.order++
         if (it.contentWidth !== undefined && it.contentHeight !== undefined && it.text !== undefined
                 && String(it.text).length > 0 && it.font !== undefined) {
             var p = it.mapToItem(root, 0, 0)
@@ -44,6 +48,7 @@ Item {
             var e = {
                 text: String(it.text),
                 x: p.x, y: p.y, w: cw, h: it.contentHeight,
+                order: order,
                 px: it.font.pixelSize > 0 ? it.font.pixelSize : it.font.pointSize,
                 clipped: it.truncated === true || (it.contentWidth > it.width + 1 && it.width > 0 && it.elide === undefined),
                 ix: p.x, iy: p.y, iw: cw, ih: it.contentHeight
@@ -59,6 +64,14 @@ Item {
                 tm.text = String(it.text)
                 tm.elide = it.elide === undefined ? Text.ElideNone : it.elide
                 tm.elideWidth = it.width > 0 ? it.width : it.contentWidth
+                // tightBoundingRect is measured from the item's left edge, but a
+                // right or centre aligned text paints its glyphs inside the box
+                // at width - contentWidth (half that when centred). Shift the ink
+                // by that slack so the rect lands on the painted glyphs; the
+                // slack is 0 for a non positive or overfull box.
+                var slack = it.width > 0 ? Math.max(0, it.width - it.contentWidth) : 0
+                var ax = it.horizontalAlignment === Text.AlignRight ? slack
+                    : it.horizontalAlignment === Text.AlignHCenter ? slack / 2 : 0
                 var spacing = it.font.letterSpacing || 0
                 var chars = String(it.text).length
                 if (spacing !== 0 && chars > 1) {
@@ -70,35 +83,64 @@ Item {
                     // overlaps, a miss would hide real ones
                     tm.font.letterSpacing = 0
                     var tb0 = tm.tightBoundingRect
-                    e.ix = p.x + tb0.x
+                    e.ix = p.x + tb0.x + ax
                     e.iy = p.y + fm.ascent + tb0.y
                     e.iw = tb0.width + (chars - 1) * spacing
                     e.ih = tb0.height
                 } else {
                     var tb = tm.tightBoundingRect
-                    e.ix = p.x + tb.x
+                    e.ix = p.x + tb.x + ax
                     e.iy = p.y + fm.ascent + tb.y
                     e.iw = tb.width
                     e.ih = tb.height
                 }
             }
-            out.push(e)
+            ctx.texts.push(e)
+        } else if (it.color !== undefined && it.text === undefined && !it.gradient
+                   && !it.rotation && !it.radius && o >= 0.98 && it.color.a >= 0.98) {
+            // an opaque filled item hides whatever ink sits under it, so a text
+            // whose ink is fully inside this cover cannot collide on screen
+            var c0 = it.mapToItem(root, 0, 0)
+            var c1 = it.mapToItem(root, it.width, it.height)
+            ctx.covers.push({ x0: Math.min(c0.x, c1.x), y0: Math.min(c0.y, c1.y),
+                              x1: Math.max(c0.x, c1.x), y1: Math.max(c0.y, c1.y),
+                              order: order })
         }
-        var kids = it.children
-        for (var i = 0; i < kids.length; i++)
-            collect(kids[i], o, out)
+        // paint order is z first, then child order
+        var kids = []
+        for (var i = 0; i < it.children.length; i++)
+            kids.push(it.children[i])
+        kids.sort(function (a, b) { return a.z - b.z })
+        for (var j = 0; j < kids.length; j++)
+            collect(kids[j], o, ctx)
     }
 
     Timer {
         interval: 1800
         running: true
         onTriggered: {
-            var list = []
-            root.collect(scene.item, 1, list)
+            var ctx = { order: 0, texts: [], covers: [] }
+            root.collect(scene.item, 1, ctx)
+            var list = ctx.texts
+            for (var t = 0; t < list.length; t++) {
+                var tt = list[t]
+                for (var c = 0; c < ctx.covers.length; c++) {
+                    var cv = ctx.covers[c]
+                    if (cv.order > tt.order && tt.ix >= cv.x0 && tt.ix + tt.iw <= cv.x1
+                            && tt.iy >= cv.y0 && tt.iy + tt.ih <= cv.y1) {
+                        tt.covered = true
+                        break
+                    }
+                }
+            }
             var overlaps = []
             for (var i = 0; i < list.length; i++) {
+                if (list[i].covered)
+                    continue
                 for (var j = i + 1; j < list.length; j++) {
                     var a = list[i], b = list[j]
+                    if (b.covered)
+                        continue
                     var ox = Math.min(a.ix + a.iw, b.ix + b.iw) - Math.max(a.ix, b.ix)
                     var oy = Math.min(a.iy + a.ih, b.iy + b.ih) - Math.max(a.iy, b.iy)
                     if (ox > 2 && oy > 2)
