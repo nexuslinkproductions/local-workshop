@@ -12,6 +12,9 @@ import QtQuick
 // with the numeral below it must not count as a collision. For single line texts the
 // pair test uses TextMetrics.tightBoundingRect, which is baseline relative: the item's
 // baseline sits at y + FontMetrics.ascent, so scene ink is p.y + ascent + tb.y.
+// Tracking widens the laid-out glyphs by (characters - 1) * font.letterSpacing.
+// Whether tightBoundingRect already includes that depends on the text engine, so the
+// ink width is the untracked tight width plus the gaps, never a double count.
 // Multi line texts fall back to the content rect. The 2 px tolerance is unchanged.
 // Exits 1 when violations remain, so audit.sh is a real gate.
 Item {
@@ -56,11 +59,28 @@ Item {
                 tm.text = String(it.text)
                 tm.elide = it.elide === undefined ? Text.ElideNone : it.elide
                 tm.elideWidth = it.width > 0 ? it.width : it.contentWidth
-                var tb = tm.tightBoundingRect
-                e.ix = p.x + tb.x
-                e.iy = p.y + fm.ascent + tb.y
-                e.iw = tb.width
-                e.ih = tb.height
+                var spacing = it.font.letterSpacing || 0
+                var chars = String(it.text).length
+                if (spacing !== 0 && chars > 1) {
+                    // letterSpacing shifts every glyph after the first right by
+                    // one gap; whether tightBoundingRect already reflects that
+                    // depends on the engine, so measure the untracked baseline
+                    // on tm's own font copy (the item's font is not touched)
+                    // and add the gaps: a double count would report phantom
+                    // overlaps, a miss would hide real ones
+                    tm.font.letterSpacing = 0
+                    var tb0 = tm.tightBoundingRect
+                    e.ix = p.x + tb0.x
+                    e.iy = p.y + fm.ascent + tb0.y
+                    e.iw = tb0.width + (chars - 1) * spacing
+                    e.ih = tb0.height
+                } else {
+                    var tb = tm.tightBoundingRect
+                    e.ix = p.x + tb.x
+                    e.iy = p.y + fm.ascent + tb.y
+                    e.iw = tb.width
+                    e.ih = tb.height
+                }
             }
             out.push(e)
         }
