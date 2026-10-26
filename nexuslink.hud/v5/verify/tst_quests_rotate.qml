@@ -417,4 +417,32 @@ TestCase {
                         + " none=" + nn)
         }
     }
+
+    function test_11_pip_shape_per_state() {
+        // The shape IS the state (hud-candidates/quests-r3/SPEC.md): core plus
+        // a falling trail is active, core plus a stop pair off the axis is
+        // blocked, the core drawn as a ring is stalled, two flat dots is
+        // parked, and the comet at rest is done. One tracked quest per state
+        // on the pool, then count the pip's visible children — the shapes
+        // themselves, so a dead binding lands here, not in a screenshot.
+        var expect = { "active": 3, "blocked": 4, "stalled": 2, "parked": 2,
+                       "done": 3, "queued": 0 }
+        var base = fixture.quests[0]
+        for (var st in expect) {
+            var q = {}
+            for (var k in base)
+                q[k] = base[k]
+            q.state = st
+            quests.pool = [q]
+            compare(quests.count, 1)
+            var pip = quests.pipItem
+            verify(pip !== null, "pip item is exposed")
+            var n = 0
+            for (var i = 0; i < pip.children.length; i++)
+                if (pip.children[i].visible)
+                    n++
+            compare(n, expect[st],
+                    "state " + st + " draws " + expect[st] + " shapes, got " + n)
+        }
+    }
 }

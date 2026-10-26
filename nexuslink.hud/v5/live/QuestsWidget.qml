@@ -129,6 +129,7 @@ WidgetBase {
     // Aliases the test reads: at rest the ShaderEffect is hidden, idle cost zero.
     readonly property bool transitionActive: root.transitionOn
     readonly property bool seamVisible: seam.visible
+    readonly property Item pipItem: faceNew.pipItem
 
     // r3 sideswipe offsets: old exits left at edge speed (480 px over the eased
     // progress), new enters right with the 50 px parallax lag on the same curve.
@@ -333,6 +334,7 @@ WidgetBase {
         readonly property real ageOp: face.lastH <= 6 ? 0.95
                                      : face.lastH <= 48 ? 0.62
                                      : face.lastH <= 168 ? 0.42 : 0.28
+        readonly property Item pipItem: pip
 
         FontMetrics { id: fm30; font.family: Tokens.fontFamily; font.pixelSize: 30; font.weight: Tokens.weightMedium }
         FontMetrics { id: fm18; font.family: Tokens.fontFamily; font.pixelSize: 18; font.weight: Tokens.weightMedium }
@@ -430,28 +432,28 @@ WidgetBase {
             }
 
             // active: core and a trail falling away (the comet)
-            Rectangle { visible: pip.st === "active"; width: 15.6; height: 15.6; radius: 7.8; x: -7.8; y: -7.8; color: face.pipCol }
-            Rectangle { visible: pip.st === "active"; width: 10.2; height: 10.2; radius: 5.1; x: 17 - 5.1; y: -5.1; opacity: 0.62; color: face.pipCol }
-            Rectangle { visible: pip.st === "active"; width: 7.14; height: 7.14; radius: 3.57; x: 30.6 - 3.57; y: -3.57; opacity: 0.38; color: face.pipCol }
+            Rectangle { visible: face.st === "active"; width: 15.6; height: 15.6; radius: 7.8; x: -7.8; y: -7.8; color: face.pipCol }
+            Rectangle { visible: face.st === "active"; width: 10.2; height: 10.2; radius: 5.1; x: 17 - 5.1; y: -5.1; opacity: 0.62; color: face.pipCol }
+            Rectangle { visible: face.st === "active"; width: 7.14; height: 7.14; radius: 3.57; x: 30.6 - 3.57; y: -3.57; opacity: 0.38; color: face.pipCol }
 
             // blocked: core plus a stop pair set off the axis
-            Rectangle { visible: pip.st === "blocked"; width: 15; height: 15; radius: 7.5; x: -7.5; y: -7.5; color: face.pipCol }
-            Rectangle { visible: pip.st === "blocked"; width: 7.8; height: 7.8; radius: 3.9; x: 20.4 - 3.9; y: -10.2 - 3.9; opacity: 0.85; color: face.pipCol }
-            Rectangle { visible: pip.st === "blocked"; width: 7.8; height: 7.8; radius: 3.9; x: 20.4 - 3.9; y: 10.2 - 3.9; opacity: 0.85; color: face.pipCol }
-            Rectangle { visible: pip.st === "blocked"; width: 6.1; height: 6.1; radius: 3.05; x: 35.7 - 3.05; y: -3.05; opacity: 0.30; color: face.pipCol }
+            Rectangle { visible: face.st === "blocked"; width: 15; height: 15; radius: 7.5; x: -7.5; y: -7.5; color: face.pipCol }
+            Rectangle { visible: face.st === "blocked"; width: 7.8; height: 7.8; radius: 3.9; x: 20.4 - 3.9; y: -10.2 - 3.9; opacity: 0.85; color: face.pipCol }
+            Rectangle { visible: face.st === "blocked"; width: 7.8; height: 7.8; radius: 3.9; x: 20.4 - 3.9; y: 10.2 - 3.9; opacity: 0.85; color: face.pipCol }
+            Rectangle { visible: face.st === "blocked"; width: 6.1; height: 6.1; radius: 3.05; x: 35.7 - 3.05; y: -3.05; opacity: 0.30; color: face.pipCol }
 
             // stalled: core with a hole, the trail given up
-            Rectangle { visible: pip.st === "stalled"; width: 12.6; height: 12.6; radius: 6.3; x: -6.3; y: -6.3; color: "transparent"; border.color: face.pipCol; border.width: 1.7; opacity: 0.85 }
-            Rectangle { visible: pip.st === "stalled"; width: 7.14; height: 7.14; radius: 3.57; x: 28.9 - 3.57; y: -3.57; opacity: 0.32; color: face.pipCol }
+            Rectangle { visible: face.st === "stalled"; width: 12.6; height: 12.6; radius: 6.3; x: -6.3; y: -6.3; color: "transparent"; border.color: face.pipCol; border.width: 1.7; opacity: 0.85 }
+            Rectangle { visible: face.st === "stalled"; width: 7.14; height: 7.14; radius: 3.57; x: 28.9 - 3.57; y: -3.57; opacity: 0.32; color: face.pipCol }
 
             // parked: two flat dots, no core
-            Rectangle { visible: pip.st === "parked"; width: 8.84; height: 8.84; radius: 4.42; x: -4.42; y: -4.42; opacity: 0.55; color: face.pipCol }
-            Rectangle { visible: pip.st === "parked"; width: 8.84; height: 8.84; radius: 4.42; x: 15.3 - 4.42; y: -4.42; opacity: 0.30; color: face.pipCol }
+            Rectangle { visible: face.st === "parked"; width: 8.84; height: 8.84; radius: 4.42; x: -4.42; y: -4.42; opacity: 0.55; color: face.pipCol }
+            Rectangle { visible: face.st === "parked"; width: 8.84; height: 8.84; radius: 4.42; x: 15.3 - 4.42; y: -4.42; opacity: 0.30; color: face.pipCol }
 
             // done: the comet at rest
-            Rectangle { visible: pip.st === "done"; width: 13.6; height: 13.6; radius: 6.8; x: -6.8; y: -6.8; opacity: 0.85; color: face.pipCol }
-            Rectangle { visible: pip.st === "done"; width: 8.84; height: 8.84; radius: 4.42; x: 15.3 - 4.42; y: -4.42; opacity: 0.55; color: face.pipCol }
-            Rectangle { visible: pip.st === "done"; width: 7.48; height: 7.48; radius: 3.74; x: 28.9 - 3.74; y: -3.74; opacity: 0.40; color: face.pipCol }
+            Rectangle { visible: face.st === "done"; width: 13.6; height: 13.6; radius: 6.8; x: -6.8; y: -6.8; opacity: 0.85; color: face.pipCol }
+            Rectangle { visible: face.st === "done"; width: 8.84; height: 8.84; radius: 4.42; x: 15.3 - 4.42; y: -4.42; opacity: 0.55; color: face.pipCol }
+            Rectangle { visible: face.st === "done"; width: 7.48; height: 7.48; radius: 3.74; x: 28.9 - 3.74; y: -3.74; opacity: 0.40; color: face.pipCol }
         }
 
         // ---- the name does not fade: it types, then the block cursor stops blinking ----
