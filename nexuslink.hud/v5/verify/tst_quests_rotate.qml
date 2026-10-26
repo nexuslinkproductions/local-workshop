@@ -17,9 +17,10 @@ import "../live"
 //   4. reduced motion: instant swap at the change frame, rotation still steps
 //   5. nothing runs at rest: the closed view freezes progress and character
 //      count, and no QQuickTimer or running animation is under the widget
-//   6. seam coverage: every cell resolves to a real layer sample or the
-//      honest transparent wall band — picked layer, else the other layer,
-//      else none; no clamped border smear, and the fallback is exercised
+//   6. seam coverage: the layers overlap, so every cell resolves to a real
+//      layer sample at every eased step - picked layer, else the other
+//      layer, else none (none asserted 0); the fallback is still exercised
+//      by the fringe where one side has left
 //
 // Measurements printed for the report: per transition cost over N runs and the
 // cell count, and the idle numbers over 300 ticks.
@@ -329,24 +330,20 @@ TestCase {
     function test_10_seam_coverage() {
         // The seam's coverage rule, mirrored 1:1 from the shader: the picked
         // layer's texcoord wins when it stays inside [0, 1], else the OTHER
-        // layer is sampled, else the cell stays transparent — the wall band
-        // between the two sliding faces, which belongs to the deck, not to a
-        // smear. Sweeps eased 0..1 in 21 steps over all 52 x 19 cells:
-        //   - a cell covered by either layer never resolves to "none"
-        //   - "none" is 0 at both ends and peaks under 30 percent of the grid
-        //     mid-transition (the wall band, reported in QUESTS-NOTES.md)
-        //   - the other-layer fallback resolves cells at the midpoint: a 0
-        //     there means the seam is clamping again, not falling back
-        // then prints the five-column split the report needs. rotT is tick
-        // minus the paused time the earlier cases left behind, so aim at the
-        // rotation window through the offset, not at tick.
+        // layer is sampled, else vec4(0.0) - unreachable now that the layers
+        // overlap, kept as the fallback order's last branch. Sweeps eased
+        // 0..1 in 21 steps over all 52 x 19 cells:
+        //   - "none" is 0 at every eased step, both ends and everywhere
+        //     between: both layers cover the whole card for the whole sweep
+        //   - the other-layer fallback still resolves the thin fringe where
+        //     one side has left: a 0 there means the seam stopped falling
+        //     back (or the layers stopped overlapping)
+        // rotT is tick minus the paused time the earlier cases left behind,
+        // so aim at the rotation window through the offset, not at tick.
         var off = quests.tick - quests.rotT
-        var easeds = []
         var nones = []
         var fbs = []
-        var bad = 0
-        var maxNone = 0
-        var midFb = 0
+        var maxFb = 0
         for (var s = 0; s <= 20; s++) {
             quests.tick = off + 45.0 + s * (0.9 / 20)
             var none = 0
@@ -354,68 +351,136 @@ TestCase {
             for (var c = 0; c < quests.cellCols; c++) {
                 for (var r = 0; r < quests.cellRows; r++) {
                     var src = quests.cellSource(c, r)
-                    var covered = quests.cellIn01(quests.cellTuv(c, r, "old"))
-                               || quests.cellIn01(quests.cellTuv(c, r, "new"))
-                    if (covered && src === "none")
-                        bad++
                     if (src === "none")
                         none++
                     else if (src !== (quests.cellIsNew(c, r) ? "new" : "old"))
                         fb++
                 }
             }
-            easeds.push(quests.transitionEased.toFixed(2))
             nones.push(none)
             fbs.push(fb)
-            if (none > maxNone)
-                maxNone = none
-            if (s === 10)
-                midFb = fb
+            if (fb > maxFb)
+                maxFb = fb
+            compare(none, 0, "no cell resolves to none at eased step " + s)
         }
-        console.log("QUESTS coverage: eased " + easeds.join(" "))
         console.log("QUESTS coverage: none cells per step (" + quests.cellTotal
                     + " cells): " + nones.join(" "))
         console.log("QUESTS coverage: fallback cells per step: " + fbs.join(" "))
-        compare(bad, 0, "a covered cell never resolves to none")
-        compare(nones[0], 0, "no uncovered cell at eased 0")
-        compare(nones[20], 0, "no uncovered cell at eased 1")
-        verify(maxNone < quests.cellTotal * 0.3,
-               "the wall band peaks under 30 percent of the grid (peak " + maxNone + ")")
-        verify(midFb > 0, "the fallback resolves cells at the midpoint (count " + midFb + ")")
+        verify(maxFb > 0, "the fallback resolves cells during the sweep (peak "
+               + maxFb + ")")
+        quests.tick = off
+    }
 
-        // The five-column proof for the report: cells on new, old via the
-        // mask, old via the fallback, new via the fallback, none — sampled at
-        // eased 0, 0.25, 0.5, 0.75, 1. The bezier maps linear to eased, so the
-        // ticks are solved, not assumed.
-        for (var k = 0; k <= 4; k++) {
-            var target = k * 0.25
+    function test_12_mask_decides() {
+        // With overlapping layers the mask decides each cell: inverting it
+        // must change the resolved source of most of the grid at every
+        // sampled eased value. The shipped geometry failed this at 0 of
+        // 64680 px - coverage picked the layer, the mask was decoration.
+        // The delta here is cells whose resolved source flips under an
+        // inverted mask; the fringe keeps its one valid layer either way.
+        // Also reports the worst per-column flip count per 24 Hz tick, the
+        // scattered field's reason to exist (was 19 of 19 whole columns).
+        var off = quests.tick - quests.rotT
+        var targets = [0.05, 0.25, 0.5, 0.75, 0.95]
+        for (var k = 0; k < targets.length; k++) {
             var lo = 0, hi = 1
             for (var i = 0; i < 40; i++) {
                 var mid = (lo + hi) / 2
-                if (quests.bezierY(mid) < target) lo = mid; else hi = mid
+                if (quests.bezierY(mid) < targets[k]) lo = mid; else hi = mid
             }
             quests.tick = off + 45.0 + ((lo + hi) / 2) * 0.9
-            var onNew = 0, onOld = 0, fbOld = 0, fbNew = 0, nn = 0
-            for (var c2 = 0; c2 < quests.cellCols; c2++) {
-                for (var r2 = 0; r2 < quests.cellRows; r2++) {
-                    var src2 = quests.cellSource(c2, r2)
-                    var n2 = quests.cellIsNew(c2, r2)
-                    if (src2 === "none")
-                        nn++
-                    else if (src2 === "new") {
-                        if (n2) onNew++; else fbNew++
-                    } else {
-                        if (n2) fbOld++; else onOld++
-                    }
+            var nMask = 0, oMask = 0, none = 0, delta = 0
+            for (var c = 0; c < quests.cellCols; c++) {
+                for (var r = 0; r < quests.cellRows; r++) {
+                    var n = quests.cellIsNew(c, r)
+                    var src = quests.cellSourceMask(c, r, n)
+                    var inv = quests.cellSourceMask(c, r, !n)
+                    if (n)
+                        nMask++
+                    else
+                        oMask++
+                    if (src === "none")
+                        none++
+                    if (src !== inv)
+                        delta++
                 }
             }
-            console.log("QUESTS seam e=" + target.toFixed(2)
-                        + " new=" + onNew
-                        + " oldMask=" + onOld
-                        + " oldFb=" + fbOld
-                        + " newFb=" + fbNew
-                        + " none=" + nn)
+            console.log("QUESTS mask e=" + targets[k].toFixed(2)
+                        + " new=" + nMask + " old=" + oMask + " none=" + none
+                        + " invDelta=" + delta + "/" + quests.cellTotal)
+            compare(none, 0, "no cell resolves to none at e=" + targets[k])
+            verify(delta > quests.cellTotal / 2,
+                   "inverting the mask changes most of the grid at e=" + targets[k])
         }
+        // worst per-column flips between consecutive 24 Hz ticks over the
+        // sweep: a cell flips in a tick when its threshold lands inside the
+        // tick's eased interval
+        var worst = 0
+        var prevE = 0
+        for (var f = 1; f <= 22; f++) {
+            quests.tick = off + 45.0 + f / 24.0
+            var e = quests.transitionEased
+            var perCol = []
+            for (var c2 = 0; c2 < quests.cellCols; c2++)
+                perCol.push(0)
+            for (c2 = 0; c2 < quests.cellCols; c2++) {
+                for (var r2 = 0; r2 < quests.cellRows; r2++) {
+                    var th = quests.cellThreshold(c2, r2)
+                    if (prevE < th && th <= e)
+                        perCol[c2]++
+                }
+            }
+            for (c2 = 0; c2 < quests.cellCols; c2++)
+                if (perCol[c2] > worst)
+                    worst = perCol[c2]
+            prevE = e
+        }
+        console.log("QUESTS mask worst column flips per tick: " + worst
+                    + " of " + quests.cellRows + " (was 19 of 19 before the scatter)")
+        verify(worst <= 10, "no whole-column flip at 24 Hz: worst " + worst)
+        quests.tick = off
+    }
+
+    function test_13_shader_matches_mirror() {
+        // This host draws no ShaderEffect (software backend, grabToImage
+        // returns nothing under rhi), so the shader gate is a source
+        // assertion: the file must index cells by
+        // floor(uv * vec2(cols, rows)), decide at the cell centre, sample
+        // the picked layer then the other then vec4(0.0), hold no texcoord
+        // clamp, and carry the same threshold field as cellThreshold. It is
+        // honest about being a source read, not a render check.
+        var x = new XMLHttpRequest()
+        x.open("GET", Qt.resolvedUrl("../live/shaders/quests-pixels.frag"), false)
+        x.send()
+        verify(x.responseText.length > 0, "shader source readable")
+        var src = x.responseText
+        verify(src.indexOf("floor(uv * vec2(cols, rows))") >= 0,
+               "shader indexes cells as floor(uv * vec2(cols, rows))")
+        verify(src.indexOf("+ 0.5) / vec2(cols, rows)") >= 0,
+               "shader decides at the cell centre")
+        verify(src.indexOf("texture(srcNew") >= 0 && src.indexOf("texture(srcOld") >= 0,
+               "shader samples both layers")
+        verify(src.indexOf("vec4(0.0)") >= 0,
+               "shader keeps the transparent fallback branch")
+        verify(src.indexOf("clamp(") < 0, "no texcoord clamp in the shader")
+        // the threshold field, term for term: same expression in the shader
+        // source and in the QML mirror's cellThreshold
+        verify(src.indexOf("(1.0 - 0.75) * (cell.x / cols) + 0.75 * h") >= 0,
+               "shader threshold is the scattered field")
+        verify(src.indexOf("cell.x * 7.0 + cell.y * 13.0 + seed * 31.0") >= 0
+               && src.indexOf("0.618034") >= 0,
+               "shader hash matches the mirror hash")
+        var qx = new XMLHttpRequest()
+        qx.open("GET", Qt.resolvedUrl("../live/QuestsWidget.qml"), false)
+        qx.send()
+        verify(qx.responseText.indexOf(
+                   "(1 - root.cellScatter) * (cx / root.cellCols) + root.cellScatter * h") >= 0,
+               "QML cellThreshold holds the same scattered field")
+        var h = (5 * 7 + 3 * 13 + quests.seed * 31) * 0.618034
+        h = h - Math.floor(h)
+        var thQml = (1 - quests.cellScatter) * (5 / quests.cellCols) + quests.cellScatter * h
+        verify(Math.abs(thQml - quests.cellThreshold(5, 3)) < 1e-9,
+               "cellThreshold evaluates the field term for term")
     }
 
     function test_11_pip_shape_per_state() {

@@ -5,16 +5,16 @@ import QtQuick.Shapes
 import "../kit"
 
 // QuestsWidget.qml - rotating view of the quest pool, the r3 option B sideswipe
-// re-edged: the seam is SQUARE PIXELS now. Hard edged 8 px cells, no round dots,
-// no soft mask, no blur. The pixels dissolve the old quest out and the new quest
-// in, one ShaderEffect over the two card textures.
+// re-edged: the seam is SQUARE PIXELS now. Hard edged square cells, no round
+// dots, no soft mask, no blur. The pixels dissolve the old quest out and the
+// new quest in, one ShaderEffect over the two card textures.
 //
 // Marcel's defaults, each reversible (see QUESTS-NOTES.md):
 //   pixel cell 8 px at 2560 wide        -> cellPx
 //   transition 900 ms, cubic bezier [0.65, 0, 0.35, 1] = Motion.curveInOut
-//   typing 38 ms per character, block cursor, cursor stops blinking 400 ms
-//     after the last character and then stays solid
-//   pixel order: seeded shuffled sweep left to right, one seed per run (seed)
+//   typing 38 ms per character, block cursor, 1 Hz blink (cursorBlinkS 0.5 s
+//     half period), stops blinking 400 ms after the last char then stays solid
+//   pixel order: seeded scattered sweep, one seed per run (seed, cellScatter)
 //   reduced motion: instant swap, no pixel dissolve
 //
 // Kept from r3 (hud-candidates/quests-r3/SPEC.md "The rotating view", src/glyphs.py):
@@ -23,8 +23,9 @@ import "../kit"
 //   one quest and resets the clock, a resting cursor pauses the line, the empty
 //   pool shows the hollow pin, one tracked quest shows HELD instead of the line.
 //   No commit dots anywhere: `ahead` stays a data field, nothing draws it.
-//   The sideswipe motion is r3's: old content exits left at edge speed, new
-//   content enters right at the 12 percent parallax lag (50 px on 420).
+//   The dissolve motion keeps r3's timing: the old card drifts left on
+//   quest.sideswipe's curve over the edge window, the new card's entry
+//   offset closes on quest.parallax's lag curve.
 //
 // One clock: `tick` from the deck (WidgetBase, 24 Hz). Rotation index, eased
 // transition progress and typed characters are all functions of it. No Timer,
@@ -53,10 +54,14 @@ WidgetBase {
 
     // ---- r4 numbers (Marcel's defaults) ------------------------------------
     readonly property real cellPx: 8
+    readonly property real cellScatter: 0.75
     readonly property real transitionS: 0.9
     readonly property real typeS: 0.038
     readonly property real cursorHoldS: 0.4
-    // 420 x 154 on 8 px cells is 52 x 19; the last column and row eat the rest.
+    readonly property real cursorBlinkS: 0.5
+    // 420 x 154 on 52 x 19 equal cells: each cell 8.077 x 8.105 px, square to
+    // within 0.35 percent. Cells index by floor(uv * vec2(cols, rows)) in the
+    // shader and the mirror alike, so no column or row is stretched or partial.
     readonly property int cellCols: 52
     readonly property int cellRows: 19
     readonly property int cellTotal: cellCols * cellRows
@@ -131,29 +136,45 @@ WidgetBase {
     readonly property bool seamVisible: seam.visible
     readonly property Item pipItem: faceNew.pipItem
 
-    // r3 sideswipe offsets: old exits left at edge speed (480 px over the eased
-    // progress), new enters right with the 50 px parallax lag on the same curve.
-    readonly property real slideOldPx: -480.0 * root.transitionEased
-    readonly property real slideNewPx: (480.0 + 50.0) * (1.0 - root.transitionEased)
+    // Dissolve geometry: the layers overlap, both stay inside the card for the
+    // whole sweep, so the mask is what picks each cell's layer. The old card
+    // drifts 0.17 * 420 = 71.4 px left on r3's quest.sideswipe curve over the
+    // r3 edge window (0.72 of the transition; r3's edge index runs -30 -> 450
+    // on it), so the drift moves at edge speed. The new card's +80 px entry
+    // offset closes to 0 on r3's quest.parallax lag curve over the full 900
+    // ms. The two bezier constants live here, not in kit-owned Motion.qml;
+    // they are hud-candidates/quests-r3/src/glyphs.py BEZ['quest.sideswipe']
+    // and BEZ['quest.parallax'] verbatim.
+    readonly property var curveSideswipe: [0.22, 0.61, 0.36, 1.0]
+    readonly property var curveParallax: [0.28, 0.5, 0.3, 1.0]
+    readonly property real edgeEased: root.bezierYOn(Math.min(1.0, root.transitionLinear / 0.72), root.curveSideswipe)
+    readonly property real lagEased: root.bezierYOn(root.transitionLinear, root.curveParallax)
+    readonly property real slideOldPx: -71.4 * root.edgeEased
+    readonly property real slideNewPx: 80.0 * (1.0 - root.lagEased)
 
-    function bezierY(t) {
-        var c = Motion.curveInOut
-        var lo = 0.0, hi = 1.0, u = t
+    // cubic bezier y(x): solves x(s) = x for s by bisection and returns y(s),
+    // the same evaluation hud-candidates/quests-r3/src/glyphs.py bez_y uses.
+    function bezierYOn(x, c) {
+        var lo = 0.0, hi = 1.0, u = x
         for (var i = 0; i < 40; i++) {
             u = (lo + hi) / 2
             var bx = 3 * (1 - u) * (1 - u) * u * c[0] + 3 * (1 - u) * u * u * c[2] + u * u * u
-            if (bx < t) lo = u; else hi = u
+            if (bx < x) lo = u; else hi = u
         }
         return 3 * (1 - u) * (1 - u) * u * c[1] + 3 * (1 - u) * u * u * c[3] + u * u * u
     }
+    function bezierY(t) {
+        return root.bezierYOn(t, Motion.curveInOut)
+    }
 
     // The cell decision, mirrored 1:1 in shaders/quests-pixels.frag. A cell is
-    // old or new, never a blend; the shuffle sweeps left to right inside each
-    // column width.
+    // old or new, never a blend. The threshold field is the mockup's scattered
+    // one: a quarter column order, three quarters seeded hash over the full
+    // range, so the front reads as a pixel edge, not a straight column.
     function cellThreshold(cx, cy) {
         var h = (cx * 7 + cy * 13 + root.seed * 31) * 0.618034
         h = h - Math.floor(h)
-        return (cx + h) / root.cellCols
+        return (1 - root.cellScatter) * (cx / root.cellCols) + root.cellScatter * h
     }
     function cellIsNew(cx, cy) {
         return root.transitionEased >= root.cellThreshold(cx, cy)
@@ -161,28 +182,28 @@ WidgetBase {
     // Which layer the shader resolves the cell to: "old" | "new" | "none",
     // the same three-way decision as main() in quests-pixels.frag. The picked
     // layer's texcoord wins when it stays inside [0, 1]; when it leaves range
-    // the other layer is sampled; when neither covers, the cell stays
-    // transparent — the band between the two sliding faces where the deck
-    // wall belongs. Coverage is judged at the cell centre, the same
-    // arithmetic the shader applies per fragment.
+    // the other layer is sampled; with overlapping layers "none" is
+    // unreachable - kept as the fallback order's last branch. Coverage is
+    // judged at the cell centre, the same arithmetic the shader applies per
+    // cell: c = (floor(uv * vec2(cols, rows)) + 0.5) / vec2(cols, rows).
     function cellTuv(cx, cy, layer) {
-        var px = cx >= root.cellCols - 1 ? (cx * root.cellPx + root.width) / 2
-                                         : (cx + 0.5) * root.cellPx
-        var py = cy >= root.cellRows - 1 ? (cy * root.cellPx + root.height) / 2
-                                         : (cy + 0.5) * root.cellPx
+        var px = (cx + 0.5) * (root.width / root.cellCols)
+        var py = (cy + 0.5) * (root.height / root.cellRows)
         var sx = layer === "new" ? root.slideNewPx : root.slideOldPx
         return Qt.vector2d((px - sx) / root.width, py / root.height)
     }
     function cellIn01(t) {
         return t.x >= 0.0 && t.x <= 1.0 && t.y >= 0.0 && t.y <= 1.0
     }
-    function cellSource(cx, cy) {
-        var n = root.cellIsNew(cx, cy)
+    function cellSourceMask(cx, cy, n) {
         if (root.cellIn01(root.cellTuv(cx, cy, n ? "new" : "old")))
             return n ? "new" : "old"
         if (root.cellIn01(root.cellTuv(cx, cy, n ? "old" : "new")))
             return n ? "old" : "new"
         return "none"
+    }
+    function cellSource(cx, cy) {
+        return root.cellSourceMask(cx, cy, root.cellIsNew(cx, cy))
     }
     // The texcoord the shader samples for this cell: the picked layer's when
     // it covers, else the other layer's. For a "none" cell it returns the
@@ -195,8 +216,8 @@ WidgetBase {
         var alt = root.cellTuv(cx, cy, n ? "old" : "new")
         return root.cellIn01(alt) ? alt : own
     }
-    // True when either layer covers the cell — cellSource resolved to a real
-    // sample instead of the transparent wall band.
+    // True when either layer covers the cell - cellSource resolved to a real
+    // sample. With overlapping layers this is every cell at every step.
     function cellCovered(cx, cy) {
         return root.cellSource(cx, cy) !== "none"
     }
@@ -208,10 +229,10 @@ WidgetBase {
     readonly property int titleLen: root.title.length
     readonly property int typedCount: Math.min(root.titleLen,
                                                Math.floor((root.slotT + 0.000001) / root.typeS))
-    // The block cursor blinks while typing and for 400 ms after the last
-    // character, then stays solid (Marcel's default, see the header).
+    // The block cursor blinks at 1 Hz (cursorBlinkS 0.5 s half period) while
+    // typing and for 400 ms after the last character, then stays solid.
     readonly property bool cursorBlinking: root.slotT < root.titleLen * root.typeS + root.cursorHoldS
-    readonly property bool cursorOn: !root.cursorBlinking || Math.floor(root.rotT * 2) % 2 === 0
+    readonly property bool cursorOn: !root.cursorBlinking || Math.floor(root.rotT / root.cursorBlinkS) % 2 === 0
 
     // ---- pip breath -------------------------------------------------------------
     // Same 5.5 s breath as the knot mark (r3), a gentle scale on the pip only.
