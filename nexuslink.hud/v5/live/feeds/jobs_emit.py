@@ -180,6 +180,11 @@ def main():
             "sub": sub,
             "next": next_step,
             "workspace": workspace,
+            # The installed /home/nexuslink/.local/bin/job-pack (the command the
+            # popup's buttons exec) reads `project`, the deck and this feed use
+            # `workspace`. Without both keys a press resolved to `cd ''` and an
+            # empty launcher path. One word, both consumers.
+            "project": workspace,
             "branch": resolved,
             "events": events.get(tid, [])[:5],
             "commits": [{"sha": c[0], "subject": c[1] if len(c) > 1 else ""}

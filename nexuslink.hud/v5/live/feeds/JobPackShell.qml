@@ -26,11 +26,13 @@ QtObject {
     property int _code: 0
     property string _text: ""
 
-    // argv[0] is the command itself (JobDetail hands `packCommand` first), so the
-    // arguments after it are the script's own and job-pack never sees its own
-    // name as the verb. A first element with no slash in it cannot be a path, so
-    // it is treated as the verb and `script` stays the command: a caller may pass
-    // either [cmd, verb, ...] or [verb, ...].
+    // argv[0] is the command itself (JobDetail hands `packCommand` first), so
+    // the arguments after it are the script's own and job-pack never sees its
+    // own name as the verb. A path is run through bash; a bare name is the
+    // installed executable on PATH (`job-pack` -> ~/.local/bin/job-pack). The
+    // old rule kept the name in argv whenever it held no slash, so the script
+    // was handed "job-pack" as its verb and answered with the usage line on
+    // every button press.
     function run(argv, cb) {
         if (proc.running) {
             if (cb)
@@ -38,12 +40,13 @@ QtObject {
             return
         }
         var list = Array.isArray(argv) ? argv.slice(0) : []
-        var head = list.length > 0 ? String(list[0]) : ""
-        var cmd = head.indexOf("/") >= 0 ? list.shift() : script
+        var cmd = list.length > 0 ? String(list.shift()) : script
+        var exe = cmd === "" ? ["bash", script]
+                : (cmd.indexOf("/") >= 0 ? ["bash", cmd] : [cmd])
         _cb = cb ? cb : null
         _code = 0
         _text = ""
-        proc.command = ["nice", "-n", String(niceLevel), "bash", cmd].concat(list)
+        proc.command = ["nice", "-n", String(niceLevel)].concat(exe, list)
         proc.running = true
     }
 
