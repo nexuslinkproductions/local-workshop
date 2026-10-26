@@ -187,7 +187,7 @@ TestCase {
             ["crew", deck.crewWidget, 184.2, 223.4],
             ["mac", deck.macWidget, 169.1, 688.8],
             ["storage", deck.storageWidget, 2001.4, 769.2],
-            ["today", deck.todayWidget, 2060, 84],
+            ["quests", deck.questsWidget, 2060, 84],
             ["now_playing", deck.nowPlayingWidget, 80, 84]
         ])
         for (var i = 0; i < want.length; i++) {
@@ -199,7 +199,7 @@ TestCase {
 
         // nothing sits in the old AGENTS box (161.2, 1084, 346.3 x 129)
         var occupants = [deck.crewWidget, deck.macWidget, deck.storageWidget,
-                         deck.agentsWidget, deck.todayWidget, deck.nowPlayingWidget]
+                         deck.agentsWidget, deck.questsWidget, deck.nowPlayingWidget]
         for (i = 0; i < occupants.length; i++) {
             var o = occupants[i]
             var inside = o.x < 161.2 + 346.3 && o.x + o.width > 161.2

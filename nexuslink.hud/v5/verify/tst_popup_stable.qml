@@ -58,7 +58,7 @@ TestCase {
     }
 
     readonly property var watch: [deck.crewWidget, deck.macWidget, deck.storageWidget,
-                                 deck.agentsWidget, deck.nowPlayingWidget, deck.todayWidget]
+                                 deck.agentsWidget, deck.nowPlayingWidget, deck.questsWidget]
 
     function tiles() {
         var arc = deck.launcherBand

@@ -189,7 +189,7 @@ Item {
             }
         }
         var names = ["crewWidget", "macWidget", "agentsWidget", "storageWidget",
-                     "nowPlayingWidget", "todayWidget", "launcherBand"]
+                     "nowPlayingWidget", "questsWidget", "launcherBand"]
         for (var k = 0; k < names.length; k++) {
             var w = deck[names[k]]
             if (!w)

@@ -41,8 +41,8 @@ Item {
     property var crew: ({})
     property var link: null
     property var disks: []
-    // P2 feed outputs (DeckV5 binds AgentsFeed.agents, NowPlayingFeed.nowPlaying,
-    // TodayFeed.today). Empty default: each widget shows its own error state.
+    // P2 feed outputs (DeckV5 binds AgentsFeed.agents, NowPlayingFeed.nowPlaying).
+    // Empty default: each widget shows its own error state.
     property var agents: ({})
     // jobs feed (feeds/jobs.sh): the board rows the crew list and the Agents
     // popup open into JobDetail, plus the jobPath job-pack reads.
@@ -58,7 +58,10 @@ Item {
     property var storageRun: null
     property string storageUtil: "storage-utils"
     property var nowPlaying: ({})
-    property var today: ({})
+    // The quests settings (QuestsConfig.qml, injected by DeckV5 with the disk
+    // shell behind it). Left null, the card still rotates and the picker still
+    // opens: only persistence is missing.
+    property var questsConfig: null
     property var apps: []
     // Optional live window feed (object with stateFor(app) and windows).
     // DeckV5 wires feeds/WindowsFeed.qml here; the pure harness leaves it null
@@ -397,17 +400,25 @@ Item {
             np: root.nowPlaying
         }
 
-        TodayWidget {
-            id: todayW
+        // QUESTS in the s10 today box (2060, 84, 420 x 116). The card is 154
+        // tall, not 116: the rotating view needs the label line, the typed
+        // title, the next-step line and the pager rule, and a 116 px card cut
+        // the title at two words. 154 keeps 58 px clear of the Find box
+        // (find t 296), over the 56 px gap rule. No calendar, no Google: the
+        // pool is the open board rows from both hosts.
+        QuestsWidget {
+            id: questsW
             x: 2060
             y: 84
             width: 420
-            height: 116
+            height: 154
             tick: root.tick
             shown: root.live
             hold: root.focusActive
             phase: 2.4
-            today: root.today
+            jobs: root.jobs
+            config: root.questsConfig
+            onExpandRequested: root.view = "quests"
         }
 
         LauncherArc {
@@ -467,7 +478,8 @@ Item {
     readonly property Item storageWidget: storageW
     readonly property Item agentsWidget: agentsW
     readonly property Item nowPlayingWidget: nowPlayingW
-    readonly property Item todayWidget: todayW
+    readonly property Item questsWidget: questsW
+    readonly property var questsPanelItem: questsPanel.item
     readonly property Item launcherBand: launcherArc
     readonly property Item cornerControls: corners
     // pause evidence (tst_gamemode.qml): the four things a game mode has to stop
@@ -658,6 +670,48 @@ Item {
                 // the counts the widget draws, not a second reading of the board
                 agents: root.agents
                 tick: root.tick
+                runner: root.jobRun
+                packCommand: root.packCommand
+                onCloseRequested: root.view = ""
+            }
+        }
+    }
+
+    // QUESTS popup: the same rows and the same JobDetail in the same shell
+    // motion, opened by a tap on the Quests card. It adds the pin, which is the
+    // only control the crew and agents lists do not have.
+    Loader {
+        id: questsPanel
+        objectName: "questsPanel"
+        x: 160
+        y: 300
+        active: root.view === "quests" || opacity > 0.01
+        opacity: root.view === "quests" ? 1 : 0
+        scale: root.view === "quests" ? 1 : 0.96
+        Behavior on opacity {
+            enabled: !root.instantFocus
+            NumberAnimation {
+                duration: root.view === "quests" ? root.crewInMillis : root.crewOutMillis
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.view === "quests" ? root.crewInCurve : root.crewOutCurve
+            }
+        }
+        Behavior on scale {
+            enabled: !root.instantFocus
+            NumberAnimation {
+                duration: root.view === "quests" ? root.crewInMillis : root.crewOutMillis
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.view === "quests" ? root.crewInCurve : root.crewOutCurve
+            }
+        }
+        onLoaded: if (item)
+                      item.forceActiveFocus()
+        sourceComponent: Component {
+            QuestsExpanded {
+                jobs: root.jobs
+                config: root.questsConfig
+                tick: root.tick
+                instant: root.instantFocus
                 runner: root.jobRun
                 packCommand: root.packCommand
                 onCloseRequested: root.view = ""

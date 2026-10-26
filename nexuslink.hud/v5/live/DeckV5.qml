@@ -111,20 +111,22 @@ Item {
         id: findOps
         runner: FileOpsShell { }
     }
-    // P2 feeds (Agents kanban, MPRIS now playing, Today). Same gate as every
+    // P2 feeds (Agents kanban, MPRIS now playing). Same gate as every
     // other feed: they stop while a fullscreen game owns the output (root.live).
     // Exception, by card AGENTS-FEED-BOTH: the Agents feed reads two boards and
     // keeps a slow 15 min beat while paused (paused reads GameMode directly), so
     // the number is not stale when the game closes. Still one Timer, no ssh while
     // the Mac cache is younger than 30 s.
     AgentsFeed { id: agentsFeed; active: root.shown; paused: GameMode.paused }
-    // The popup rows for the Crew list and the Agents popup, plus the job json
-    // each row's buttons hand to job-pack. Same gate as every other feed.
-    // Only while a panel that draws rows is open: at rest the deck must not pay
-    // for a board read it cannot show (card item 5, no new timer at rest).
+    // The rows behind the Crew list, the Agents popup and the Quests card, plus
+    // the job json each row's buttons hand to job-pack. Card QUESTS-LIVE made
+    // this feed earn its keep at rest: the quests card draws one row at a time
+    // on the deck, so the 60 s beat runs whenever the deck is live, not only
+    // while a popup is open. That is one board read and one bounded ssh per
+    // minute, and the popups now open onto a list that is already warm.
     JobsFeed {
         id: jobsFeed
-        active: root.live && (deckView.view === "crew" || deckView.view === "agents")
+        active: root.live
         paused: GameMode.paused
     }
     // job-pack, through ONE Process: no pack logic in QML, no file written by
@@ -143,7 +145,13 @@ Item {
     JobPackShell { id: storageStatus }
     JobPackShell { id: storageAction }
     NowPlayingFeed { id: nowPlayingFeed; active: root.live }
-    TodayFeed { id: todayFeed; active: root.live }
+    // The quests settings: QuestsConfig is the model and the validation, the
+    // shell is the one FileView (watch) and the one write (tmp plus rename).
+    // Card QUESTS-LIVE stores ~/.config/nexuslink/quests.json.
+    QuestsConfig {
+        id: questsCfg
+        saver: QuestsConfigShell { onLoaded: text => questsCfg.loadText(text) }
+    }
     FindFeed {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
@@ -217,7 +225,7 @@ Item {
         }
         storageUtil: "storage-utils"
         nowPlaying: nowPlayingFeed.nowPlaying
-        today: todayFeed.today
+        questsConfig: questsCfg
         apps: root.apps
         runningApps: windowsFeed
         findResults: findFeed.results

@@ -17,7 +17,9 @@ import "../kit"
 //   empty  "nothing playing" in textDim, no dots lit, glyphs dim
 //   error  "source error" in amber, no dots lit, glyphs dim
 // No stale state: MPRIS pushes changes and carries no timestamp to age.
-// Glyph clicks are not wired: WidgetBase's full-bounds MouseArea sits above the content.
+// Glyph clicks are still not wired, but they can be now: WidgetBase's click
+// catcher sits below the content (z -1) since the quests r5 picker needed real
+// hit targets. Wiring previous/play/next is a separate card.
 WidgetBase {
     id: root
 
