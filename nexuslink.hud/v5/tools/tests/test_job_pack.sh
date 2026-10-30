@@ -84,7 +84,7 @@ chmod +x "$tmp/bin/devin" "$tmp/bin/wl-copy" "$tmp/bin/hermes"
 # A PATH with every tool job-pack needs but no clipboard and no hermes:
 # proves the exit 4 and exit 5 branches are ours, not a missing-tool accident.
 mkdir -p "$tmp/noclip"
-for t in env bash sh awk sed date mkdir mv wc tr basename dirname cat rm nohup sleep; do
+for t in env bash sh awk sed date mkdir mv wc tr basename dirname cat rm nohup sleep mktemp; do
   src=$(command -v "$t" 2>/dev/null) || continue
   case $src in /*) ln -sf "$src" "$tmp/noclip/$t" ;; esac
 done
@@ -526,6 +526,206 @@ case_sprint_game_stale() {
   return 0
 }
 
+# --- repair cases (PK-R) --------------------------------------------------
+
+# A sprint json whose event ts carries the arithmetic-subscript payload; the
+# canary path goes in expanded so the command substitution would land in tmp.
+inj_sprint() { # $1 file, $2 canary path
+  cat > "$1" <<JSON
+{"id":"s_aaaa0000","name":"inj","goal":"g","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_i1","title":"t","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j",
+ "events":[{"ts":"now[\$(touch $2)]","kind":"k","text":"e"}]}]}
+JSON
+}
+
+case_canary_build() {
+  local c="$tmp/canary_build" j="$tmp/inj.job.json"
+  rm -f "$c"
+  printf '%s' "{\"id\":\"t_inj\",\"title\":\"t\",\"age_s\":5,\"events\":[{\"ts\":\"now[\$(touch $c)]\",\"kind\":\"k\",\"text\":\"e\"}]}" > "$j"
+  "$jp" build "$j" >/dev/null 2>&1 || { printf '  build failed\n'; return 1; }
+  [ ! -e "$c" ] || { printf '  canary landed\n'; return 1; }
+  return 0
+}
+
+case_canary_sprint() {
+  local c="$tmp/canary_sprint" s="$tmp/inj.sprint.json"
+  rm -f "$c"; inj_sprint "$s" "$c"
+  "$jp" sprint "$s" >/dev/null 2>&1 || { printf '  sprint failed\n'; return 1; }
+  [ ! -e "$c" ] || { printf '  canary landed\n'; return 1; }
+  return 0
+}
+
+case_canary_write() {
+  local c="$tmp/canary_write" s="$tmp/injw.sprint.json" ip
+  rm -f "$c"; inj_sprint "$s" "$c"
+  ip="$HOME/.local/state/nexuslink/packs/s_aaaa0000.md"
+  "$jp" sprint-write "$s" >/dev/null 2>&1 || { printf '  sprint-write failed\n'; return 1; }
+  [ ! -e "$c" ] || { printf '  canary landed\n'; return 1; }
+  [ -s "$ip" ] || { printf '  pack not written\n'; return 1; }
+  return 0
+}
+
+case_sprint_file_scrub() {
+  local s="$tmp/filescrub.sprint.json" out rc bad
+  cat > "$s" <<'JSON'
+{"id":"s_a1b2c3d4","name":"sprint api_key: abcdef123456 tail","goal":"g","target":"devin",
+ "created":1,"lead":"ops-lead",
+ "quests":[{"id":"t_f1","title":"card sk-QQQQQQQQQ","priority":"P2","priority_rank":2,
+ "workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j/sk-LIVEKEY9"}]}
+JSON
+  export STUB_HERMES="$tmp/hermes.log"; rm -f "$STUB_HERMES"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" sprint-file "$s" 2>"$tmp/err"); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$(cat "$tmp/err")"; return 1; }
+  for bad in 'sk-QQQQQQQQQ' 'abcdef123456' 'sk-LIVEKEY9'; do
+    grep -qF "$bad" "$STUB_HERMES" && { printf '  secret in argv: %s\n' "$bad"; return 1; }
+  done
+  grep -qF 'arg=card [redacted]' "$STUB_HERMES" || { printf '  title not scrubbed\n'; return 1; }
+  grep -qF 'api_key=[redacted]' "$STUB_HERMES" || { printf '  name not scrubbed in body\n'; return 1; }
+  return 0
+}
+
+case_accept_cap() {
+  local big c out rc blk maxl
+  big=$(printf 'x%.0s' $(seq 1 20000))
+  c="$tmp/accap.sprint.json"
+  cat > "$c" <<JSON
+{"id":"s_b0c1d2e3","name":"accap","goal":"g","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_a1","title":"big","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"$big","jobPath":"/cap/a1.job.json"}]}
+JSON
+  out=$("$jp" sprint "$c" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  blk=$(printf '%s\n' "$out" | awk '/^## acceptance/{f=1} /^## quest 1/{f=0} f')
+  case $blk in *'section truncated at 6000 chars, full job json: /cap/a1.job.json'*) ;; *)
+    printf '  header cap lacks the truncation pointer\n'; return 1 ;; esac
+  maxl=$(printf '%s\n' "$blk" | awk '{if (length($0) > m) m = length($0)} END {print m + 0}')
+  [ "$maxl" -lt 6100 ] || { printf '  header line over cap: %s\n' "$maxl"; return 1; }
+  return 0
+}
+
+case_index_cap() {
+  local long l out rc lpack maxl qlines q
+  long=$(printf 'y%.0s' $(seq 1 2000))
+  l="$tmp/forty.sprint.json"
+  lpack="$HOME/.local/state/nexuslink/packs/s_d1e2f3a4.md"
+  { printf '{"id":"s_d1e2f3a4","name":"%s","goal":"%s","target":"devin","created":1,"lead":"l","quests":[' "$long" "$long"
+    q=0
+    while [ "$q" -lt 40 ]; do
+      [ "$q" -gt 0 ] && printf ','
+      printf '{"id":"t_I%02d","title":"%s","priority":"P1","priority_rank":1,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}' \
+        "$q" "$long"
+      q=$((q + 1))
+    done
+    printf ']}'
+  } > "$l"
+  export STUB_CLIP="$tmp/clip.md"; rm -f "$STUB_CLIP" "$lpack"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" sprint-copy "$l" 2>"$tmp/err"); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$(cat "$tmp/err")"; return 1; }
+  [ "$out" = "copied index, package at $lpack" ] || { printf '  line: %s\n' "$out"; return 1; }
+  [ "$(wc -c < "$STUB_CLIP" | tr -d ' ')" -lt 12000 ] || { printf '  index over 12000\n'; return 1; }
+  qlines=$(grep -cE '^[0-9]+\. ' "$STUB_CLIP")
+  [ "$qlines" -le 40 ] || { printf '  more than 40 quest lines: %s\n' "$qlines"; return 1; }
+  maxl=$(awk '{if (length($0) > m) m = length($0)} END {print m + 0}' "$STUB_CLIP")
+  [ "$maxl" -le 200 ] || { printf '  index line over 160 plus marker: %s\n' "$maxl"; return 1; }
+  grep -qF 'clipped from' "$STUB_CLIP" || { printf '  clipping not stated\n'; return 1; }
+  return 0
+}
+
+case_bad_lead() {
+  local f="$tmp/badlead.sprint.json" out rc
+  cat > "$f" <<'JSON'
+{"id":"s_e1f2a3b4","name":"bl","goal":"g","target":"devin","created":1,"lead":"--json",
+ "quests":[{"id":"t_l1","title":"t","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  bad_check "$f" 'lead' || return 1
+  export STUB_HERMES="$tmp/hermes.log"; rm -f "$STUB_HERMES"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" sprint-file "$f" 2>&1); rc=$?
+  [ "$rc" -eq 2 ] || { printf '  sprint-file exit %s, wanted 2\n' "$rc"; return 1; }
+  [ ! -e "$STUB_HERMES" ] || { printf '  hermes ran under a bad lead\n'; return 1; }
+  return 0
+}
+
+case_scrub_wide() {
+  local s="$tmp/wide.sprint.json" out rc bad want
+  cat > "$s" <<'JSON'
+{"id":"s_f0e1d2c3","name":"w","target":"devin","created":1,"lead":"l",
+ "goal":"password: hunter2 api_key: abcdef123456 sk-short12 sk-learn stays",
+ "quests":[{"id":"t_w1","title":"t","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  out=$("$jp" sprint "$s" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  for bad in 'hunter2' 'abcdef123456' 'sk-short12'; do
+    case $out in *"$bad"*) printf '  secret survived: %s\n' "$bad"; return 1 ;; esac
+  done
+  for want in 'password=[redacted]' 'api_key=[redacted]' 'sk-learn stays'; do
+    case $out in *"$want"*) ;; *) printf '  missing: %s\n' "$want"; return 1 ;; esac
+  done
+  return 0
+}
+
+case_ctrl_reject() {
+  local t="$tmp/tab.sprint.json" n="$tmp/nl.sprint.json"
+  printf '%s' '{"id":"s_c1d2e3f4","name":"t","goal":"g","target":"devin","created":1,"lead":"l","quests":[{"id":"t_t1","title":"x	y","priority":"P1","priority_rank":1,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}]}' > "$t"
+  bad_check "$t" 'title' || return 1
+  printf '%s' '{"id":"s_c1d2e3f4","name":"t","goal":"g","target":"devin","created":1,"lead":"l","quests":[{"id":"t_n1","title":"x
+id	s_ffffffff","priority":"P1","priority_rank":1,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}]}' > "$n"
+  bad_check "$n" 'title' || return 1
+  [ ! -e "$HOME/.local/state/nexuslink/packs/s_ffffffff.md" ] \
+    || { printf '  smuggled id wrote a pack\n'; return 1; }
+  return 0
+}
+
+case_dup_id() {
+  local f="$tmp/dup.sprint.json"
+  cat > "$f" <<'JSON'
+{"id":"s_d2e3f4a5","name":"d","goal":"g","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_dup","title":"a","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j"},
+ {"id":"t_dup","title":"b","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  bad_check "$f" 't_dup'
+}
+
+case_rank_clamp() {
+  local r="$tmp/rank.sprint.json" out rc prios
+  cat > "$r" <<'JSON'
+{"id":"s_e4f5a6b7","name":"r","goal":"g","target":"devin","created":1,"lead":"lead",
+ "quests":[
+ {"id":"t_r0","title":"r0","priority":"P1","priority_rank":0,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"},
+ {"id":"t_r9","title":"r9","priority":"P1","priority_rank":9,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"},
+ {"id":"t_ra","title":"ra","priority":"P3","priority_rank":"abc","workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"},
+ {"id":"t_rm","title":"rm","priority":"P2","workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  export STUB_HERMES="$tmp/hermes.log"; rm -f "$STUB_HERMES"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" sprint-file "$r" 2>"$tmp/err"); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$(cat "$tmp/err")"; return 1; }
+  prios=$(awk '$0 == "arg=--priority" { getline; sub(/^arg=/, ""); print }' "$STUB_HERMES")
+  [ "$prios" = "1
+1
+2
+3" ] || { printf '  priorities wrong: %s\n' "$prios"; return 1; }
+  return 0
+}
+
+case_tmp_safe() {
+  local packs="$HOME/.local/state/nexuslink/packs" evil="$tmp/evil" out rc leftovers
+  rm -rf "$packs"; mkdir -p "$packs"
+  printf 'EVIL\n' > "$evil"
+  ln -s "$evil" "$packs/sentinel"
+  out=$("$jp" sprint-write "$sprint" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$out"; return 1; }
+  { [ -L "$packs/sentinel" ] && [ "$(cat "$evil")" = "EVIL" ]; } \
+    || { printf '  temp handling touched the planted symlink\n'; return 1; }
+  leftovers=$(find "$packs" -type f -name '*.tmp.*')
+  [ -z "$leftovers" ] || { printf '  temp left: %s\n' "$leftovers"; return 1; }
+  [ -s "$pack" ] || { printf '  pack missing\n'; return 1; }
+  return 0
+}
+
 check "build: title, workspace, branch, acceptance, commits, under 1200 words" case_build
 check "build: missing job json exits 2 with one line" case_missing_job
 check "open: fresh gaming flag exits 3 and names the class" case_game_fresh
@@ -552,6 +752,18 @@ check "sprint-file: one kanban create per quest, argv form, priorities mapped" c
 check "sprint-file: missing hermes exits 5, no calls" case_sprint_file_nohermes
 check "sprint-open: fresh gaming flag exits 3, nothing launched, no pack" case_sprint_game_fresh
 check "sprint-open: 400 s old flag does not refuse" case_sprint_game_stale
+check "build: hostile ts runs no command, canary absent" case_canary_build
+check "sprint: hostile ts runs no command, canary absent" case_canary_sprint
+check "sprint-write: hostile ts runs no command, canary absent" case_canary_write
+check "sprint-file: title, name and jobPath take the scrub pass" case_sprint_file_scrub
+check "sprint: acceptance header line caps at 6000 with the pointer" case_accept_cap
+check "sprint-copy: index caps at 40 lines of 160 chars, clipping stated" case_index_cap
+check "sprint: flag-shaped lead exits 2 naming lead, hermes never runs" case_bad_lead
+check "sprint: colon secrets and short keys redact, sk-learn survives" case_scrub_wide
+check "sprint: raw tab or newline in a string exits 2 naming the field" case_ctrl_reject
+check "sprint: duplicate quest id exits 2 naming the id" case_dup_id
+check "sprint-file: priority_rank 0, 9, abc and missing clamp to 1..4" case_rank_clamp
+check "sprint-write: mktemp temp, planted symlink untouched, no residue" case_tmp_safe
 
 printf '%s: %s ok, %s failed\n' "$([ "$bad" -eq 0 ] && printf PASS || printf FAIL)" "$pass" "$bad"
 [ "$bad" -eq 0 ] || exit 1
