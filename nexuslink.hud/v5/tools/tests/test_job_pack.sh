@@ -66,7 +66,9 @@ SH
 
 # hermes stub: STUB_ARGV gets the devin-style argv+cwd record (for
 # `hermes chat` launches); STUB_HERMES gets a running kanban call log and the
-# stub prints a card id the way `hermes kanban create` prints the new card id.
+# stub prints a "Created <id>  (<status>, assignee=<x>)" line the way the real
+# `hermes kanban create` does, so sprint-file stdout is per-card lines then
+# the count - the shape the deck reads the LAST line of.
 # The real CLI takes the title positionally: the stub rejects a --title argv
 # with exit 1 and a usage line the same way, so a regression cannot pass
 # silently. --body-file contents land in the log as body= lines, and
@@ -100,7 +102,7 @@ if [ -n "${STUB_HERMES:-}" ]; then
     printf 'hermes: error: board write refused (stub)\n' >&2
     exit 1
   fi
-  printf 'k_card_%s\n' "${n:-0}"
+  printf 'Created k_card_%s  (todo, assignee=default)\n' "${n:-0}"
 fi
 SH
 chmod +x "$tmp/bin/devin" "$tmp/bin/wl-copy" "$tmp/bin/hermes"
@@ -805,11 +807,16 @@ case_file_title_rejected() {
 # A failed create stops the run: no retry, the rest of the sprint is not
 # attempted, the count line says what the board really got, exit 5.
 case_file_partial() {
-  local out rc err last
+  local out rc err first last
   export STUB_HERMES="$tmp/hermes.log"; rm -f "$STUB_HERMES"
   out=$(PATH="$tmp/bin:$PATH" STUB_FAIL_AT=2 "$jp" sprint-file "$sprint" 2>"$tmp/err"); rc=$?
   err=$(cat "$tmp/err")
   [ "$rc" -eq 5 ] || { printf '  exit %s, wanted 5: %s\n' "$rc" "$err"; return 1; }
+  # the real shape, mirrored from the QML suite: a per-card Created line
+  # precedes the count, so a first-line read shows the card, never the count
+  first=$(printf '%s\n' "$out" | head -n 1)
+  [ "$first" = "Created k_card_1  (todo, assignee=default)" ] \
+    || { printf '  first line: %s\n' "$first"; return 1; }
   last=$(printf '%s\n' "$out" | tail -n 1)
   [ "$last" = "created 1 of 3 cards" ] || { printf '  last line: %s\n' "$last"; return 1; }
   case $err in *'kanban create failed for t_q2bbbb'*) ;; *)

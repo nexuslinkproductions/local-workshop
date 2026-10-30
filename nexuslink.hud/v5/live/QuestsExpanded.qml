@@ -351,7 +351,15 @@ Item {
                                  root.sheetTarget, ids)
         root.ticks = ({})
         root.tickAnchor = -1
+        root.closeSheet()
+    }
+    // The one way out of the sheet: save, the two CANCEL taps and Escape all
+    // land here, so a closing path cannot drop the focus hand-off - the name
+    // field owned it while the sheet was up and the panel takes it back the
+    // same way onDetailOpenChanged does for the detail face.
+    function closeSheet() {
         root.sheetOpen = false
+        root.forceActiveFocus()
     }
 
     // ---- the sprint detail and the package verbs ---------------------------
@@ -413,6 +421,26 @@ Item {
             "quests": qs
         })
     }
+    // The one line a tool answer is judged by. sprint-copy, sprint-open and
+    // the writer answer with one sentence, so their first line is the answer.
+    // sprint-file is different on purpose: hermes kanban create prints one
+    // "Created <id>  (<status>, assignee=<x>)" line per card and job-pack
+    // prints its "created n of m cards" summary LAST, so on a hold that files
+    // part of the queue the first line is a card line and the count - the
+    // line that says the run stopped - never reaches the deck. That verb
+    // therefore takes the last non-empty line, skipping trailing whitespace
+    // and blank lines.
+    function verbLine(verb, out) {
+        var lines = root.str(out).split("\n")
+        if (verb !== "sprint-file")
+            return lines[0]
+        for (var i = lines.length - 1; i >= 0; i--) {
+            var t = lines[i].trim()
+            if (t !== "")
+                return t
+        }
+        return ""
+    }
     // verb is sprint-copy | sprint-open | sprint-file; target only for open.
     function sprintCall(verb) {
         var s = root.sprintDetail
@@ -450,13 +478,13 @@ Item {
         var fire = function (wcode, wtext) {
             if (wcode !== undefined && wcode !== null && wcode !== 0) {
                 root.detailBusy = false
-                var wline = root.str(wtext).split("\n")[0]
+                var wline = root.verbLine(verb, wtext)
                 root.detailReason = wline !== "" ? wline : ("sprint write exited " + wcode)
                 return
             }
             root.runner(argv, function (code, out) {
                 root.detailBusy = false
-                var line = root.str(out).split("\n")[0]
+                var line = root.verbLine(verb, out)
                 if (code === 0) {
                     root.detailReason = ""
                     root.detailConfirm = line !== "" ? line : "done"
@@ -614,7 +642,7 @@ Item {
         // Escape unwinds one layer at a time: the sheet first, then the
         // sprint detail, the job detail, the filter row, the popup last.
         if (root.sheetOpen) {
-            root.sheetOpen = false
+            root.closeSheet()
             return
         }
         if (root.sprintDetail !== null) {
@@ -1041,7 +1069,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -8
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.sheetOpen = false
+                onClicked: root.closeSheet()
             }
         }
 
@@ -1279,7 +1307,7 @@ Item {
                     anchors.fill: parent
                     anchors.margins: -8
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.sheetOpen = false
+                    onClicked: root.closeSheet()
                 }
             }
         }

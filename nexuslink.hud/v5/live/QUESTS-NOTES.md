@@ -714,3 +714,9 @@ clock's dot line).
 - A Linux install is not done (Marcel was gaming); the Linux worker's run of
   these suites is still owed, in particular `audit.sh` in its native form and
   the seam on a real compositor.
+
+## QUESTS-OPS R-LAST
+
+`sprint-file` shows the last non-empty line of the tool output (the count
+line; the other verbs keep the first line), and every bundle-sheet closing
+hands the focus back to the panel through `closeSheet()`.

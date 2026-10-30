@@ -53,12 +53,15 @@ import "../live"
 //       literal, and the text handed over parses as the expanded sprint
 //   19. fileAsMacCards is a real document field: defaults off, loads only a
 //       boolean, round trips through toJson, and the gate follows it
-//   20. sprint-file prints the tool's own line: "created 0 of 3 cards" in
-//       the amber reason slot on exit 5, "created 3 of 3 cards" as the
-//       confirmation on exit 0
+//   20. sprint-file prints the tool's count line: real stdout puts one
+//       "Created <id>" line per card BEFORE "created n of m cards", so the
+//       amber reason slot shows "created 1 of 3 cards" on exit 5 and the
+//       confirmation "created 3 of 3 cards" on exit 0
 //   21. closing the detail hands the focus back to the list
 //   22. a "__proto__" quest id loads as no entry: the default stands
 //   23. a remembered category that empties out leaves the tab cursor on All
+//   24. closing the bundle sheet, by save and by cancel, hands the focus
+//       back to the panel the same way the detail close does
 //
 // Run: tools/mac/run-qml-tests.sh tst_quests_ops
 TestCase {
@@ -797,8 +800,10 @@ TestCase {
         compare(cards.enabledFlag, false)
     }
 
-    // WIRE 4: sprint-file shows the tool's own count line; the exit code
-    // decides the colour, not the presence of a line.
+    // WIRE 4: sprint-file shows the tool's count line; the exit code
+    // decides the colour, not the presence of a line. The fed stdout is the
+    // real shape - one "Created <id>" line per filed card, the count last -
+    // because a first-line read shows a card id and never the count.
     function test_20_sprint_file_prints_the_tool_line() {
         tickAt(0)
         tickAt(1)
@@ -808,16 +813,20 @@ TestCase {
 
         panel.runner = function (argv, cb) {
             runLog.argvCalls.push(argv)
-            cb(5, "created 0 of 3 cards\n")
+            cb(5, "Created k_card_1  (todo, assignee=default)\n"
+                + "created 1 of 3 cards\n")
         }
         verify(panel.sprintCall("sprint-file") === true)
-        compare(panel.detailReason, "created 0 of 3 cards",
-                "a failed file prints the tool line in the amber slot")
+        compare(panel.detailReason, "created 1 of 3 cards",
+                "a stopped run shows the count, not the first card line")
         compare(panel.detailConfirm, "", "no false confirmation")
 
         panel.runner = function (argv, cb) {
             runLog.argvCalls.push(argv)
-            cb(0, "created 3 of 3 cards\n")
+            cb(0, "Created k_card_1  (todo, assignee=default)\n"
+                + "Created k_card_2  (todo, assignee=default)\n"
+                + "Created k_card_3  (todo, assignee=default)\n"
+                + "created 3 of 3 cards\n")
         }
         panel.sprintCall("sprint-file")
         compare(panel.detailReason, "")
@@ -876,6 +885,35 @@ TestCase {
         panel.navKey(Qt.Key_Right)
         compare(panel.effectiveFilter, "NLOS",
                 "Right moves off All, the first live tab")
+    }
+
+    // WIRE 8: the bundle sheet hands the name field the focus while it is
+    // up; save and cancel both close through closeSheet, which has to hand
+    // it back to the panel or the list's keys are dead until a click - the
+    // detail close's sibling path (WIRE 5 above).
+    function test_24_sheet_close_hands_the_focus_back() {
+        win.requestActivate()
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        verify(panel.sheetOpen, "the sheet is up")
+        panel.saveSprint()
+        verify(!panel.sheetOpen, "save closes the sheet")
+        // Focus lands through the delivery queue, not synchronously.
+        tryCompare(panel, "activeFocus", true, 500)
+        verify(win.activeFocusItem === panel,
+               "the panel owns the keys again after the save")
+
+        // The save hid the two members under the sprint row at index 0, so
+        // the second bundle is ticked off the first quest row at index 1.
+        tickAt(1)
+        panel.openBundleSheet()
+        verify(panel.sheetOpen, "the sheet is up again")
+        panel.back()       // the Escape path
+        verify(!panel.sheetOpen, "cancel closes the sheet")
+        tryCompare(panel, "activeFocus", true, 500)
+        verify(win.activeFocusItem === panel,
+               "the panel owns the keys again after the cancel")
     }
 
     function collectPriTags(node, out) {
