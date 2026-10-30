@@ -199,6 +199,16 @@ Item {
     // origin, so without this every resume jumps t by the paused span.
     function restartTick() { ticker.t0 = Date.now() - root.tick * 1000 }
 
+    // ---- popup centring ----------------------------------------------------
+    // ONE rule for every expanded panel (QUESTS-OPS, Marcel: "the positioning
+    // should be centered"). The three list popups used to sit at hand-placed
+    // points (60,190 and 160,300); mac/storage were already centred by hand as
+    // 1280 - 550 / 720 - 380. Bind each Loader's x/y to its own width/height:
+    // a Loader takes the loaded item's size, so the panel stays centred while
+    // the quests list-to-detail height morph runs.
+    function centreX(w) { return Math.round((root.width - w) / 2) }
+    function centreY(h) { return Math.round((root.height - h) / 2) }
+
     onHostVisibleChanged: {
         if (root.hostVisible) {
             root.restartTick()
@@ -561,8 +571,8 @@ Item {
         objectName: "crewPanel"
         // Crew v3 list: 860 wide (Marcel's ruling, size stays as is), height
         // follows the rows and grows to the detail when a row opens.
-        x: 60
-        y: 190
+        x: root.centreX(width)
+        y: root.centreY(height)
         active: root.view === "crew" || opacity > 0.01
         opacity: root.view === "crew" ? 1 : 0
         // expand: 0.96 -> 1.045 (200 ms) -> 1.0 (120 ms), 320 ms total. Close:
@@ -641,8 +651,8 @@ Item {
     Loader {
         id: agentsPanel
         objectName: "agentsPanel"
-        x: 160
-        y: 300
+        x: root.centreX(width)
+        y: root.centreY(height)
         active: root.view === "agents" || opacity > 0.01
         opacity: root.view === "agents" ? 1 : 0
         scale: root.view === "agents" ? 1 : 0.96
@@ -683,8 +693,8 @@ Item {
     Loader {
         id: questsPanel
         objectName: "questsPanel"
-        x: 160
-        y: 300
+        x: root.centreX(width)
+        y: root.centreY(height)
         active: root.view === "quests" || opacity > 0.01
         opacity: root.view === "quests" ? 1 : 0
         scale: root.view === "quests" ? 1 : 0.96
@@ -723,8 +733,10 @@ Item {
     // OutBack overshoot 1.22 is about 5.5 percent, return InOutQuad without overshoot).
     Loader {
         id: macPanel
-        x: 1280 - 550
-        y: 720 - 380
+        // 1280 - 550 / 720 - 380 was this same rule written out; the numbers
+        // are identical (730 / 340), so the panel does not move
+        x: root.centreX(width)
+        y: root.centreY(height)
         width: 1100
         height: 760
         active: root.view === "mac" || opacity > 0.01
@@ -752,8 +764,8 @@ Item {
 
     Loader {
         id: storagePanel
-        x: 1280 - 550
-        y: 720 - 380
+        x: root.centreX(width)
+        y: root.centreY(height)
         width: 1100
         height: 760
         active: root.view === "storage" || opacity > 0.01

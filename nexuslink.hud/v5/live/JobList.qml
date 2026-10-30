@@ -24,6 +24,17 @@ import "../kit"
 // `rows` alone; the caller decides the height (implicitHeight follows the row
 // count). Nothing here reads the wall clock, so a stale feed cannot make the
 // list redraw by itself.
+//
+// QUESTS-OPS: the quests popup used to clip the pool itself (a maxRows slice
+// plus a "+N more open" line) because the list had no scrolling anywhere, so
+// every row past the slice was unreachable. The list now wraps its rows in
+// one Flickable: `scrollable` + `viewportH` turn that mode on, and off (the
+// default) it is the same Repeater over `rows` it always was, so the Crew and
+// Agents callers move nothing. While scrollable, `selectedIndex` marks the
+// row the keys are on (title in Tokens.white plus a full width rule under it,
+// never a dot), `ensureVisible` keeps it inside the viewport, and a 3 px bar
+// inside rightPad shows the viewport's share of the content while the content
+// does not fit.
 Item {
     id: root
 
@@ -44,6 +55,16 @@ Item {
     // id -> tracked. The list never reads the config itself: the caller owns it.
     property var trackedIds: ({})
 
+    // ---- scroll mode (quests; off everywhere else) -----------------------
+    // scrollable + viewportH > 0 caps the item at the viewport and lets the
+    // Flickable carry the rest; viewportH = 0 follows the rows, which is the
+    // old behaviour down to the same implicitHeight.
+    property bool scrollable: false
+    property int viewportH: 0
+    // The row the keys are on. -1 is "no row", also the honest state for the
+    // callers that never navigate (crew, agents).
+    property int selectedIndex: -1
+
     signal rowActivated(var row)
     signal trackToggled(var row)
 
@@ -58,8 +79,76 @@ Item {
         return map[key] !== false
     }
 
+    readonly property int contentH: Math.max(1, root.count) * root.rowHeight
+    // The visible window: capped at viewportH when the caller set one, else the
+    // full content. The item's own height follows this.
+    readonly property int viewH: root.viewportH > 0
+        ? Math.min(root.viewportH, root.contentH) : root.contentH
+    readonly property real scrollMax: Math.max(0, root.contentH - root.height)
+    readonly property bool overflow: root.scrollable && root.scrollMax > 0
+    readonly property var selectedRow: (root.selectedIndex >= 0
+        && root.selectedIndex < root.count) ? root.rows[root.selectedIndex] : null
+    // The moving thumb: as tall as the viewport's share of the content, and at
+    // the bottom of the track when the scroll is at the bottom. Same formula
+    // the crew popup's 2 px indicator uses, at the 3 px the card asks for.
+    readonly property real barH: root.contentH > 0
+        ? Math.max(24, root.height * root.height / root.contentH) : 0
+    readonly property real barY: root.scrollMax > 0
+        ? (root.height - root.barH) * (flick.contentY / root.scrollMax) : 0
+    readonly property alias scroller: flick
+    readonly property alias scrollBarItem: scrollBar
+
     implicitWidth: 300
-    implicitHeight: Math.max(1, root.count) * root.rowHeight
+    implicitHeight: root.viewH
+
+    // ---- selection -------------------------------------------------------
+    // ensureVisible clamps contentY so the whole selected row sits inside the
+    // window; it never scrolls past either end, so the first and last rows are
+    // reachable without a peek beyond the content.
+    function ensureVisible(index) {
+        if (index < 0 || index >= root.count)
+            return
+        var top = index * root.rowHeight
+        var bottom = top + root.rowHeight
+        var y = flick.contentY
+        if (top < y)
+            y = top
+        else if (bottom > y + root.height)
+            y = bottom - root.height
+        flick.contentY = Math.max(0, Math.min(root.scrollMax, y))
+    }
+    function setSelection(i) {
+        if (i < 0 || root.count === 0) {
+            root.selectedIndex = -1
+            return
+        }
+        root.selectedIndex = Math.min(root.count - 1, i)
+        root.ensureVisible(root.selectedIndex)
+    }
+    function moveSelection(delta) {
+        if (root.count === 0)
+            return
+        root.setSelection(root.selectedIndex < 0
+            ? (delta > 0 ? 0 : root.count - 1) : root.selectedIndex + delta)
+    }
+    function pageSelection(dir) {
+        root.moveSelection(dir * Math.max(1, Math.floor(root.height / root.rowHeight)))
+    }
+    function firstRow() {
+        root.setSelection(0)
+    }
+    function lastRow() {
+        root.setSelection(root.count - 1)
+    }
+    // A shorter list can leave the selection and the scroll offset past the
+    // end; pull both back inside. Guarded like CrewExpanded: handlers can fire
+    // while the Flickable is still being constructed.
+    onCountChanged: {
+        if (root.selectedIndex >= root.count)
+            root.setSelection(root.count - 1)
+        if (flick && flick.contentY > root.scrollMax)
+            flick.contentY = Math.max(0, root.scrollMax)
+    }
 
     // ---- adapter ---------------------------------------------------------
     // One place that knows both feed shapes. Pure: same input, same output, no
@@ -155,123 +244,158 @@ Item {
     }
 
     // ---- rows ------------------------------------------------------------
-    Repeater {
-        model: root.rows
+    // The rows always paint inside the Flickable: with scrollable off it is
+    // interactive:false and exactly the content height, so the delegate sees
+    // the same coordinates it had on the bare Item.
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: root.contentH
+        flickableDirection: Flickable.VerticalFlick
+        interactive: root.scrollable && root.overflow
+        boundsBehavior: Flickable.StopAtBounds
+        clip: root.scrollable
 
-        delegate: Item {
-            id: row
-            required property var modelData
-            required property int index
-            width: root.width
-            height: root.rowHeight
-            y: row.index * root.rowHeight
+        Repeater {
+            model: root.rows
 
-            Rectangle {
-                x: root.leftPad
-                y: 9
-                width: root.railWidth
-                height: row.height - 18
-                color: root.stateColours[row.modelData.state] || Tokens.textDim
-                opacity: row.modelData.state === "idle" ? 0.6 : 1
-            }
-
-            Text {
-                id: nameText
-                x: root.leftPad + 20
-                y: 6
-                visible: root.isBotList && row.modelData.name !== ""
-                width: root.nameWidth - 20
-                text: root.str(row.modelData.name)
-                color: Tokens.ink
-                elide: Text.ElideRight
-                font.family: Tokens.fontFamily
-                font.pixelSize: 18
-                font.weight: Tokens.weightMedium
-            }
-
-            Text {
-                id: titleText
-                x: root.isBotList && row.modelData.name !== ""
-                   ? root.leftPad + root.nameWidth + 10 : root.leftPad + 20
-                y: 6
-                width: row.width - x - root.rightPad - 64 - root.trackW
-                text: root.str(row.modelData.title)
-                color: Tokens.ink
-                elide: Text.ElideRight
-                font.family: Tokens.fontFamily
-                font.pixelSize: 18
-                font.weight: Tokens.weightRegular
-            }
-
-            Text {
-                id: ageText
-                y: 7
-                x: row.width - root.rightPad - width - root.trackW
-                text: root.str(row.modelData.age)
-                color: Tokens.textDim
-                font.family: Tokens.fontFamily
-                font.pixelSize: 16
-                font.weight: Tokens.weightRegular
-            }
-
-            Text {
-                id: metaText
-                x: titleText.x
-                y: 29
-                visible: row.modelData.meta !== ""
-                width: Math.max(0, row.width - x - root.rightPad - 8)
-                text: root.str(row.modelData.meta)
-                color: row.modelData.state === "blocked" ? Tokens.amber : Tokens.textDim
-                elide: Text.ElideRight
-                font.family: Tokens.fontFamily
-                font.pixelSize: 16
-                font.weight: Tokens.weightRegular
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.rowActivated(row.modelData)
-            }
-
-            // The pin: a small square, filled when the card is in the rotation,
-            // an outline when it is not. Declared above the row's own MouseArea
-            // in paint order, so a press here toggles and does not open the row.
-            Item {
-                visible: root.showTrack
-                x: row.width - root.rightPad - 14
-                y: row.height / 2 - 7
-                width: 14
-                height: 14
-
-                readonly property bool on: root.tracked(row.modelData.key)
+            delegate: Item {
+                id: row
+                objectName: "jobRow"
+                required property var modelData
+                required property int index
+                readonly property bool selected: root.selectedIndex === row.index
+                width: root.width
+                height: root.rowHeight
+                y: row.index * root.rowHeight
 
                 Rectangle {
-                    anchors.fill: parent
-                    radius: 0
-                    color: parent.on ? Tokens.acid : "transparent"
-                    border.color: parent.on ? Tokens.acid : Tokens.textDim
-                    border.width: 1
-                    opacity: parent.on ? 0.9 : 0.55
+                    x: root.leftPad
+                    y: 9
+                    width: root.railWidth
+                    height: row.height - 18
+                    color: root.stateColours[row.modelData.state] || Tokens.textDim
+                    opacity: row.modelData.state === "idle" ? 0.6 : 1
                 }
+
+                Text {
+                    id: nameText
+                    x: root.leftPad + 20
+                    y: 6
+                    visible: root.isBotList && row.modelData.name !== ""
+                    width: root.nameWidth - 20
+                    text: root.str(row.modelData.name)
+                    color: Tokens.ink
+                    elide: Text.ElideRight
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 18
+                    font.weight: Tokens.weightMedium
+                }
+
+                Text {
+                    id: titleText
+                    x: root.isBotList && row.modelData.name !== ""
+                       ? root.leftPad + root.nameWidth + 10 : root.leftPad + 20
+                    y: 6
+                    width: row.width - x - root.rightPad - 64 - root.trackW
+                    text: root.str(row.modelData.title)
+                    // the marker is the title stepping from ink to white plus the
+                    // full width rule below; the state rail never joins in
+                    color: row.selected ? Tokens.white : Tokens.ink
+                    elide: Text.ElideRight
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 18
+                    font.weight: Tokens.weightRegular
+                }
+
+                Text {
+                    id: ageText
+                    y: 7
+                    x: row.width - root.rightPad - width - root.trackW
+                    text: root.str(row.modelData.age)
+                    color: Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
+                }
+
+                Text {
+                    id: metaText
+                    x: titleText.x
+                    y: 29
+                    visible: row.modelData.meta !== ""
+                    width: Math.max(0, row.width - x - root.rightPad - 8)
+                    text: root.str(row.modelData.meta)
+                    color: row.modelData.state === "blocked" ? Tokens.amber : Tokens.textDim
+                    elide: Text.ElideRight
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
+                }
+
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: -6
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.trackToggled(row.modelData)
+                    onClicked: root.rowActivated(row.modelData)
+                }
+
+                // The pin: a small square, filled when the card is in the rotation,
+                // an outline when it is not. Declared above the row's own MouseArea
+                // in paint order, so a press here toggles and does not open the row.
+                Item {
+                    visible: root.showTrack
+                    x: row.width - root.rightPad - 14
+                    y: row.height / 2 - 7
+                    width: 14
+                    height: 14
+
+                    readonly property bool on: root.tracked(row.modelData.key)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 0
+                        color: parent.on ? Tokens.acid : "transparent"
+                        border.color: parent.on ? Tokens.acid : Tokens.textDim
+                        border.width: 1
+                        opacity: parent.on ? 0.9 : 0.55
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.trackToggled(row.modelData)
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Tokens.white
+                    // every row keeps the 6 percent hairline; the selected row's
+                    // rule steps up instead of a dot or a second shape
+                    opacity: row.selected ? 0.6 : 0.06
                 }
             }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Tokens.white
-                opacity: 0.06
-            }
         }
+    }
+
+    // ---- the bar ---------------------------------------------------------
+    // 3 px, flush on the right edge inside rightPad, as tall as the viewport's
+    // share of the content, and only there while the content does not fit.
+    Rectangle {
+        id: scrollBar
+        objectName: "scrollBar"
+        x: root.width - width
+        y: root.barY
+        width: 3
+        height: root.barH
+        color: Tokens.white
+        opacity: 0.35
+        visible: root.overflow
     }
 }

@@ -16,6 +16,15 @@ import "../kit"
 // answer is written to ~/.config/nexuslink/quests.json through QuestsConfig
 // (the deck injects the object; this file never touches the disk).
 //
+// QUESTS-OPS (Marcel, live af5b9b2): "i cant scroll through the quests". The
+// list used to be clipped to maxRows 9 with the remainder only counted in a
+// "+N more open" line, and there was no Flickable anywhere, so rows past the
+// ninth were unreachable. Now every row goes to JobList, the list scrolls
+// inside a 7-row viewport, and the LIST state of the panel is capped at the
+// same 560 px ceiling the crew popup holds: 150 + 7 * 52 + 44 = 558. Up/Down,
+// PageUp/PageDown, Home/End and Enter drive the selection through navKey;
+// Space stays unbound for the part B multi select.
+//
 // Data: `jobs` is the jobs feed (feeds/jobs.sh --host both). Order is the
 // feed's: running, then blocked, then waiting, newest first inside a group.
 // No Timer, no animation at rest.
@@ -39,7 +48,11 @@ Item {
     readonly property int listTop: 150
     readonly property int footerH: 44
     readonly property int detailH: 720
-    readonly property int maxRows: 9
+    // the crew popup's ceiling for the LIST state; the viewport is the whole
+    // rows that fit inside it, floor((560 - 150 - 44) / 52) = 7 rows = 364 px
+    readonly property int maxPanelH: 560
+    readonly property int viewH: Math.floor(
+        (root.maxPanelH - root.listTop - root.footerH) / root.rowH) * root.rowH
 
     implicitWidth: root.panelW
     width: root.panelW
@@ -113,15 +126,12 @@ Item {
         return out
     }
     readonly property int total: root.rowsAll.length
-    readonly property var rows: {
-        var out = []
-        for (var i = 0; i < Math.min(root.total, root.maxRows); i++)
-            out.push(root.rowsAll[i])
-        return out
-    }
-    readonly property int listHeight: Math.max(1, root.rows.length) * root.rowH
-    readonly property string moreLine: root.total > root.rows.length
-        ? "+" + (root.total - root.rows.length) + " more open" : ""
+    // every row, in the caller's order; the viewport and the scroll carry the
+    // rest, so nothing is cut here any more
+    readonly property var rows: root.rowsAll
+    readonly property int contentH: Math.max(1, root.rows.length) * root.rowH
+    readonly property int listHeight: Math.min(root.viewH, root.contentH)
+    readonly property string countLine: root.total + " open"
     readonly property int trackedCount: {
         var n = 0
         for (var i = 0; i < root.rowsAll.length; i++)
@@ -141,6 +151,8 @@ Item {
             return
         root.selectedJob = row.job
         root.detailOpen = true
+        // opening a row resets the keys to the top of the list
+        list.setSelection(0)
     }
     function back() {
         if (root.detailOpen) {
@@ -159,7 +171,11 @@ Item {
         if (!root.detailOpen)
             root.settleHeight()
     }
-    Component.onCompleted: root.settleHeight()
+    Component.onCompleted: {
+        root.settleHeight()
+        // the popup opens with the keys already on the first row
+        list.setSelection(0)
+    }
 
     Behavior on panelH {
         enabled: !root.instant
@@ -172,6 +188,41 @@ Item {
 
     focus: true
     Keys.onEscapePressed: root.back()
+    // One dispatch for every nav key; the suite drives the same function
+    // because the offscreen platform never grants active focus (the panel is
+    // what owns focus on the live deck, so the keys land here). Space is not
+    // bound: it belongs to the part B multi select.
+    function navKey(k) {
+        switch (k) {
+        case Qt.Key_Up:
+            list.moveSelection(-1)
+            return true
+        case Qt.Key_Down:
+            list.moveSelection(1)
+            return true
+        case Qt.Key_PageUp:
+            list.pageSelection(-1)
+            return true
+        case Qt.Key_PageDown:
+            list.pageSelection(1)
+            return true
+        case Qt.Key_Home:
+            list.firstRow()
+            return true
+        case Qt.Key_End:
+            list.lastRow()
+            return true
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+            root.openJob(list.selectedRow)
+            return true
+        }
+        return false
+    }
+    Keys.onPressed: event => {
+        if (root.navKey(event.key))
+            event.accepted = true
+    }
 
     // The sheet: opaque base under every child, same contract as the crew and
     // agents panels. Without it the deck behind the popup shows through.
@@ -260,9 +311,13 @@ Item {
         showTrack: true
         trackedIds: root.trackedIds
         rows: root.rows
+        scrollable: true
+        viewportH: root.viewH
         onRowActivated: r => root.openJob(r)
         onTrackToggled: r => root.toggleTrack(r)
     }
+    // the suite reads the list through the panel
+    readonly property alias jobList: list
 
     // ---- footer ----------------------------------------------------------
     Item {
@@ -282,7 +337,7 @@ Item {
         Text {
             x: root.gut
             y: 14
-            text: root.moreLine !== "" ? root.moreLine : (root.total + " open")
+            text: root.countLine
             color: Tokens.textDim
             font.family: Tokens.fontFamily
             font.pixelSize: 16
