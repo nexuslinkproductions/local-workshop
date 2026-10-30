@@ -9,7 +9,7 @@
 #   job-pack sprint SPRINTJSON           sprint package on stdout (validated)
 #   job-pack sprint-write SPRINTJSON     write packs/<sprint id>.md
 #   job-pack sprint-copy SPRINTJSON      write, then clipboard (index if huge)
-#   job-pack sprint-open devin|hermes SPRINTJSON   game guard, write, launch
+#   job-pack sprint-open devin|hermes|hermes-mac SPRINTJSON   game guard, write, launch
 #   job-pack sprint-file SPRINTJSON      one kanban card per quest, argv only
 #   job-pack --self-check                run tools/tests/test_job_pack.sh
 #
@@ -65,7 +65,7 @@ q_n=0
 SPRINT_FLAT=""
 
 usage() {
-  printf 'job-pack: usage: job-pack build|copy JOBJSON | open devin|hermes JOBJSON | sprint|sprint-write|sprint-copy SPRINTJSON | sprint-open devin|hermes SPRINTJSON | sprint-file SPRINTJSON | --self-check\n' >&2
+  printf 'job-pack: usage: job-pack build|copy JOBJSON | open devin|hermes JOBJSON | sprint|sprint-write|sprint-copy SPRINTJSON | sprint-open devin|hermes|hermes-mac SPRINTJSON | sprint-file SPRINTJSON | --self-check\n' >&2
   exit 2
 }
 
@@ -355,7 +355,9 @@ launch() {
       command -v devin >/dev/null 2>&1 || die 5 "devin not on PATH"
       # Detached on purpose: the launcher must return to the HUD immediately.
       ( cd "$ws" && nohup devin --prompt-file "$pack" -p >/dev/null 2>&1 & ) ;;
-    hermes)
+    hermes|hermes-mac)
+      # hermes-mac is the Mac deck's hermes: same binary, same flags, the
+      # Darwin gate lives in the sprint-open case branch.
       bin=hermes
       command -v hermes >/dev/null 2>&1 || die 5 "hermes not on PATH"
       ( cd "$ws" && nohup hermes chat --query-file "$pack" >/dev/null 2>&1 & ) ;;
@@ -637,7 +639,13 @@ case $cmd in
     fi ;;
   sprint-open)
     [ $# -eq 3 ] || usage
-    case ${2:-} in devin|hermes) ;; *) usage ;; esac
+    case ${2:-} in devin|hermes) ;; hermes-mac)
+      # The Mac-only hermes is a different board; off Darwin the launch is
+      # refused before anything is written, the same rule the missing
+      # workspace check follows below.
+      [ "$(uname -s)" = "Darwin" ] \
+        || die 5 "hermes-mac target needs this deck to run on the Mac" ;; *)
+      usage ;; esac
     load_sprint "$3"
     game_guard
     # The workspace check runs before the write: a sprint that cannot launch

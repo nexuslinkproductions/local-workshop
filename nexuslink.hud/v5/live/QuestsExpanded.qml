@@ -118,6 +118,12 @@ Item {
             var j = src[i]
             if (!j || typeof j !== "object" || root.str(j.title) === "")
                 continue
+            // a bundled quest reads through its sprint, never as a row of its
+            // own, so the member stays in rowsAll for expansion and leaves the
+            // drawn list
+            if (root.config && root.config.sprintOf
+                    && root.config.sprintOf(j.id) !== "")
+                continue
             // host first, then the one clause that says why, exactly like the
             // Agents popup builds it, so the same card reads the same in both
             var meta = root.str(j.host)
@@ -142,7 +148,39 @@ Item {
         }
         return out
     }
-    readonly property int total: root.rowsAll.length
+    // One row per sprint record, newest first: `SPRINT n quests` for the
+    // title, name and target for the meta, and the dim rail because a bundle
+    // carries no live state of its own.
+    readonly property var sprintRows: {
+        var out = []
+        if (!root.config || !root.config.sprints)
+            return out
+        var ids = []
+        for (var k in root.config.sprints)
+            ids.push(k)
+        ids.sort(function (a, b) {
+            return Number(root.config.sprints[b].created)
+                 - Number(root.config.sprints[a].created)
+        })
+        for (var i = 0; i < ids.length; i++) {
+            var s = root.config.sprints[ids[i]]
+            var n = s.quests instanceof Array ? s.quests.length : 0
+            out.push({
+                "id": "sprint:" + ids[i],
+                "sprintId": ids[i],
+                "isSprint": true,
+                "title": "SPRINT " + n + " quests",
+                "meta": root.str(s.name) + "  " + root.str(s.target),
+                "age": "",
+                "state": "idle",
+                "pri": 3,
+                "category": "",
+                "job": null
+            })
+        }
+        return out
+    }
+    readonly property int total: root.rowsAll.length + root.sprintRows.length
     // the ops order: the same rule the rotation uses, so the card on the deck
     // and the top row here agree on what matters most
     readonly property var rowsSorted: {
@@ -150,10 +188,11 @@ Item {
             return root.config.sortRows(root.rowsAll)
         return root.rowsAll
     }
-    // every row of the picked bucket, or the whole sorted pool on All
+    // every row of the picked bucket, or the whole sorted pool on All; sprint
+    // rows sit on top of the quest rows, first and newest first
     readonly property var rows: {
         if (root.effectiveFilter === "All")
-            return root.rowsSorted
+            return root.sprintRows.concat(root.rowsSorted)
         var out = []
         for (var i = 0; i < root.rowsSorted.length; i++)
             if (root.rowsSorted[i].category === root.effectiveFilter)
@@ -171,6 +210,278 @@ Item {
         return n
     }
     readonly property var trackedIds: root.config ? root.config.tracked : ({})
+
+    // The feed row for a quest id, bundled or not: sprint expansion reads the
+    // members the drawn list hides.
+    function jobFor(id) {
+        var src = root.list()
+        for (var i = 0; i < src.length; i++)
+            if (root.str(src[i] && src[i].id) === id)
+                return src[i]
+        return null
+    }
+
+    // ---- QUESTS-OPS part B2: multi select ---------------------------------
+    // id -> true for the ticked rows. The set is memory only; nothing it does
+    // writes until SAVE SPRINT lands.
+    property var ticks: ({})
+    // The row the last Space press happened on, or where a shift range began.
+    property int tickAnchor: -1
+    readonly property int tickCount: {
+        var n = 0
+        for (var i = 0; i < root.rows.length; i++)
+            if (root.ticks[root.rows[i].id] === true)
+                n++
+        return n
+    }
+    // The ticked rows ordered by list position, not press order: the bundle
+    // order the sheet opens with.
+    function tickedOrdered() {
+        var out = []
+        for (var i = 0; i < root.rows.length; i++) {
+            var r = root.rows[i]
+            if (!r.isSprint && root.ticks[r.id] === true)
+                out.push(r)
+        }
+        return out
+    }
+    function toggleTick() {
+        var row = list.selectedRow
+        if (!row || row.isSprint)
+            return
+        var t = {}
+        for (var k in root.ticks)
+            t[k] = root.ticks[k]
+        if (t[row.id] === true)
+            delete t[row.id]
+        else
+            t[row.id] = true
+        root.ticks = t
+        root.tickAnchor = list.selectedIndex
+    }
+    // Shift+Up / Shift+Down extends a contiguous range from the anchor; the
+    // anchor itself never moves.
+    function extendTicks(dir) {
+        if (root.rows.length === 0)
+            return
+        if (root.tickAnchor < 0 || root.tickAnchor >= root.rows.length)
+            root.tickAnchor = Math.max(0, list.selectedIndex)
+        var ni = Math.max(0, Math.min(root.rows.length - 1,
+                                    list.selectedIndex + dir))
+        list.setSelection(ni)
+        var a = Math.min(root.tickAnchor, ni)
+        var b = Math.max(root.tickAnchor, ni)
+        var t = {}
+        for (var k in root.ticks)
+            t[k] = root.ticks[k]
+        for (var i = a; i <= b; i++)
+            if (!root.rows[i].isSprint)
+                t[root.rows[i].id] = true
+        root.ticks = t
+    }
+
+    // ---- the sprint sheet -------------------------------------------------
+    property bool sheetOpen: false
+    property var sheetOrder: []            // row objects, in bundle order
+    property int sheetSel: 0
+    property string sheetName: ""
+    property string sheetGoal: ""
+    property string sheetTarget: "devin"
+    property string sheetReason: ""
+    property string sheetConfirm: ""
+    // The default name: the active bucket when one is picked, else the most
+    // common category among the ticked quests, else All.
+    function defaultSprintName() {
+        var cat = root.effectiveFilter
+        if (cat === "All") {
+            var counts = ({})
+            var best = ""
+            var bestN = 0
+            var src = root.tickedOrdered()
+            for (var i = 0; i < src.length; i++) {
+                var c = root.str(src[i].category)
+                if (c === "")
+                    continue
+                counts[c] = (counts[c] || 0) + 1
+                if (counts[c] > bestN) {
+                    bestN = counts[c]
+                    best = c
+                }
+            }
+            if (best !== "")
+                cat = best
+        }
+        var d = new Date()
+        var mm = ("0" + (d.getMonth() + 1)).slice(-2)
+        var dd = ("0" + d.getDate()).slice(-2)
+        return "Sprint " + cat + " " + d.getFullYear() + "-" + mm + "-" + dd
+    }
+    function openBundleSheet() {
+        var rows = root.tickedOrdered()
+        if (rows.length === 0)
+            return
+        root.sheetOrder = rows
+        root.sheetSel = 0
+        root.sheetName = root.defaultSprintName()
+        root.sheetGoal = ""
+        root.sheetTarget = "devin"
+        root.sheetReason = ""
+        root.sheetConfirm = ""
+        root.sheetOpen = true
+        nameEdit.forceActiveFocus()
+    }
+    function sheetMove(dir) {
+        var i = root.sheetSel + dir
+        if (i < 0 || i >= root.sheetOrder.length)
+            return
+        var copy = root.sheetOrder.slice()
+        var t = copy[root.sheetSel]
+        copy[root.sheetSel] = copy[i]
+        copy[i] = t
+        root.sheetOrder = copy
+        root.sheetSel = i
+    }
+    function saveSprint() {
+        if (!root.config || !root.config.createSprint || root.sheetOrder.length === 0)
+            return
+        var ids = []
+        for (var i = 0; i < root.sheetOrder.length; i++)
+            ids.push(root.sheetOrder[i].id)
+        root.config.createSprint(root.sheetName, root.sheetGoal,
+                                 root.sheetTarget, ids)
+        root.ticks = ({})
+        root.tickAnchor = -1
+        root.sheetOpen = false
+    }
+
+    // ---- the sprint detail and the package verbs ---------------------------
+    property var sprintDetail: null        // the open sprint record, or null
+    property string detailReason: ""
+    property string detailConfirm: ""
+    property bool detailBusy: false
+    // The same seams JobDetail uses: the argv runner declared at the top of
+    // this file, plus a file writer the deck wires to the shell process; both
+    // are fakes in the test.
+    property var sprintWriter: null        // function(path, text, cb)
+    property string sprintDir: "$HOME/.local/state/nexuslink"
+    function sprintFilePath(sid) {
+        return root.sprintDir + "/sprint-" + sid + ".json"
+    }
+    // The expanded document job-pack validates: the record plus one full feed
+    // row per member, in bundle order. The test asserts each field on the
+    // string, so the shape lives here and nowhere else.
+    function expandSprintJson(sid) {
+        var s = root.config && root.config.sprintInfo
+                ? root.config.sprintInfo(sid) : null
+        if (!s)
+            return ""
+        var qs = []
+        var ids = s.quests instanceof Array ? s.quests : []
+        for (var i = 0; i < ids.length; i++) {
+            var j = root.jobFor(ids[i]) || ({})
+            var rank = root.config.priorityOf ? root.config.priorityOf(ids[i]) : 3
+            qs.push({
+                "id": ids[i],
+                "title": root.str(j.title),
+                "priority": "P" + rank,
+                "priority_rank": rank,
+                "category": root.config.categoryOf
+                            ? root.config.categoryOf(ids[i], j.workspace) : "Other",
+                "workspace": root.str(j.workspace),
+                "branch": root.str(j.branch),
+                "acceptance": root.str(j.acceptance),
+                "jobPath": root.str(j.jobPath),
+                "state": root.str(j.state),
+                "host": root.str(j.host),
+                "age_s": Number(j.age_s) || 0,
+                "next": root.str(j.next),
+                "events": j.events instanceof Array ? j.events : [],
+                "commits": j.commits instanceof Array ? j.commits : [],
+                "files": j.files instanceof Array ? j.files : []
+            })
+        }
+        return JSON.stringify({
+            "id": sid,
+            "name": root.str(s.name),
+            "goal": root.str(s.goal),
+            "target": root.str(s.target),
+            "created": Number(s.created) || 0,
+            "lead": "",
+            "quests": qs
+        })
+    }
+    // verb is sprint-copy | sprint-open | sprint-file; target only for open.
+    function sprintCall(verb) {
+        var s = root.sprintDetail
+        if (!s || root.detailBusy)
+            return false
+        var sid = s.id !== undefined ? s.id : ""
+        if (sid === "")
+            return false
+        var path = root.sprintFilePath(sid)
+        var text = root.expandSprintJson(sid)
+        if (root.runner === null || root.runner === undefined) {
+            root.detailReason = "no command runner wired in this build"
+            return false
+        }
+        var argv = [root.packCommand, verb]
+        if (verb === "sprint-open") {
+            var t = root.str(s.target)
+            argv.push(t === "hermes-mac" ? "hermes-mac"
+                    : (t === "hermes" ? "hermes" : "devin"))
+        }
+        argv.push(path)
+        root.detailReason = ""
+        root.detailConfirm = ""
+        root.detailBusy = true
+        var fire = function () {
+            root.runner(argv, function (code, out) {
+                root.detailBusy = false
+                var line = root.str(out).split("\n")[0]
+                if (code === 0) {
+                    root.detailReason = ""
+                    root.detailConfirm = line !== "" ? line : "done"
+                } else {
+                    root.detailConfirm = ""
+                    root.detailReason = line !== "" ? line : ("job-pack exited " + code)
+                }
+            })
+        }
+        if (root.sprintWriter)
+            root.sprintWriter(path, text, fire)
+        else
+            fire()
+        return true
+    }
+    // The press-and-release seam the MouseArea and the test share: the gate
+    // starts only while the feature flag is on, and a release cancels it.
+    function fileCardsPressed() {
+        if (fileCards.enabledFlag)
+            holdGate.restart()
+    }
+    function fileCardsReleased() {
+        holdGate.stop()
+    }
+    function unbundle() {
+        var s = root.sprintDetail
+        if (!s || !root.config || !root.config.deleteSprint)
+            return
+        root.config.deleteSprint(s.id)
+        root.sprintDetail = null
+    }
+    function openSprint(row) {
+        var s = root.config && root.config.sprintInfo
+                ? root.config.sprintInfo(row.sprintId) : null
+        if (!s)
+            return
+        var copy = {}
+        for (var k in s)
+            copy[k] = s[k]
+        copy["id"] = row.sprintId
+        root.sprintDetail = copy
+        root.detailReason = ""
+        root.detailConfirm = ""
+    }
 
     // ---- the filter row -------------------------------------------------
     // The tabs: All plus every category that actually has a row, in the order
@@ -263,7 +574,13 @@ Item {
         root.config.setTracked(row.id, !root.config.isTracked(row.id))
     }
     function openJob(row) {
-        if (!row || !row.job)
+        if (!row)
+            return
+        if (row.isSprint) {
+            root.openSprint(row)
+            return
+        }
+        if (!row.job)
             return
         root.selectedJob = row.job
         root.detailOpen = true
@@ -271,6 +588,16 @@ Item {
         // row 0 is only the open-time default (Component.onCompleted)
     }
     function back() {
+        // Escape unwinds one layer at a time: the sheet first, then the
+        // sprint detail, the job detail, the filter row, the popup last.
+        if (root.sheetOpen) {
+            root.sheetOpen = false
+            return
+        }
+        if (root.sprintDetail !== null) {
+            root.sprintDetail = null
+            return
+        }
         if (root.detailOpen) {
             root.detailOpen = false
             return
@@ -283,14 +610,22 @@ Item {
         }
         root.closeRequested()
     }
+    readonly property bool tallMode: root.detailOpen || root.sheetOpen
+                                     || root.sprintDetail !== null
+    // The mode is computed inline, not through tallMode: a bound property can
+    // still hold its old value while the onChanged slot runs, and the morph
+    // frame count gate samples this exact transition.
     function settleHeight() {
-        root.panelH = root.detailOpen
+        var tall = root.detailOpen || root.sheetOpen || root.sprintDetail !== null
+        root.panelH = tall
             ? root.detailH
             : root.listTop + root.listHeight + root.footerH
     }
     onDetailOpenChanged: root.settleHeight()
+    onSheetOpenChanged: root.settleHeight()
+    onSprintDetailChanged: root.settleHeight()
     onListHeightChanged: {
-        if (!root.detailOpen)
+        if (!root.tallMode)
             root.settleHeight()
     }
     Component.onCompleted: {
@@ -316,17 +651,57 @@ Item {
     // because the offscreen platform never grants active focus (the panel is
     // what owns focus on the live deck, so the keys land here). Space is not
     // bound: it belongs to the part B multi select.
-    function navKey(k) {
+    function navKey(k, mods) {
+        var m = mods === undefined ? 0 : mods
+        // the sheet owns the keys while it is open: Alt+Up/Down reorders the
+        // order list, plain Up/Down moves its selection, Enter saves.
+        if (root.sheetOpen) {
+            if (k === Qt.Key_Up) {
+                if (m & Qt.AltModifier)
+                    root.sheetMove(-1)
+                else
+                    root.sheetSel = Math.max(0, root.sheetSel - 1)
+                return true
+            }
+            if (k === Qt.Key_Down) {
+                if (m & Qt.AltModifier)
+                    root.sheetMove(1)
+                else
+                    root.sheetSel = Math.min(root.sheetOrder.length - 1,
+                                             root.sheetSel + 1)
+                return true
+            }
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                root.saveSprint()
+                return true
+            }
+            return false
+        }
+        if (root.sprintDetail !== null || root.detailOpen)
+            return false
         switch (k) {
+        case Qt.Key_Space:
+            // Space is the tick: it toggles the selected row and moves the
+            // anchor a shift range extends from.
+            root.toggleTick()
+            return true
         case Qt.Key_Up:
             // Up from the filter row hands the keys back to the list
             if (root.filterFocus) {
                 root.filterFocus = false
                 return true
             }
+            if (m & Qt.ShiftModifier) {
+                root.extendTicks(-1)
+                return true
+            }
             list.moveSelection(-1)
             return true
         case Qt.Key_Down:
+            if (m & Qt.ShiftModifier) {
+                root.extendTicks(1)
+                return true
+            }
             list.moveSelection(1)
             return true
         case Qt.Key_PageUp:
@@ -374,7 +749,7 @@ Item {
         return false
     }
     Keys.onPressed: event => {
-        if (root.navKey(event.key))
+        if (root.navKey(event.key, event.modifiers))
             event.accepted = true
     }
 
@@ -391,7 +766,7 @@ Item {
     Text {
         x: root.gut
         y: 12
-        visible: !root.detailOpen
+        visible: !root.tallMode
         text: "< QUESTS"
         color: Tokens.textLabel
         font.family: Tokens.fontFamily
@@ -411,7 +786,7 @@ Item {
         id: hero
         x: root.gut
         y: 30
-        visible: !root.detailOpen
+        visible: !root.tallMode
         text: String(root.trackedCount)
         color: Tokens.white
         font.family: Tokens.fontFamily
@@ -423,7 +798,7 @@ Item {
     Text {
         x: hero.x + hero.width + 20
         y: 68
-        visible: !root.detailOpen
+        visible: !root.tallMode
         text: "in the rotation"
         color: Tokens.textDim
         font.family: Tokens.fontFamily
@@ -434,7 +809,7 @@ Item {
     Text {
         x: root.width - root.gut - width
         y: 44
-        visible: !root.detailOpen
+        visible: !root.tallMode
         text: "press a square to pin a card"
         color: Tokens.textDim
         font.family: Tokens.fontFamily
@@ -451,10 +826,12 @@ Item {
         id: filterRow
         objectName: "filterRow"
         x: root.gut
-        y: 102
+        // the hero's 68 px box ends at 115; the tabs start at 118 so the text
+        // audit sees no overlap between the count and the row
+        y: 118
         height: 20
         spacing: 26
-        visible: !root.detailOpen && root.filterTabs.length > 1
+        visible: !root.tallMode && root.filterTabs.length > 1
 
         Repeater {
             model: root.filterTabs
@@ -495,12 +872,12 @@ Item {
 
     Rectangle {
         x: root.gut
-        y: 126
+        y: 142
         width: root.width - 2 * root.gut
         height: 1
         color: Tokens.white
         opacity: 0.12
-        visible: !root.detailOpen
+        visible: !root.tallMode
     }
 
     // ---- rows ------------------------------------------------------------
@@ -511,16 +888,27 @@ Item {
         leftPad: root.gut
         rightPad: root.gut
         rowHeight: root.rowH
-        visible: !root.detailOpen
+        visible: !root.tallMode
         emptyText: "no open cards"
         showTrack: true
         trackedIds: root.trackedIds
         showPriority: true
+        showSelect: true
+        checkedIds: root.ticks
         rows: root.rows
         scrollable: true
         viewportH: root.viewH
         onRowActivated: r => root.openJob(r)
         onTrackToggled: r => root.toggleTrack(r)
+        onTickToggled: r => {
+            // the square carries the same press Space does: toggle and anchor
+            if (!r || r.isSprint)
+                return
+            var i = root.rows.indexOf(r)
+            if (i >= 0)
+                list.setSelection(i)
+            root.toggleTick()
+        }
     }
     // the suite reads the list through the panel
     readonly property alias jobList: list
@@ -530,7 +918,7 @@ Item {
         y: root.listTop + root.listHeight
         width: root.width
         height: root.footerH
-        visible: !root.detailOpen
+        visible: !root.tallMode
 
         Rectangle {
             x: root.gut
@@ -548,6 +936,25 @@ Item {
             font.family: Tokens.fontFamily
             font.pixelSize: 16
             font.weight: Tokens.weightRegular
+        }
+        // BUNDLE exists only while rows are ticked: at rest the footer is the
+        // same counter line it always was, same words, same length contract.
+        Text {
+            x: root.gut + 110
+            y: 14
+            visible: root.tickCount > 0
+            text: "BUNDLE " + root.tickCount
+            color: Tokens.acid
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -8
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.openBundleSheet()
+            }
         }
     }
 
@@ -578,6 +985,508 @@ Item {
                 duration: root.transformMillis
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.transformCurve
+            }
+        }
+    }
+
+    // ---- the bundle sheet --------------------------------------------------
+    // In the same panel at the detail height: NAME, GOAL, the ordered rows,
+    // the target tabs, then SAVE SPRINT / CANCEL. Text entry lands in the
+    // TextInputs, Alt+Up/Down reorders, plain keys stay on the order list.
+    Item {
+        id: sheet
+        width: root.width
+        height: root.detailH
+        visible: root.sheetOpen
+
+        Text {
+            x: root.gut
+            y: 12
+            text: "< CANCEL"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -8
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.sheetOpen = false
+            }
+        }
+
+        Text {
+            x: root.gut
+            y: 44
+            text: "SPRINT"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
+
+        Repeater {
+            model: [
+                { "label": "NAME", "y": 76 },
+                { "label": "GOAL", "y": 122 }
+            ]
+            delegate: Item {
+                required property var modelData
+                x: 0
+                y: modelData.y
+                width: sheet.width
+                height: 34
+                Text {
+                    x: root.gut
+                    width: 120
+                    text: modelData.label
+                    color: Tokens.textLabel
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightMedium
+                    font.letterSpacing: 16 * Tokens.trackLabel
+                }
+            }
+        }
+        TextInput {
+            id: nameEdit
+            objectName: "sprintNameEdit"
+            x: root.gut + 130
+            y: 76
+            width: sheet.width - x - root.gut
+            height: 34
+            text: root.sheetName
+            onTextChanged: root.sheetName = text
+            color: Tokens.white
+            selectionColor: Tokens.acid
+            selectedTextColor: Tokens.field
+            font.family: Tokens.fontFamily
+            font.pixelSize: 18
+            font.weight: Tokens.weightRegular
+        }
+        TextInput {
+            id: goalEdit
+            objectName: "sprintGoalEdit"
+            x: root.gut + 130
+            y: 122
+            width: sheet.width - x - root.gut
+            height: 34
+            text: root.sheetGoal
+            onTextChanged: root.sheetGoal = text
+            color: Tokens.white
+            selectionColor: Tokens.acid
+            selectedTextColor: Tokens.field
+            font.family: Tokens.fontFamily
+            font.pixelSize: 18
+            font.weight: Tokens.weightRegular
+        }
+
+        Text {
+            x: root.gut
+            y: 168
+            text: "ORDER"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
+        Column {
+            id: orderColumn
+            x: root.gut
+            y: 194
+            width: sheet.width - 2 * root.gut
+            Repeater {
+                model: root.sheetOrder
+                delegate: Item {
+                    id: orderRow
+                    required property var modelData
+                    required property int index
+                    width: orderColumn.width
+                    height: 36
+                    readonly property bool sel: root.sheetSel === orderRow.index
+                    Text {
+                        x: 0
+                        y: 8
+                        text: (orderRow.index + 1) + "  "
+                              + (orderRow.modelData.pri >= 1 && orderRow.modelData.pri !== 3
+                                 ? "P" + orderRow.modelData.pri + "  " : "")
+                              + orderRow.modelData.category + "  " + orderRow.modelData.title
+                        color: orderRow.sel ? Tokens.white : Tokens.ink
+                        elide: Text.ElideRight
+                        width: parent.width - 120
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Tokens.weightRegular
+                    }
+                    // the reorder verbs sit on the selected row only, so a
+                    // resting sheet never grows extra words
+                    Text {
+                        x: parent.width - 110
+                        y: 8
+                        visible: orderRow.sel
+                        text: "UP"
+                        color: Tokens.acid
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Tokens.weightMedium
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.sheetMove(-1)
+                        }
+                    }
+                    Text {
+                        x: parent.width - 60
+                        y: 8
+                        visible: orderRow.sel
+                        text: "DOWN"
+                        color: Tokens.acid
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Tokens.weightMedium
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.sheetMove(1)
+                        }
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Tokens.white
+                        opacity: orderRow.sel ? 0.5 : 0.06
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.sheetSel = orderRow.index
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: root.gut
+            y: Math.min(560, 208 + orderColumn.height)
+            text: "TARGET"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
+        Row {
+            x: root.gut + 130
+            y: Math.min(560, 208 + orderColumn.height)
+            spacing: 30
+            Repeater {
+                model: [
+                    { "label": "DEVIN NEXT", "target": "devin" },
+                    { "label": "HERMES LINUX", "target": "hermes" },
+                    { "label": "HERMES MAC", "target": "hermes-mac" }
+                ]
+                delegate: Text {
+                    required property var modelData
+                    text: modelData.label
+                    color: root.sheetTarget === modelData.target
+                           ? Tokens.acid : Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightMedium
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.sheetTarget = modelData.target
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: root.gut
+            y: 626
+            width: sheet.width - 2 * root.gut
+            visible: root.sheetReason !== ""
+            text: root.sheetReason
+            color: Tokens.amber
+            elide: Text.ElideRight
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
+
+        Row {
+            x: root.gut
+            y: 660
+            spacing: 34
+            Text {
+                text: "SAVE SPRINT"
+                color: Tokens.acid
+                font.family: Tokens.fontFamily
+                font.pixelSize: 18
+                font.weight: Tokens.weightMedium
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.saveSprint()
+                }
+            }
+            Text {
+                text: "CANCEL"
+                color: Tokens.ink
+                font.family: Tokens.fontFamily
+                font.pixelSize: 18
+                font.weight: Tokens.weightMedium
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.sheetOpen = false
+                }
+            }
+        }
+    }
+
+    // ---- the sprint detail -------------------------------------------------
+    // The bundle as one item: name, goal, ordered quests with their priority
+    // tags, target, and the action row wired to job-pack's sprint verbs.
+    Item {
+        id: sprintDetailItem
+        width: root.width
+        height: root.detailH
+        visible: root.sprintDetail !== null
+
+        Text {
+            x: root.gut
+            y: 12
+            text: "< BACK"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -8
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.sprintDetail = null
+            }
+        }
+
+        Text {
+            x: root.gut
+            y: 44
+            width: sprintDetailItem.width - 2 * root.gut - 140
+            text: root.sprintDetail ? root.str(root.sprintDetail.name) : ""
+            color: Tokens.white
+            elide: Text.ElideRight
+            maximumLineCount: 2
+            wrapMode: Text.WordWrap
+            font.family: Tokens.fontFamily
+            font.pixelSize: 32
+            font.weight: Tokens.weightMedium
+            lineHeight: 0.95
+        }
+        Text {
+            x: sprintDetailItem.width - root.gut - width
+            y: 50
+            text: root.sprintDetail ? root.str(root.sprintDetail.target) : ""
+            color: Tokens.ice
+            font.family: Tokens.fontFamily
+            font.pixelSize: 18
+            font.weight: Tokens.weightMedium
+        }
+
+        Repeater {
+            model: [
+                { "label": "GOAL", "value": root.sprintDetail ? root.str(root.sprintDetail.goal) : "", "y": 150 },
+                { "label": "TARGET", "value": root.sprintDetail ? root.str(root.sprintDetail.target) : "", "y": 184 }
+            ]
+            delegate: Item {
+                required property var modelData
+                x: 0
+                y: modelData.y
+                width: sprintDetailItem.width
+                height: 30
+                Text {
+                    x: root.gut
+                    width: 120
+                    text: modelData.label
+                    color: Tokens.textLabel
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightMedium
+                    font.letterSpacing: 16 * Tokens.trackLabel
+                }
+                Text {
+                    x: root.gut + 130
+                    width: sprintDetailItem.width - x - root.gut
+                    text: modelData.value !== "" ? modelData.value : "none recorded"
+                    color: modelData.value === "" ? Tokens.textDim : Tokens.ink
+                    elide: Text.ElideRight
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
+                }
+            }
+        }
+
+        Text {
+            x: root.gut
+            y: 228
+            text: "QUESTS"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
+        Column {
+            x: root.gut
+            y: 254
+            width: sprintDetailItem.width - 2 * root.gut
+            spacing: 6
+            Repeater {
+                model: root.sprintDetail && root.sprintDetail.quests instanceof Array
+                       ? root.sprintDetail.quests : []
+                delegate: Text {
+                    required property var modelData
+                    required property int index
+                    readonly property var job: root.jobFor(modelData)
+                    readonly property int rank: root.config && root.config.priorityOf
+                                                ? root.config.priorityOf(modelData) : 3
+                    width: parent.width
+                    text: (index + 1) + "  "
+                          + (rank !== 3 ? "P" + rank + "  " : "")
+                          + root.str(job && job.title !== "" ? job.title : modelData)
+                    color: Tokens.ink
+                    elide: Text.ElideRight
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightRegular
+                }
+            }
+        }
+
+        Text {
+            x: root.gut
+            y: 626
+            width: sprintDetailItem.width - 2 * root.gut
+            visible: root.detailReason !== ""
+            text: root.detailReason
+            color: Tokens.amber
+            elide: Text.ElideRight
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
+        Text {
+            x: root.gut
+            y: 626
+            width: sprintDetailItem.width - 2 * root.gut
+            visible: root.detailReason === "" && root.detailConfirm !== ""
+            text: root.detailConfirm
+            color: Tokens.textDim
+            elide: Text.ElideRight
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
+
+        Row {
+            x: root.gut
+            y: 660
+            spacing: 26
+            Repeater {
+                model: [
+                    { "label": "COPY PACKAGE", "verb": "sprint-copy" },
+                    { "label": "OPEN IN DEVIN NEXT", "verb": "sprint-open", "target": "devin" },
+                    { "label": "OPEN IN HERMES", "verb": "sprint-open" }
+                ]
+                delegate: Text {
+                    required property var modelData
+                    readonly property string verb: modelData.verb
+                    text: modelData.label
+                    color: root.detailBusy ? Tokens.textDim : Tokens.acid
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightMedium
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (modelData.verb === "sprint-open"
+                                       && modelData.target === "devin") {
+                                // OPEN IN DEVIN NEXT always means devin, never
+                                // the stored target
+                                var s = root.sprintDetail
+                                if (s) {
+                                    var keep = s.target
+                                    s.target = "devin"
+                                    root.sprintCall("sprint-open")
+                                    s.target = keep
+                                }
+                            } else {
+                                root.sprintCall(modelData.verb)
+                            }
+                        }
+                    }
+                }
+            }
+            // FILE AS MAC CARDS is its own control: off means dim and dead;
+            // on still needs a 600 ms hold, the one new Timer in this card,
+            // started on press and cancelled on release.
+            Text {
+                id: fileCards
+                objectName: "fileAsMacCards"
+                readonly property bool enabledFlag: root.config && root.config.ops
+                                                    && root.config.ops.fileAsMacCards === true
+                text: "FILE AS MAC CARDS"
+                color: fileCards.enabledFlag
+                       ? (root.detailBusy ? Tokens.textDim : Tokens.acid)
+                       : Tokens.textDim
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightMedium
+                Timer {
+                    id: holdGate
+                    interval: 600
+                    repeat: false
+                    onTriggered: root.sprintCall("sprint-file")
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    cursorShape: Qt.PointingHandCursor
+                    onPressed: root.fileCardsPressed()
+                    onReleased: root.fileCardsReleased()
+                    onCanceled: root.fileCardsReleased()
+                }
+            }
+            // last in the row: destructive only to the bundle, never the
+            // quests, so it sits after the actions that ship the sprint
+            Text {
+                text: "UN-BUNDLE"
+                color: root.detailBusy ? Tokens.textDim : Tokens.ink
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightMedium
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.unbundle()
+                }
             }
         }
     }

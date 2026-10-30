@@ -445,6 +445,36 @@ case_sprint_open_hermes() {
   return 0
 }
 
+case_sprint_open_hermes_mac() {
+  local out rc
+  # Off Darwin the target refuses before the write: a fake uname on a
+  # prepended PATH answers Linux, and the stub hermes must never run.
+  mkdir -p "$tmp/nomac"
+  printf '#!/bin/sh\necho Linux\n' > "$tmp/nomac/uname"
+  chmod +x "$tmp/nomac/uname"
+  set_flag 0 false
+  rm -f "$tmp/argv" "$pack"; export STUB_ARGV="$tmp/argv"
+  out=$(PATH="$tmp/nomac:$tmp/bin:$PATH" "$jp" sprint-open hermes-mac "$sprint" 2>&1); rc=$?
+  [ "$rc" -eq 5 ] || { printf '  exit %s, wanted 5: %s\n' "$rc" "$out"; return 1; }
+  [ "$out" = "job-pack: hermes-mac target needs this deck to run on the Mac" ] \
+    || { printf '  line: %s\n' "$out"; return 1; }
+  [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { printf '  not one line\n'; return 1; }
+  sleep 0.3
+  [ ! -s "$tmp/argv" ] || { printf '  stub ran anyway\n'; return 1; }
+  [ ! -e "$pack" ] || { printf '  pack written under a refused target\n'; return 1; }
+  # On Darwin it is the hermes launch, same flags, same workspace.
+  out=$(PATH="$tmp/bin:$PATH" "$jp" sprint-open hermes-mac "$sprint" 2>"$tmp/err"); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s: %s\n' "$rc" "$(cat "$tmp/err")"; return 1; }
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ -s "$tmp/argv" ] && break; sleep 0.1
+  done
+  [ -s "$tmp/argv" ] || { printf '  stub never ran\n'; return 1; }
+  grep -qx 'arg=chat' "$tmp/argv" || { printf '  no chat\n'; return 1; }
+  grep -qx 'arg=--query-file' "$tmp/argv" || { printf '  no --query-file\n'; return 1; }
+  grep -qx "cwd=$ws1" "$tmp/argv" || { printf '  wrong cwd\n'; return 1; }
+  return 0
+}
+
 case_sprint_open_nowork() {
   local nw out rc nwpack
   nw="$tmp/nowork.sprint.json"
@@ -747,6 +777,7 @@ check "sprint-copy: over 12000 the stub gets a short index naming the file" case
 check "sprint-copy: no clipboard exits 4 after the file is written" case_sprint_copy_noclip
 check "sprint-open: stub devin gets --prompt-file and -p in quest 1 workspace" case_sprint_open_devin
 check "sprint-open: stub hermes gets chat --query-file in quest 1 workspace" case_sprint_open_hermes
+check "sprint-open hermes-mac: refuses off Darwin, launches on Darwin" case_sprint_open_hermes_mac
 check "sprint-open: missing workspace exits 5, stub never runs, no pack" case_sprint_open_nowork
 check "sprint-file: one kanban create per quest, argv form, priorities mapped" case_sprint_file
 check "sprint-file: missing hermes exits 5, no calls" case_sprint_file_nohermes

@@ -350,6 +350,11 @@ TestCase {
                 if (c.width === 14 && c.height === 14
                         && Math.abs(p.x - (row.width - list.rightPad - 14)) < 0.5)
                     pins++
+                else if (c.width === 14 && c.height === 14 && list.showSelect
+                         && Math.abs(p.x - list.leftPad) < 0.5)
+                    // B2's tick square: the second allowed small square, at
+                    // the left edge, only while the select column is on
+                    continue
                 else
                     out.push(String(c) + " @ " + Math.round(c.width) + "x"
                              + Math.round(c.height))

@@ -89,7 +89,11 @@ QtObject {
         // is dropped on the next save.
         "pruneDays": 30,
         // The only targets a sprint may name (B2 bundles for these).
-        "sprintTargets": ["devin", "hermes", "hermes-mac"]
+        "sprintTargets": ["devin", "hermes", "hermes-mac"],
+        // FILE AS MAC CARDS is off by default: even when this is true the
+        // sprint detail still holds the press for 600 ms, because one press
+        // must mean one shot of hermes kanban create per quest.
+        "fileAsMacCards": false
     })
 
     // ---- state ----------------------------------------------------------
@@ -341,19 +345,76 @@ QtObject {
         var s = root.sprintInfo(id)
         return (s && s.quests instanceof Array) ? s.quests.slice() : []
     }
-    function createSprint(name, goal, target) {
+    // The sprint id has to satisfy job-pack's s_[0-9a-f]{8} validator: it is
+    // derived from a value stable per sprint (fnv-1a over the record fields),
+    // with a retry on collision so two sprints a second apart never share it.
+    function sprintIdFor(name, goal, target, extra) {
+        var s = String(name) + "|" + String(goal) + "|" + String(target)
+                + "|" + String(extra === undefined ? "" : extra)
+        var tries = 0
+        while (tries < 64) {
+            var h = 2166136261
+            var seed = s + "|" + tries
+            for (var i = 0; i < seed.length; i++) {
+                h = h ^ seed.charCodeAt(i)
+                h = (h * 16777619) >>> 0
+            }
+            var hex = ("0000000" + h.toString(16)).slice(-8)
+            var id = "s_" + hex
+            if (root.sprints[id] === undefined)
+                return id
+            tries++
+        }
+        return "s_" + ("0000000" + (root.epoch() % 4294967295).toString(16)).slice(-8)
+    }
+    function createSprint(name, goal, target, questIds) {
         var t = String(target === undefined || target === null ? "" : target)
         if (root.ops.sprintTargets.indexOf(t) < 0)
             t = root.ops.sprintTargets[0]
-        var id = "spr-" + root.epoch() + "-" + root.sprintIds().length
+        var qs = []
+        if (questIds instanceof Array)
+            for (var i = 0; i < questIds.length; i++)
+                if (typeof questIds[i] === "string" && questIds[i] !== ""
+                        && qs.indexOf(questIds[i]) < 0)
+                    qs.push(questIds[i])
+        var id = root.sprintIdFor(name, goal, t, qs.join(","))
         var copy = {}
         for (var k in root.sprints)
             copy[k] = root.sprints[k]
         copy[id] = { "name": String(name || ""), "goal": String(goal || ""),
-                     "quests": [], "target": t, "created": root.epoch() }
+                     "quests": qs, "target": t, "created": root.epoch() }
         root.sprints = copy
+        // membership is written in the same pass: one save lands the record
+        // and the sprint stamp on every member.
+        for (var m = 0; m < qs.length; m++)
+            root.mutateEntry(qs[m], function (e) {
+                e.sprint = id
+                return true
+            })
         root.save()
         return id
+    }
+    // Reversible by construction: the record goes and every member's sprint
+    // stamp clears, so the quests come back to the list untouched.
+    function deleteSprint(sprintId) {
+        var key = String(sprintId === undefined || sprintId === null ? "" : sprintId)
+        if (key === "" || root.sprints[key] === undefined)
+            return false
+        var members = root.questsInSprint(key)
+        var copy = {}
+        for (var k in root.sprints)
+            if (k !== key)
+                copy[k] = root.sprints[k]
+        root.sprints = copy
+        for (var i = 0; i < members.length; i++)
+            root.mutateEntry(members[i], function (e) {
+                if (e.sprint !== key)
+                    return false
+                e.sprint = null
+                return true
+            })
+        root.save()
+        return true
     }
     // Assign or clear a card's sprint ("" clears). Both halves of the
     // membership move together, then ONE save lands the whole document.

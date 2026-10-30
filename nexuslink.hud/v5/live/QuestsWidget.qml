@@ -133,6 +133,10 @@ WidgetBase {
             var title = root.str(j.title)
             if (id === "" || title === "")
                 continue
+            // a bundled quest rotates through its sprint, never as a card of
+            // its own, so the pool drops the member here
+            if (root.cfg && root.cfg.sprintOf && root.cfg.sprintOf(id) !== "")
+                continue
             out.push({
                 "id": id,
                 "title": title,
@@ -147,6 +151,37 @@ WidgetBase {
                 "job": j,
                 "tracked": root.cfg.isTracked(id)
             })
+        }
+        // one pool entry per sprint, newest first: the card face reads
+        // `SPRINT n quests` with the sprint name as its next line, so the 45 s
+        // rotation shows a bundle as one card and no new timer exists
+        if (root.cfg && root.cfg.sprints) {
+            var ids = []
+            for (var k in root.cfg.sprints)
+                ids.push(k)
+            ids.sort(function (a, b) {
+                return Number(root.cfg.sprints[b].created)
+                     - Number(root.cfg.sprints[a].created)
+            })
+            for (var s = ids.length - 1; s >= 0; s--) {
+                var sp = root.cfg.sprints[ids[s]]
+                var qn = sp.quests instanceof Array ? sp.quests.length : 0
+                out.unshift({
+                    "id": "sprint:" + ids[s],
+                    "sprintId": ids[s],
+                    "title": "SPRINT " + qn + " quests",
+                    "short": "SPRINT " + qn + " quests",
+                    "state": "idle",
+                    "host": root.str(sp.target),
+                    "last_h": 0,
+                    "age_s": Math.max(0, Date.now() / 1000 - Number(sp.created)),
+                    "reason": "",
+                    "next": root.str(sp.name),
+                    "jobPath": "",
+                    "job": null,
+                    "tracked": true
+                })
+            }
         }
         return out
     }

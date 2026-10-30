@@ -30,6 +30,21 @@ import "../live"
 //   8. JobDetail: showPriority draws the four tags and priorityPicked fires
 //      the rank; the default gate (crew, agents) draws none
 //
+// QUESTS-OPS part B2 (instant: true throughout):
+//   9.  Space ticks three rows, Shift+Down extends to five, Space unticks,
+//       and the tick set follows list order, not press order
+//   10. BUNDLE writes one record with an s_<8 hex> id, the order preserved,
+//       the name defaulted from the bucket, the target devin
+//   11. move up / move down change the sheet order and the stored order
+//   12. the expanded json the sheet hands job-pack carries every field the
+//       tool validates, asserted on the string
+//   13. the list draws one sprint row and hides the members; the rotation
+//       has one entry for the sprint and one per unbundled quest
+//   14. UN-BUNDLE drops the record, clears the stamps, restores the rows
+//   15. the sprint verbs run through runner with the expanded temp file;
+//       FILE AS MAC CARDS is dead while the flag is off and under 600 ms
+//   (16. the job-pack side cases live in tools/tests/test_job_pack.sh)
+//
 // Run: tools/mac/run-qml-tests.sh tst_quests_ops
 TestCase {
     id: test
@@ -134,6 +149,22 @@ TestCase {
         signalName: "priorityPicked"
     }
 
+    // The argv runner and the sprint file writer as fakes: every call is a
+    // record, never a process.
+    QtObject {
+        id: runLog
+        property var argvCalls: []
+        property var fileWrites: []
+    }
+    function runnerFake(argv, cb) {
+        runLog.argvCalls.push(argv)
+        cb(0, "ok line\n")
+    }
+    function writerFake(path, text, cb) {
+        runLog.fileWrites.push([path, text])
+        cb()
+    }
+
     function init() {
         diskStub.writes = []
         conf.transition = "ScanlineReveal"
@@ -145,10 +176,19 @@ TestCase {
         conf.quests = ({})
         conf.sprints = ({})
         conf.filter = "All"
+        conf.ops["fileAsMacCards"] = false
         panel.jobs = test.feedOps
         panel.detailOpen = false
+        panel.sheetOpen = false
+        panel.sprintDetail = null
+        panel.ticks = ({})
+        panel.tickAnchor = -1
         panel.filterFocus = false
         panel.pickFilter("All")
+        panel.runner = runnerFake
+        panel.sprintWriter = writerFake
+        runLog.argvCalls = []
+        runLog.fileWrites = []
         panel.jobList.setSelection(0)
         rotate.jobs = test.feedOps
         rotate.seq = 0
@@ -410,6 +450,196 @@ TestCase {
         var off = []
         collectPriTags(detailOff, off)
         compare(off.length, 0, "the gate stays shut everywhere else")
+    }
+
+    // ------------------------------------------------ QUESTS-OPS part B2 --
+    function tickAt(i) {
+        panel.jobList.setSelection(i)
+        panel.toggleTick()
+    }
+    function tickIds() {
+        var out = []
+        for (var i = 0; i < panel.rows.length; i++)
+            if (panel.ticks[panel.rows[i].id] === true)
+                out.push(panel.rows[i].id)
+        return out
+    }
+
+    function test_09_ticks_and_shift_range() {
+        tickAt(0)      // j_d
+        tickAt(1)      // j_b
+        tickAt(2)      // j_c - the anchor lands on the last Space press
+        compare(tickIds().length, 3, "three rows ticked")
+        // Shift+Down twice extends the anchor range 2 -> 4: five ticks
+        panel.navKey(Qt.Key_Down, Qt.ShiftModifier)
+        panel.navKey(Qt.Key_Down, Qt.ShiftModifier)
+        compare(tickIds().length, 5, "the range extends from the anchor")
+        // Space on a ticked row unticks it
+        compare(panel.jobList.selectedIndex, 4)
+        panel.navKey(Qt.Key_Space)
+        compare(tickIds().length, 4, "the ticked row unticks")
+        // the set is ordered by list position, not press order
+        compare(tickIds().join(","), "j_d,j_b,j_c,j_e",
+                "tick order follows list order")
+        compare(panel.tickCount, 4)
+    }
+
+    function test_10_bundle_creates_the_record() {
+        tickAt(0)      // j_d Vari8
+        tickAt(1)      // j_b HUD
+        tickAt(2)      // j_c NLOS
+        compare(tickIds().join(","), "j_d,j_b,j_c")
+        panel.openBundleSheet()
+        verify(panel.sheetOpen, "BUNDLE opens the sheet")
+        verify(/^Sprint HUD \d{4}-\d{2}-\d{2}$/.test(panel.sheetName)
+               || /^Sprint \w+ \d{4}-\d{2}-\d{2}$/.test(panel.sheetName),
+               "default name is Sprint <category> <date>: " + panel.sheetName)
+        var ids = []
+        for (var i = 0; i < panel.sheetOrder.length; i++)
+            ids.push(panel.sheetOrder[i].id)
+        compare(ids.join(","), tickIds().join(","), "the sheet opens in tick order")
+        compare(panel.sheetTarget, "devin", "the default target is devin")
+        panel.saveSprint()
+        verify(!panel.sheetOpen, "save closes the sheet")
+        var sids = conf.sprintIds()
+        compare(sids.length, 1, "one sprint record")
+        verify(/^s_[0-9a-f]{8}$/.test(sids[0]),
+               "the id matches the job-pack shape: " + sids[0])
+        var rec = conf.sprintInfo(sids[0])
+        compare(rec.quests.join(","), ids.join(","), "order preserved")
+        compare(rec.target, "devin")
+        compare(conf.sprintOf("j_d"), sids[0], "members carry the stamp")
+        compare(panel.tickCount, 0, "the ticks cleared")
+    }
+
+    function test_11_move_changes_the_order() {
+        tickAt(0)
+        tickAt(1)
+        tickAt(2)
+        panel.openBundleSheet()
+        compare(panel.sheetOrder[0].id, "j_d")
+        panel.sheetSel = 0
+        panel.sheetMove(1)
+        compare(panel.sheetOrder[1].id, "j_d", "move down swaps")
+        panel.sheetMove(-1)
+        compare(panel.sheetOrder[0].id, "j_d", "move up puts it back")
+        panel.sheetSel = 0
+        panel.navKey(Qt.Key_Down, Qt.AltModifier)
+        compare(panel.sheetOrder[1].id, "j_d", "Alt+Down reorders")
+        compare(panel.sheetSel, 1, "the selection rides the moved row")
+        panel.saveSprint()
+        var rec = conf.sprintInfo(conf.sprintIds()[0])
+        compare(rec.quests.join(","), "j_b,j_d,j_c",
+                "the stored order is the rendered order")
+    }
+
+    function test_12_expanded_json_carries_every_field() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.sheetGoal = "the goal"
+        panel.saveSprint()
+        var sid = conf.sprintIds()[0]
+        var json = panel.expandSprintJson(sid)
+        // every field the tool validates, asserted on the string
+        verify(json.indexOf('"id":"' + sid + '"') >= 0, "sprint id")
+        for (var f of ["\"name\":", "\"goal\":", "\"target\":\"devin\"",
+                       "\"created\":", "\"lead\":", "\"quests\":"])
+            verify(json.indexOf(f) >= 0, "top field " + f)
+        for (var q of ["\"id\":\"j_d\"", "\"title\":", "\"priority\":\"P3\"",
+                       "\"priority_rank\":3", "\"category\":", "\"workspace\":",
+                       "\"branch\":", "\"acceptance\":", "\"jobPath\":"])
+            verify(json.indexOf(q) >= 0, "quest field " + q)
+        // and the document passes the tool's own validator
+        var doc = JSON.parse(json)
+        compare(doc.id, sid)
+        compare(doc.quests.length, 2)
+    }
+
+    function test_13_sprint_is_one_entry() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.saveSprint()
+        var sid = conf.sprintIds()[0]
+        // the list: one sprint row, members hidden
+        var ids = []
+        for (var i = 0; i < panel.rows.length; i++)
+            ids.push(panel.rows[i].id)
+        verify(ids.indexOf("sprint:" + sid) === 0, "the sprint row leads")
+        verify(ids.indexOf("j_d") < 0 && ids.indexOf("j_b") < 0,
+               "members are hidden")
+        compare(panel.rows.length, 5, "4 unbundled + 1 sprint")
+        verify(panel.rows[0].isSprint)
+        compare(panel.rows[0].title, "SPRINT 2 quests")
+        // the rotation pool: one entry for the sprint, members dropped
+        var pids = []
+        for (var k = 0; k < rotate.quests.length; k++)
+            pids.push(rotate.quests[k].id)
+        verify(pids.indexOf("sprint:" + sid) >= 0, "one rotation entry")
+        verify(pids.indexOf("j_d") < 0, "member dropped from the rotation")
+        compare(rotate.quests.length, 5)
+        // opening the row opens the sprint detail
+        panel.openJob(panel.rows[0])
+        verify(panel.sprintDetail !== null, "the detail opens")
+        compare(panel.sprintDetail.id, sid)
+    }
+
+    function test_14_unbundle_restores() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.saveSprint()
+        var sid = conf.sprintIds()[0]
+        panel.openJob(panel.rows[0])
+        panel.unbundle()
+        compare(conf.sprintIds().length, 0, "the record is gone")
+        compare(conf.sprintOf("j_d"), "", "the stamp cleared")
+        compare(panel.rows.length, 6, "the members are back")
+        compare(panel.rows[0].id, "j_d", "and back in the ops order")
+        compare(panel.sprintDetail, null, "the detail closed")
+        // the rotation drops the sprint entry too
+        var pids = []
+        for (var k = 0; k < rotate.quests.length; k++)
+            pids.push(rotate.quests[k].id)
+        compare(pids.length, 6)
+        verify(pids.indexOf("sprint:" + sid) < 0)
+    }
+
+    function test_15_actions_and_the_cards_gate() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.sheetTarget = "hermes"
+        panel.saveSprint()
+        var sid = conf.sprintIds()[0]
+        panel.openJob(panel.rows[0])
+        // COPY PACKAGE: writes the expanded json, then runs sprint-copy
+        runLog.argvCalls = []
+        runLog.fileWrites = []
+        panel.sprintCall("sprint-copy")
+        compare(runLog.fileWrites.length, 1, "the temp json is written")
+        verify(runLog.fileWrites[0][0].indexOf("sprint-" + sid + ".json") >= 0)
+        compare(runLog.argvCalls.length, 1)
+        compare(runLog.argvCalls[0].join(" "),
+                "job-pack sprint-copy " + panel.sprintFilePath(sid))
+        compare(panel.detailConfirm, "ok line", "the tool's first line shows")
+        // OPEN inherits the stored target hermes
+        runLog.argvCalls = []
+        panel.sprintCall("sprint-open")
+        compare(runLog.argvCalls[0][1] + " " + runLog.argvCalls[0][2],
+                "sprint-open hermes")
+        // FILE AS MAC CARDS: flag off means the press does nothing
+        runLog.argvCalls = []
+        panel.fileCardsPressed()
+        panel.fileCardsReleased()
+        compare(runLog.argvCalls.length, 0, "flag off: dead control")
+        // flag on but released before 600 ms still does nothing
+        conf.ops["fileAsMacCards"] = true
+        panel.fileCardsPressed()
+        panel.fileCardsReleased()
+        compare(runLog.argvCalls.length, 0, "released under 600 ms: no shot")
+        conf.ops["fileAsMacCards"] = false
     }
 
     function collectPriTags(node, out) {

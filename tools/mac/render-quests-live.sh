@@ -47,7 +47,13 @@ out=${1:-/tmp/quests-live-stills}
 # at-N: the card at rest on rotation step N, with the seam NOT armed. They are
 # the reference frames check-seam-mix.py compares each seam against, so a seam
 # that shows one card instead of two fails here.
-states="rest at-1 at-2 at-3 at-4 seam-scanline seam-datacolumn seam-holo list detail picker"
+# QUESTS-OPS part B2 stills on the same checks:
+#   ops-middle.png    the 30 row fixture scrolled to the middle, selection ~15
+#   ops-filtered.png  the category row with HUD active and its counts
+#   ops-priority.png  the P1..P4 ranks plus the JobDetail PRIORITY control
+#   ops-bundling.png  three ticks and BUNDLE 3 in the footer
+#   ops-sprint.png    the sprint detail with its order and action row
+states="rest at-1 at-2 at-3 at-4 seam-scanline seam-datacolumn seam-holo list detail picker ops-middle ops-filtered ops-priority ops-bundling ops-sprint"
 
 # deck.qml carries two markers that the render scripts rewrite (audit.sh does
 # the same). The scene is copied next to the original, so its relative imports

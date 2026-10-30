@@ -36,6 +36,7 @@ Item {
         return "rest"
     }
     readonly property bool wantsPopup: root.shotName === "list" || root.shotName === "detail"
+                                       || root.shotName.indexOf("ops-") === 0
 
     QuestsConfig { id: questsCfg }
 
@@ -80,9 +81,73 @@ Item {
             deck.tick = 12
         } else if (s === "picker") {
             deck.questsWidget.openPicker()
+        } else if (s.indexOf("ops-") === 0) {
+            // QUESTS-OPS part B2 stills: each ops-* name drives the popup to
+            // the state it is named for, synchronously, because the offscreen
+            // harness runs no event loop during the settle delay. This branch
+            // has to win over wantsPopup: an ops name also asks for instant
+            // focus, and taking the generic branch first would leave the
+            // 30 row feed and the ops state unapplied.
+            deck.view = "quests"
+            root.opsState(s)
         } else if (root.wantsPopup) {
             deck.view = "quests"
             root.openDetailIfAsked()
+        }
+    }
+
+    // A 30 row feed: mixed states, categories and ages, so the middle scroll
+    // and the category counts have something real to show.
+    function opsFeed() {
+        var jobs = []
+        var cats = ["/p/04_PROJECTS/HUD", "/p/04_PROJECTS/NLOS", "Clients/acme",
+                    "Ops", "/tmp/x", "/p/04_PROJECTS/Vari8"]
+        var states = ["running", "blocked", "waiting"]
+        for (var i = 0; i < 30; i++) {
+            jobs.push({
+                "id": "ops_" + i, "title": "ops card " + i,
+                "state": states[i % 3], "host": i % 2 ? "Mac" : "Linux",
+                "age_s": 120 + i * 97, "sub": "", "next": "next step " + i,
+                "workspace": cats[i % cats.length], "branch": "ws/ops-" + i,
+                "acceptance": "tests green", "jobPath": "/tmp/ops_" + i + ".job.json",
+                "events": [], "commits": [], "files": []
+            })
+        }
+        return { "jobs": jobs }
+    }
+    function opsState(s) {
+        var p = deck.questsPanelItem
+        if (!p)
+            return
+        deck.jobs = root.opsFeed()
+        if (s === "ops-middle") {
+            // the selection at row 15 scrolls the window to the middle
+            p.jobList.setSelection(15)
+        } else if (s === "ops-filtered") {
+            p.pickFilter("HUD")
+        } else if (s === "ops-priority") {
+            var cfg = deck.questsConfig
+            var src = p.rows
+            for (var i = 0; i < src.length && i < 4; i++)
+                cfg.setPriority(src[i].id, i + 1)
+            p.jobList.setSelection(0)
+            p.openJob(p.jobList.selectedRow)
+        } else if (s === "ops-bundling") {
+            for (var t = 0; t < 3; t++) {
+                p.jobList.setSelection(t)
+                p.toggleTick()
+            }
+        } else if (s === "ops-sprint") {
+            for (var b = 0; b < 3; b++) {
+                p.jobList.setSelection(b)
+                p.toggleTick()
+            }
+            p.openBundleSheet()
+            p.sheetName = "Sprint HUD 2026-10-30"
+            p.sheetGoal = "bundle the queue"
+            p.saveSprint()
+            p.jobList.setSelection(0)
+            p.openJob(p.rows[0])
         }
     }
 

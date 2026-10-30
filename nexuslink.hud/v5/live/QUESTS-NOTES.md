@@ -655,6 +655,35 @@ runs `tools/mac/check-seam-mix.py`. Files: `/tmp/quests-live-stills/`, copied to
   DEVIN NEXT, OPEN IN HERMES (the job-pack path, wired in JobDetail before this
   card).
 
+## QUESTS-OPS renders
+
+Part B2 adds five states to `tools/mac/render-quests-live.sh` (same checks,
+1:1 at 2560 x 1440, `/tmp/quests-ops-frames/`). The panel is the 860 px box at
+x 850 to 1709; measured centre in every ops frame is (1279.5, 719.5) against a
+deck centre of (1280, 720), half a pixel off on each axis, i.e. centred. No
+dots appear in any of the five frames.
+
+- `ops-middle.png` - the 30 row fixture scrolled to the middle: hero `30`, tabs
+  `All 30 Other 5 NLOS 5 Ops 5 HUD 5 Vari8 5 Clients 5`, seven rows on screen
+  (ops card 1 down to ops card 12), the selection column of empty ticks at the
+  left, the scrollbar track and thumb at the right edge, footer `30 open`.
+- `ops-filtered.png` - `HUD 5` active in acid with its rule, the list holding
+  exactly the five HUD rows (ops card 24, 18, 12, 6, 0), every tab still
+  showing its count.
+- `ops-priority.png` - JobDetail for ops card 28 with the PRIORITY control at
+  the foot: P1 lit acid (rank 1 is stored on that row), P2 P3 P4 beside it.
+  The sibling rows carry ranks 2 to 4 in the same fixture; the detail covers
+  the list while open, which is the B1 geometry, so the row tags are set but
+  not on screen in this frame.
+- `ops-bundling.png` - three ticked rows (the filled acid ticks on ops card
+  28, 25, 22, the first three sorted rows) and `BUNDLE 3` in acid in the
+  footer next to `30 open`.
+- `ops-sprint.png` - the sprint detail after saving the bundle: `Sprint HUD
+  2026-10-30`, GOAL `bundle the queue`, TARGET `devin`, QUESTS `1 ops card
+  28 / 2 ops card 25 / 3 ops card 22` in saved order, and the action row
+  `COPY PACKAGE  OPEN IN DEVIN NEXT  OPEN IN HERMES  FILE AS MAC CARDS
+  UN-BUNDLE`, FILE AS MAC CARDS dim because `fileAsMacCards` defaults off.
+
 ## Ceilings and open items
 
 - The pager rule draws one segment per tracked quest up to eight; past eight it

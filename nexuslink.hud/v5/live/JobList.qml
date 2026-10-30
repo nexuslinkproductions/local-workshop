@@ -61,6 +61,23 @@ Item {
     // prints nothing at rest, so a normal list looks exactly like it did.
     property bool showPriority: false
 
+    // QUESTS-OPS part B2: the multi select column. Off by default so the crew
+    // and agents callers are byte for byte unchanged; when on, each row gets
+    // a square tick at the left edge and the state rail moves right by 18 px
+    // so nothing overlaps. The caller owns the id->tick map and gets the
+    // toggle back as a signal, exactly like trackToggled.
+    property bool showSelect: false
+    property var checkedIds: ({})
+    // Space the tick column costs on the left, 0 when it is off.
+    readonly property real selectW: root.showSelect ? 18 : 0
+    function checked(key) {
+        var map = root.checkedIds
+        if (!map || typeof map !== "object")
+            return false
+        return map[key] === true
+    }
+    signal tickToggled(var row)
+
     // ---- scroll mode (quests; off everywhere else) -----------------------
     // scrollable + viewportH > 0 caps the item at the viewport and lets the
     // Flickable carry the rest; viewportH = 0 follows the rows, which is the
@@ -304,8 +321,38 @@ Item {
                 height: root.rowHeight
                 y: row.index * root.rowHeight
 
-                Rectangle {
+                // The tick: a 14 px square, acid fill when ticked, a 1 px
+                // dim outline when not. No dots, no radius, like the pin.
+                // Declared above the row MouseArea so a press toggles and
+                // does not open the row.
+                Item {
+                    visible: root.showSelect && !row.modelData.isSprint
                     x: root.leftPad
+                    y: row.height / 2 - 7
+                    width: 14
+                    height: 14
+
+                    readonly property bool on: root.checked(row.modelData.id)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 0
+                        color: parent.on ? Tokens.acid : "transparent"
+                        border.color: parent.on ? Tokens.acid : Tokens.textDim
+                        border.width: 1
+                        opacity: parent.on ? 0.9 : 0.55
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.tickToggled(row.modelData)
+                    }
+                }
+
+                Rectangle {
+                    x: root.leftPad + root.selectW
                     y: 9
                     width: root.railWidth
                     height: row.height - 18
@@ -315,7 +362,7 @@ Item {
 
                 Text {
                     id: nameText
-                    x: root.leftPad + 20
+                    x: root.leftPad + root.selectW + 20
                     y: 6
                     visible: root.isBotList && row.modelData.name !== ""
                     width: root.nameWidth - 20
@@ -330,7 +377,8 @@ Item {
                 Text {
                     id: titleText
                     x: root.isBotList && row.modelData.name !== ""
-                       ? root.leftPad + root.nameWidth + 10 : root.leftPad + 20
+                       ? root.leftPad + root.selectW + root.nameWidth + 10
+                       : root.leftPad + root.selectW + 20
                     y: 6
                     width: row.width - x - root.rightPad - 64 - root.trackW
                     text: root.str(row.modelData.title)
