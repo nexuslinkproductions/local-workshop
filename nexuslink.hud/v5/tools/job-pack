@@ -36,14 +36,21 @@
 #   one known place for every package, and a crash never leaves half of one.
 # - A sprint is validated (ids, quest count) before anything is written or
 #   launched; titles and goals are printf data only, never shell words.
-# - Secrets are stripped at emit time by one scrub pass over the whole package:
-#   the same rule covers every field without per-field plumbing.
+# - Secrets are stripped by one scrub pass every emitted value takes, whether
+#   the value lands in a package, an index or hermes kanban argv.
 # - A quest section caps at 6000 chars and the clipboard falls back to a short
-#   index over 12000, so one giant quest cannot eat the handoff.
+#   index over 12000, so one giant quest cannot eat the handoff; the index
+#   itself caps at 40 lines of 160 chars, clipped, never silently truncated.
 # - sprint-file is argv-only hermes kanban create with no retries: the HUD
 #   gates it behind a hold-to-confirm, so one press must mean one shot.
+# - Numeric json fields are forced to digits or empty at ingest (num): bash
+#   arithmetic re-expands array subscripts, so a raw value like now[$(cmd)]
+#   must never reach $(( )) or a [...] subscript.
+# - priority_rank outside 1..4 falls back to the P label, then to 4, the
+#   stated default, so hermes sees its lowest priority 1.
 
 set -u
+set -o pipefail
 
 J_id=""; J_title=""; J_state=""; J_host=""; J_age_s=""; J_sub=""; J_next=""
 J_workspace=""; J_branch=""; J_acceptance=""; J_jobPath=""
@@ -83,7 +90,7 @@ flatten() {
         i++
       }
     }
-    function pstr(   out, ch) {
+    function pstr(path,   out, ch) {
       i++; out = ""
       while (i <= n) {
         ch = substr(s, i, 1)
@@ -92,6 +99,9 @@ flatten() {
           if (ch == "n" || ch == "t" || ch == "r") out = out " "
           else out = out ch
           i++
+        } else if (ch == "\t" || ch == "\n" || ch == "\r") {
+          print "JOBPACK_BADFIELD\t" path
+          exit 1
         } else if (ch == "\"") { i++; return out }
         else { out = out ch; i++ }
       }
@@ -103,7 +113,7 @@ flatten() {
         i++; ws()
         if (substr(s, i, 1) == "}") { i++; return }
         while (i <= n) {
-          ws(); k = pstr(); ws()
+          ws(); k = pstr(path); ws()
           if (substr(s, i, 1) == ":") i++
           value(path == "" ? k : path "." k)
           ws(); ch = substr(s, i, 1)
@@ -125,7 +135,7 @@ flatten() {
         }
         return
       }
-      if (ch == "\"") { print path "\t" pstr(); return }
+      if (ch == "\"") { print path "\t" pstr(path); return }
       tok = ""
       while (i <= n) {
         c2 = substr(s, i, 1)
@@ -137,30 +147,45 @@ flatten() {
   ' "$1"
 }
 
+# One sanitising point for every numeric field that comes out of the
+# flattener: digits (base 10) or empty, so $(( )) and array subscripts never
+# see text like now[$(cmd)], which bash arithmetic would execute.
+num() {
+  case ${1:-} in
+    ''|*[!0-9]*) printf '' ;;
+    *) printf '%s' "$((10#$1))" ;;
+  esac
+}
+
 # One flattened path into the J_*/ev_*/cm_*/f_* slots; shared by the single
 # job loader and the per-quest sprint loader.
 assign_field() {
   local p=$1 v=$2 rest idx key
   case $p in
-    id|title|state|host|age_s|sub|next|workspace|branch|acceptance|jobPath|priority|priority_rank|category)
+    id|title|state|host|sub|next|workspace|branch|acceptance|jobPath|priority|category)
       printf -v "J_$p" '%s' "$v" ;;
+    age_s|priority_rank)
+      printf -v "J_$p" '%s' "$(num "$v")" ;;
     events#*)
-      rest=${p#events#}; idx=${rest%%.*}; key=${rest#*.}
+      rest=${p#events#}; idx=$(num "${rest%%.*}"); key=${rest#*.}
+      [ -n "$idx" ] || die 2 "bad index in json path: $p"
       case $key in
-        ts) ev_ts[$idx]=$v ;;
+        ts) ev_ts[$idx]=$(num "$v") ;;
         kind) ev_kind[$idx]=$v ;;
         text) ev_text[$idx]=$v ;;
       esac
       [ "$((idx + 1))" -gt "$ev_n" ] && ev_n=$((idx + 1)) ;;
     commits#*)
-      rest=${p#commits#}; idx=${rest%%.*}; key=${rest#*.}
+      rest=${p#commits#}; idx=$(num "${rest%%.*}"); key=${rest#*.}
+      [ -n "$idx" ] || die 2 "bad index in json path: $p"
       case $key in
         sha) cm_sha[$idx]=$v ;;
         subject) cm_sub[$idx]=$v ;;
       esac
       [ "$((idx + 1))" -gt "$cm_n" ] && cm_n=$((idx + 1)) ;;
     files#*)
-      rest=${p#files#}; idx=${rest%%.*}
+      rest=${p#files#}; idx=$(num "$rest")
+      [ -n "$idx" ] || die 2 "bad index in json path: $p"
       f_path[$idx]=$v
       [ "$((idx + 1))" -gt "$f_n" ] && f_n=$((idx + 1)) ;;
   esac
@@ -175,15 +200,24 @@ reset_job() {
   f_path=(); f_n=0
 }
 
+# flatten exits 1 with JOBPACK_BADFIELD<tab>path on stdout when a json string
+# carries a raw tab or newline (a one-line value cannot legitimately hold
+# either). The die must run in the loader's own shell: a die inside $( )
+# would exit only the capture subshell and let validation march on.
+badfield() { printf '%s\n' "$1" | awk -F'\t' '$1=="JOBPACK_BADFIELD"{print $2; exit}'; }
+
 load_job() {
-  local f=$1 p v
+  local f=$1 p v flat
   [ -r "$f" ] || die 2 "cannot read job json: $f"
   [ -s "$f" ] || die 2 "empty job json: $f"
   jobfile="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"
   reset_job
+  if ! flat=$(flatten "$jobfile"); then
+    die 2 "raw tab or newline in json string: $(badfield "$flat")"
+  fi
   while IFS=$'\t' read -r p v; do
     assign_field "$p" "$v"
-  done < <(flatten "$jobfile")
+  done <<<"$flat"
   [ -n "$J_id" ] || [ -n "$J_title" ] || die 2 "not a job json (no id, no title): $f"
 }
 
@@ -252,7 +286,7 @@ pack_body() {
 write_pack() {
   local out=$1
   mkdir -p "$(dirname "$out")" 2>/dev/null || die 2 "cannot create packs dir: $(dirname "$out")"
-  build_pack > "$out" 2>/dev/null || die 2 "cannot write pack: $out"
+  ( build_pack | scrub > "$out" ) 2>/dev/null || die 2 "cannot write pack: $out"
 }
 
 clip_copy() {
@@ -343,20 +377,25 @@ load_sprint() {
   [ -r "$f" ] || die 2 "cannot read sprint json: $f"
   [ -s "$f" ] || die 2 "empty sprint json: $f"
   f="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"
-  SPRINT_FLAT=$(flatten "$f")
+  if ! SPRINT_FLAT=$(flatten "$f"); then
+    die 2 "raw tab or newline in json string: $(badfield "$SPRINT_FLAT")"
+  fi
   S_id=""; S_name=""; S_goal=""; S_target=""; S_created=""; S_lead=""
-  q_n=0
+  q_n=0; qids=" "
   while IFS=$'\t' read -r p v; do
     case $p in
-      id|name|goal|target|created|lead)
+      id|name|goal|target|lead)
         printf -v "S_$p" '%s' "$v" ;;
+      created)
+        S_created=$(num "$v") ;;
       quests#*)
-        rest=${p#quests#}; idx=${rest%%.*}; key=${rest#*.}
+        rest=${p#quests#}; idx=$(num "${rest%%.*}"); key=${rest#*.}
+        [ -n "$idx" ] || die 2 "bad index in json path: $p"
         case $key in
           id) q_id[$idx]=$v ;;
           title) q_title[$idx]=$v ;;
           priority) q_priority[$idx]=$v ;;
-          priority_rank) q_priority_rank[$idx]=$v ;;
+          priority_rank) q_priority_rank[$idx]=$(num "$v") ;;
           category) q_category[$idx]=$v ;;
           workspace) q_workspace[$idx]=$v ;;
           branch) q_branch[$idx]=$v ;;
@@ -372,6 +411,13 @@ load_sprint() {
     s_[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
     *) die 2 "bad sprint id: ${S_id:-<empty>} (want s_ + 8 hex)" ;;
   esac
+  # lead becomes a hermes --assignee argument: a flag or a space is injection,
+  # and a leading dash is a flag even though it sits inside the char class.
+  case $S_lead in
+    "") S_lead=default ;;
+    -*|*[!A-Za-z0-9_-]*) die 2 "bad lead: $S_lead (want [A-Za-z0-9_-]{1,32}, no leading dash)" ;;
+  esac
+  [ "${#S_lead}" -le 32 ] || die 2 "bad lead: over 32 chars"
   { [ "$q_n" -ge 1 ] && [ "$q_n" -le 40 ]; } \
     || die 2 "bad quests count: $q_n (want 1..40)"
   i=0
@@ -381,6 +427,10 @@ load_sprint() {
       ""|*[!A-Za-z0-9_.:-]*) die 2 "bad quest id at quests#$i: ${qid:-<empty>}" ;;
     esac
     [ "${#qid}" -le 64 ] || die 2 "bad quest id at quests#$i: over 64 chars"
+    case $qids in
+      *" $qid "*) die 2 "duplicate quest id at quests#$i: $qid" ;;
+    esac
+    qids="$qids$qid "
     i=$((i + 1))
   done
 }
@@ -404,24 +454,27 @@ sprint_age() {
   esac
 }
 
-# One scrub pass at emit time: keys survive, values become [redacted].
+# One scrub pass at emit time: keys survive, values become [redacted]. The
+# provider shapes keep a 6-char floor so a word like sk-learn survives, and
+# the key=value rules take ':' as a separator as well as '='.
 scrub() {
+  local K='([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Pp][Ii][Kk][Ee][Yy])'
   sed -E \
-    -e 's/sk-[A-Za-z0-9_-]{12,}/[redacted]/g' \
-    -e 's/lek_live_[A-Za-z0-9]+/[redacted]/g' \
-    -e 's/ghp_[A-Za-z0-9]{20,}/[redacted]/g' \
-    -e 's/AKIA[0-9A-Z]{12,}/[redacted]/g' \
-    -e 's/eyJ[A-Za-z0-9._-]{20,}/[redacted]/g' \
+    -e 's/sk-[A-Za-z0-9_-]{6,}/[redacted]/g' \
+    -e 's/lek_live_[A-Za-z0-9]{6,}/[redacted]/g' \
+    -e 's/ghp_[A-Za-z0-9]{6,}/[redacted]/g' \
+    -e 's/AKIA[0-9A-Z]{6,}/[redacted]/g' \
+    -e 's/eyJ[A-Za-z0-9._-]{6,}/[redacted]/g' \
     -e 's/[Bb]earer[[:space:]]+[A-Za-z0-9._~+\/=-]+/Bearer [redacted]/g' \
-    -e "s/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Pp][Ii][Kk][Ee][Yy])=\"[^\"]*\"/\1=[redacted]/g" \
-    -e "s/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Pp][Ii][Kk][Ee][Yy])='[^']*'/\1=[redacted]/g" \
-    -e "s/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Pp][Ii][Kk][Ee][Yy])=[^[:space:]\"']+/\1=[redacted]/g"
+    -e "s/$K[:=][[:space:]]*\"[^\"]*\"/\1=[redacted]/g" \
+    -e "s/$K[:=][[:space:]]*'[^']*'/\1=[redacted]/g" \
+    -e "s/$K[:=][[:space:]]*[^[:space:]\"']+/\1=[redacted]/g"
 }
 
 # Cap one quest section at 6000 chars on a line boundary so a giant quest
 # cannot eat the rest of the package; the tail line points at the source.
 trunc_section() {
-  awk -v jp="${1:-}" '
+  JP=${1:-} awk '
     { line[NR] = $0 }
     END {
       total = 0
@@ -433,8 +486,19 @@ trunc_section() {
         used += length(line[i]) + 1; last = i
       }
       for (i = 1; i <= last; i++) print line[i]
-      printf "section truncated at 6000 chars, full job json: %s\n", jp
+      printf "section truncated at 6000 chars, full job json: %s\n", ENVIRON["JP"]
     }'
+}
+
+# One index line at 160 chars; a clipped line says its full length, never a
+# silent truncation.
+clip_line() {
+  local s=${1-}
+  if [ "${#s}" -le 160 ]; then
+    printf '%s\n' "$s"
+  else
+    printf '%s ... (clipped from %d chars)\n' "$(printf '%.160s' "$s")" "${#s}"
+  fi
 }
 
 build_sprint_pack() {
@@ -462,7 +526,8 @@ build_sprint_pack() {
   printf '## acceptance\n\n'
   i=0
   while [ "$i" -lt "$q_n" ]; do
-    printf -- '- %s: %s\n' "${q_id[$i]}" "${q_acceptance[$i]:-none recorded}"
+    printf -- '- %s: ' "${q_id[$i]}"
+    printf '%s\n' "${q_acceptance[$i]:-none recorded}" | trunc_section "${q_jobPath[$i]:-}"
     i=$((i + 1))
   done
   i=0
@@ -475,27 +540,35 @@ build_sprint_pack() {
   done
 }
 
-# The short clipboard index used when the package is too big to paste.
+# The short clipboard index used when the package is too big to paste: at
+# most 40 quest lines of 160 chars each, and it says what it dropped.
 sprint_index() {
-  local i
-  printf '# %s\n\n' "${S_name:-$S_id}"
-  printf 'sprint %s / target %s / %d quests / created %s\n\n' \
+  local i=0 shown=0 dropped
+  printf '# '
+  clip_line "${S_name:-$S_id}"
+  printf '\nsprint %s / target %s / %d quests / created %s\n\n' \
     "$S_id" "${S_target:-?}" "$q_n" "$(sprint_age)"
-  printf 'goal: %s\n\n' "${S_goal}"
-  i=0
-  while [ "$i" -lt "$q_n" ]; do
-    printf '%d. %s %s\n' $((i + 1)) "${q_id[$i]}" "${q_title[$i]:-untitled}"
+  printf 'goal: '
+  clip_line "${S_goal:-}"
+  printf '\n'
+  while [ "$i" -lt "$q_n" ] && [ "$shown" -lt 40 ]; do
+    clip_line "$(printf '%d. %s %s' $((i + 1)) "${q_id[$i]}" "${q_title[$i]:-untitled}")"
+    shown=$((shown + 1))
     i=$((i + 1))
   done
+  dropped=$((q_n - shown))
+  [ "$dropped" -gt 0 ] && printf '%d index lines dropped\n' "$dropped"
   printf '\npackage: %s\n' "$1"
 }
 
 # Temp beside the target then rename: a crash must not leave half a package.
+# mktemp, not $$: a predictable temp name follows a pre-planted symlink, and
+# the same directory keeps the rename atomic.
 write_sprint_pack() {
   local out=$1 tmp
   mkdir -p "$(dirname "$out")" 2>/dev/null \
     || die 2 "cannot create packs dir: $(dirname "$out")"
-  tmp="$out.tmp.$$"
+  tmp=$(mktemp "${out}.tmp.XXXXXX") || die 2 "cannot make temp beside: $out"
   if ! { build_sprint_pack | scrub > "$tmp"; }; then
     rm -f "$tmp"
     die 2 "cannot write pack: $out"
@@ -508,7 +581,7 @@ case $cmd in
   build)
     [ $# -eq 2 ] || usage
     load_job "$2"
-    build_pack ;;
+    build_pack | scrub ;;
   copy)
     [ $# -eq 2 ] || usage
     load_job "$2"
@@ -579,6 +652,7 @@ case $cmd in
     command -v hermes >/dev/null 2>&1 || die 5 "hermes not on PATH"
     i=0
     while [ "$i" -lt "$q_n" ]; do
+      # rank is 1..4 or it falls back to the P label, else 4, the default.
       rank=${q_priority_rank[$i]:-}
       case $rank in
         ''|*[!0-9]*)
@@ -593,10 +667,14 @@ case $cmd in
       esac
       body="sprint ${S_name:-$S_id} ($S_id) quest $((i + 1)) of $q_n job ${q_jobPath[$i]:-none}"
       # argv only, no retries: a title is data, and one press is one shot.
+      # Each argv element takes the same scrub pass a package does.
+      stitle=$(printf '%s' "${q_title[$i]:-${q_id[$i]}}" | scrub)
+      sbody=$(printf '%s' "$body" | scrub)
+      slead=$(printf '%s' "$S_lead" | scrub)
       hermes kanban create \
-        --title "${q_title[$i]:-${q_id[$i]}}" \
-        --body "$body" \
-        --assignee "${S_lead:-default}" \
+        --title "$stitle" \
+        --body "$sbody" \
+        --assignee "$slead" \
         --priority "$((5 - rank))" \
         || printf 'job-pack: kanban create failed for %s\n' "${q_id[$i]}" >&2
       i=$((i + 1))
