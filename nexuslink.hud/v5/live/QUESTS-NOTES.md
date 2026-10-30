@@ -707,13 +707,21 @@ clock's dot line).
 
 - The pager rule draws one segment per tracked quest up to eight; past eight it
   scales the lit one. That is a pager, not a chart (comment in the widget).
-- The popup lists at most nine rows and says `+N more open` (the shared
-  JobList/panel cap, unchanged).
+- The quests popup shows a seven row viewport inside a 558 px panel (the crew
+  popup's 560 px ceiling: 150 + 7 * 52 + 44) and scrolls to every row, with a
+  3 px bar when the pool does not fit. The old `maxRows 9` slice and its
+  `+N more open` line are gone (QUESTS-OPS part A).
+- Overlap audit, quests state, Homebrew Qt (`verify/audit.sh` hardcodes the
+  Linux qml path): `texts=46 words=101 minPx=16 overlaps=4 clipped=0`. All four
+  are the deck's own zoomed clock digits and two widget pairs, identical in the
+  crew state and present at the base commit; quests-owned overlaps are 0. The
+  panel's centre is (1279.5, 719.5) against a deck centre of (1280, 720).
 - The card shows the open pool; a quest that is not a board card (no job row)
   has no way onto the card yet. The track map is keyed by card id.
 - A Linux install is not done (Marcel was gaming); the Linux worker's run of
-  these suites is still owed, in particular `audit.sh` in its native form and
-  the seam on a real compositor.
+  these suites is still owed, in particular `audit.sh` in its native form, the
+  seam and the popup on a real compositor, and a live smoke of the sprint
+  actions (`SprintShell` under Quickshell and a real 600 ms hold).
 
 ## QUESTS-OPS R-LAST
 
