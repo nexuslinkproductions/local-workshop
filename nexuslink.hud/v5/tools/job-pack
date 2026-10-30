@@ -10,7 +10,8 @@
 #   job-pack sprint-write SPRINTJSON     write packs/<sprint id>.md
 #   job-pack sprint-copy SPRINTJSON      write, then clipboard (index if huge)
 #   job-pack sprint-open devin|hermes SPRINTJSON   game guard, write, launch
-#   job-pack sprint-file SPRINTJSON      one kanban card per quest, argv only
+#   job-pack sprint-file SPRINTJSON      one kanban card per quest, argv only,
+#                                        then 'created n of m cards'
 #   job-pack --self-check                run tools/tests/test_job_pack.sh
 #
 # Sources: docs/spec-crewlive.md (job shape, pack contents, exit contract);
@@ -38,11 +39,17 @@
 #   launched; titles and goals are printf data only, never shell words.
 # - Secrets are stripped by one scrub pass every emitted value takes, whether
 #   the value lands in a package, an index or hermes kanban argv.
-# - A quest section caps at 6000 chars and the clipboard falls back to a short
-#   index over 12000, so one giant quest cannot eat the handoff; the index
-#   itself caps at 40 lines of 160 chars, clipped, never silently truncated.
-# - sprint-file is argv-only hermes kanban create with no retries: the HUD
-#   gates it behind a hold-to-confirm, so one press must mean one shot.
+# - A quest section caps at 6000 chars keeping its head with a written clip
+#   marker, and the clipboard falls back to a short index over 12000, so one
+#   giant quest cannot eat the handoff; the index itself caps at 40 lines of
+#   160 chars, clipped, never silently truncated.
+# - sprint-file is argv-only `hermes kanban create <title> --body-file`, one
+#   shot per card with no retries, and it stops at the first failed create:
+#   the HUD gates it behind a hold-to-confirm, so one press must mean one
+#   shot, and 'created n of m cards' says what the board really got.
+# - A sprint target is a word from a closed set (devin|hermes|hermes-mac):
+#   anything else, like a planted --yolo, dies at load instead of being
+#   printed and silently coerced at launch.
 # - Numeric json fields are forced to digits or empty at ingest (num): bash
 #   arithmetic re-expands array subscripts, so a raw value like now[$(cmd)]
 #   must never reach $(( )) or a [...] subscript.
@@ -411,6 +418,14 @@ load_sprint() {
     s_[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
     *) die 2 "bad sprint id: ${S_id:-<empty>} (want s_ + 8 hex)" ;;
   esac
+  # target is printed in the header and picks the launch lane: only a word
+  # from the closed set may pass; absent means devin, anything else (a
+  # planted --yolo included) dies here instead of being coerced at launch.
+  case ${S_target:-} in
+    "") S_target=devin ;;
+    devin|hermes|hermes-mac) ;;
+    *) die 2 "bad target: $S_target (want devin|hermes|hermes-mac)" ;;
+  esac
   # lead becomes a hermes --assignee argument: a flag or a space is injection,
   # and a leading dash is a flag even though it sits inside the char class.
   case $S_lead in
@@ -454,25 +469,32 @@ sprint_age() {
   esac
 }
 
-# One scrub pass at emit time: keys survive, values become [redacted]. The
-# provider shapes keep a 6-char floor so a word like sk-learn survives, and
-# the key=value rules take ':' as a separator as well as '='.
+# One scrub pass at emit time: the provider shapes sk-, lek_live_, ghp_,
+# github_pat_, AKIA, eyJ, xox[bapors]- and AIza become [redacted]; so do the
+# values of password, secret, token, api_key and apikey after ':' or '=',
+# while the key name survives. Every shape keeps a 6-char floor so a word
+# like sk-learn survives.
 scrub() {
   local K='([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Pp][Ii][Kk][Ee][Yy])'
   sed -E \
     -e 's/sk-[A-Za-z0-9_-]{6,}/[redacted]/g' \
     -e 's/lek_live_[A-Za-z0-9]{6,}/[redacted]/g' \
     -e 's/ghp_[A-Za-z0-9]{6,}/[redacted]/g' \
+    -e 's/github_pat_[A-Za-z0-9_]{6,}/[redacted]/g' \
     -e 's/AKIA[0-9A-Z]{6,}/[redacted]/g' \
     -e 's/eyJ[A-Za-z0-9._-]{6,}/[redacted]/g' \
+    -e 's/xox[bapors]-[A-Za-z0-9-]{6,}/[redacted]/g' \
+    -e 's/AIza[0-9A-Za-z_-]{6,}/[redacted]/g' \
     -e 's/[Bb]earer[[:space:]]+[A-Za-z0-9._~+\/=-]+/Bearer [redacted]/g' \
     -e "s/$K[:=][[:space:]]*\"[^\"]*\"/\1=[redacted]/g" \
     -e "s/$K[:=][[:space:]]*'[^']*'/\1=[redacted]/g" \
     -e "s/$K[:=][[:space:]]*[^[:space:]\"']+/\1=[redacted]/g"
 }
 
-# Cap one quest section at 6000 chars on a line boundary so a giant quest
-# cannot eat the rest of the package; the tail line points at the source.
+# Cap one quest section at 6000 chars so a giant quest cannot eat the rest
+# of the package: whole lines that fit, then the head of the first line that
+# does not with a written clip marker, then a tail line that points at the
+# source (or 'not named' when the feed carried no jobPath).
 trunc_section() {
   JP=${1:-} awk '
     { line[NR] = $0 }
@@ -480,13 +502,20 @@ trunc_section() {
       total = 0
       for (i = 1; i <= NR; i++) total += length(line[i]) + 1
       if (total <= 6000) { for (i = 1; i <= NR; i++) print line[i]; exit }
-      used = 0; last = 0
+      jp = ENVIRON["JP"]
+      if (jp == "") jp = "not named"
+      used = 0
       for (i = 1; i <= NR; i++) {
-        if (used + length(line[i]) + 1 > 6000) break
-        used += length(line[i]) + 1; last = i
+        L = length(line[i])
+        if (used + L + 1 > 6000) {
+          room = 6000 - used - 22
+          if (room > 0) printf "%s ... (clipped at 6000)\n", substr(line[i], 1, room)
+          break
+        }
+        print line[i]
+        used += L + 1
       }
-      for (i = 1; i <= last; i++) print line[i]
-      printf "section truncated at 6000 chars, full job json: %s\n", ENVIRON["JP"]
+      printf "section truncated at 6000 chars, full job json: %s\n", jp
     }'
 }
 
@@ -568,12 +597,19 @@ write_sprint_pack() {
   local out=$1 tmp
   mkdir -p "$(dirname "$out")" 2>/dev/null \
     || die 2 "cannot create packs dir: $(dirname "$out")"
+  # A directory (or anything that is not a regular file) at the target must
+  # stop the write before mv: rename onto a directory moves the temp inside
+  # it and would still print "wrote".
+  if { [ -e "$out" ] || [ -L "$out" ]; } && [ ! -f "$out" ]; then
+    die 2 "pack target is not a regular file: $out"
+  fi
   tmp=$(mktemp "${out}.tmp.XXXXXX") || die 2 "cannot make temp beside: $out"
   if ! { build_sprint_pack | scrub > "$tmp"; }; then
     rm -f "$tmp"
     die 2 "cannot write pack: $out"
   fi
   mv "$tmp" "$out" 2>/dev/null || { rm -f "$tmp"; die 2 "cannot write pack: $out"; }
+  [ -f "$out" ] || die 2 "pack missing after rename: $out"
 }
 
 cmd=${1:-}
@@ -641,8 +677,11 @@ case $cmd in
     load_sprint "$3"
     game_guard
     # The workspace check runs before the write: a sprint that cannot launch
-    # must not leave a package behind.
-    [ -d "${q_workspace[0]:-}" ] || die 5 "workspace not found: ${q_workspace[0]:-<empty>}"
+    # must not leave a package behind, and a first quest with no workspace in
+    # the feed says so instead of printing an empty path.
+    [ -n "${q_workspace[0]:-}" ] \
+      || die 5 "first quest has no workspace in the feed: ${q_id[0]:-?}"
+    [ -d "${q_workspace[0]}" ] || die 5 "workspace not found: ${q_workspace[0]}"
     out=$(sprint_pack_path)
     write_sprint_pack "$out"
     launch "$2" "$out" "${q_workspace[0]}" ;;
@@ -650,6 +689,9 @@ case $cmd in
     [ $# -eq 2 ] || usage
     load_sprint "$2"
     command -v hermes >/dev/null 2>&1 || die 5 "hermes not on PATH"
+    btmp=$(mktemp "${TMPDIR:-/tmp}/jobpack-body.XXXXXX") \
+      || die 2 "cannot make body temp"
+    made=0
     i=0
     while [ "$i" -lt "$q_n" ]; do
       # rank is 1..4 or it falls back to the P label, else 4, the default.
@@ -666,19 +708,30 @@ case $cmd in
         *) rank=4 ;;
       esac
       body="sprint ${S_name:-$S_id} ($S_id) quest $((i + 1)) of $q_n job ${q_jobPath[$i]:-none}"
-      # argv only, no retries: a title is data, and one press is one shot.
-      # Each argv element takes the same scrub pass a package does.
+      # The real CLI takes the title as a positional argument: --title does
+      # not exist and errors the call out, so a title goes first in argv.
+      # The body goes through --body-file, never --body: the flag reads a
+      # path or '-', and one temp for the whole run keeps any body text out
+      # of argv entirely (embedded newlines or flag-like lines included)
+      # without a stdin pipe that could collide with prompts. Title, body
+      # and assignee each take the same scrub pass a package does.
       stitle=$(printf '%s' "${q_title[$i]:-${q_id[$i]}}" | scrub)
-      sbody=$(printf '%s' "$body" | scrub)
       slead=$(printf '%s' "$S_lead" | scrub)
-      hermes kanban create \
-        --title "$stitle" \
-        --body "$sbody" \
+      printf '%s\n' "$body" | scrub > "$btmp"
+      if hermes kanban create "$stitle" \
+        --body-file "$btmp" \
         --assignee "$slead" \
-        --priority "$((5 - rank))" \
-        || printf 'job-pack: kanban create failed for %s\n' "${q_id[$i]}" >&2
+        --priority "$((5 - rank))"; then
+        made=$((made + 1))
+      else
+        printf 'job-pack: kanban create failed for %s\n' "${q_id[$i]}" >&2
+        break
+      fi
       i=$((i + 1))
-    done ;;
+    done
+    rm -f "$btmp"
+    printf 'created %s of %s cards\n' "$made" "$q_n"
+    [ "$made" -eq "$q_n" ] || exit 5 ;;
   --self-check)
     t="$(cd "$(dirname "$0")" && pwd)/tests/test_job_pack.sh"
     [ -r "$t" ] || die 1 "self-check missing: $t"

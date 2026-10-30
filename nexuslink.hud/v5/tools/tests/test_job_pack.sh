@@ -67,15 +67,39 @@ SH
 # hermes stub: STUB_ARGV gets the devin-style argv+cwd record (for
 # `hermes chat` launches); STUB_HERMES gets a running kanban call log and the
 # stub prints a card id the way `hermes kanban create` prints the new card id.
+# The real CLI takes the title positionally: the stub rejects a --title argv
+# with exit 1 and a usage line the same way, so a regression cannot pass
+# silently. --body-file contents land in the log as body= lines, and
+# STUB_FAIL_AT=n makes the nth call fail the way a dead board would.
 cat > "$tmp/bin/hermes" <<'SH'
 #!/usr/bin/env bash
+for a in "$@"; do
+  case $a in
+    --title|--title=*)
+      printf 'usage: hermes kanban create [-h] [--body BODY] [--body-file PATH] [--assignee ASSIGNEE] [--priority PRIORITY] [--json] title\n' >&2
+      printf 'hermes: error: unrecognized arguments: --title\n' >&2
+      exit 1 ;;
+  esac
+done
 if [ -n "${STUB_ARGV:-}" ]; then
   { printf 'arg=%s\n' "$@"; printf 'cwd=%s\n' "$PWD"; } > "$STUB_ARGV"
 fi
 if [ -n "${STUB_HERMES:-}" ]; then
   printf 'arg=%s\n' "$@" >> "$STUB_HERMES"
+  prev=""
+  for a in "$@"; do
+    if [ "$prev" = "--body-file" ]; then
+      printf 'bodyfile=%s\n' "$a" >> "$STUB_HERMES"
+      sed 's/^/body=/' "$a" >> "$STUB_HERMES"
+    fi
+    prev=$a
+  done
   printf -- '---\n' >> "$STUB_HERMES"
   n=$(grep -c '^---$' "$STUB_HERMES" 2>/dev/null)
+  if [ -n "${STUB_FAIL_AT:-}" ] && [ "${n:-0}" -ge "$STUB_FAIL_AT" ]; then
+    printf 'hermes: error: board write refused (stub)\n' >&2
+    exit 1
+  fi
   printf 'k_card_%s\n' "${n:-0}"
 fi
 SH
@@ -340,12 +364,14 @@ JSON
   for want in '## quest 2 of 2: small' 'q2-marker' 'Work in /w2 on branch b2'; do
     case $out in *"$want"*) ;; *) printf '  missing: %s\n' "$want"; return 1 ;; esac
   done
-  # The 6000 cap is per quest section: the giant acceptance must not appear
-  # between the quest 1 heading and the quest 2 heading.
+  # The 6000 cap is per quest section: the giant acceptance keeps its head
+  # inside quest 1 but the clip leaves most of the 20000 chars on the floor.
   sec=$(printf '%s\n' "$out" | awk '/## quest 1 of 2:/{f=1;next} /## quest 2 of 2:/{f=0} f')
   case $sec in *'section truncated at 6000 chars, full job json: /cap/c1.job.json'*) ;; *)
     printf '  no truncation line in section 1\n'; return 1 ;; esac
-  case $sec in *xxxx*) printf '  the 20000 char acceptance survived in section 1\n'; return 1 ;; esac
+  xc=$(printf '%s' "$sec" | tr -cd 'x' | wc -c | tr -d ' ')
+  [ "$xc" -gt 100 ] || { printf '  clipped head not kept: %s x\n' "$xc"; return 1; }
+  [ "$xc" -lt 6100 ] || { printf '  the 20000 char acceptance survived in section 1\n'; return 1; }
   [ "${#sec}" -lt 6150 ] || { printf '  section over cap: %s chars\n' "${#sec}"; return 1; }
   return 0
 }
@@ -475,6 +501,8 @@ case_sprint_file() {
   for want in k_card_1 k_card_2 k_card_3; do
     case $out in *"$want"*) ;; *) printf '  id not echoed: %s\n' "$want"; return 1 ;; esac
   done
+  [ "$(printf '%s\n' "$out" | tail -n 1)" = "created 3 of 3 cards" ] \
+    || { printf '  no count line: %s\n' "$out"; return 1; }
   [ "$(grep -c '^arg=kanban$' "$STUB_HERMES")" -eq 3 ] || { printf '  not kanban create\n'; return 1; }
   prios=$(awk '$0 == "arg=--priority" { getline; sub(/^arg=/, ""); print }' "$STUB_HERMES")
   [ "$prios" = "4
@@ -482,8 +510,10 @@ case_sprint_file() {
 1" ] || { printf '  priorities wrong: %s\n' "$prios"; return 1; }
   [ "$(grep -c '^arg=ops-lead$' "$STUB_HERMES")" -eq 3 ] || { printf '  assignee wrong\n'; return 1; }
   grep -qF 'arg=first quest' "$STUB_HERMES" || { printf '  title missing\n'; return 1; }
-  grep -qF 'quest 1 of 3' "$STUB_HERMES" || { printf '  body misses order\n'; return 1; }
-  grep -qF "s_1a2b3c4d" "$STUB_HERMES" || { printf '  body misses sprint\n'; return 1; }
+  [ "$(grep -c '^arg=--body-file$' "$STUB_HERMES")" -eq 3 ] \
+    || { printf '  body not via --body-file\n'; return 1; }
+  grep -qF 'body=sprint Sprint HUD 2026-10-30 (s_1a2b3c4d) quest 1 of 3' "$STUB_HERMES" \
+    || { printf '  body misses order\n'; return 1; }
   grep -qF "$tmp/t_q1aaaa.job.json" "$STUB_HERMES" || { printf '  body misses jobPath\n'; return 1; }
   grep -qx 'arg=--json' "$STUB_HERMES" && { printf '  --json passed\n'; return 1; }
   return 0
@@ -726,6 +756,182 @@ case_tmp_safe() {
   return 0
 }
 
+# --- repair cases (PK-R2) -------------------------------------------------
+
+# The stub mirrors the real CLI: --title is not a flag, so a --title argv
+# must die with exit 1 and a usage line even before the card log opens.
+case_file_title_rejected() {
+  local out rc
+  rm -f "$tmp/title.log"
+  out=$(PATH="$tmp/bin:$PATH" STUB_HERMES="$tmp/title.log" \
+    hermes kanban create --title x 2>&1); rc=$?
+  [ "$rc" -eq 1 ] || { printf '  stub exit %s, wanted 1\n' "$rc"; return 1; }
+  case $out in *usage*) ;; *) printf '  no usage line: %s\n' "$out"; return 1 ;; esac
+  case $out in *'unrecognized arguments: --title'*) ;; *)
+    printf '  no reason line: %s\n' "$out"; return 1 ;; esac
+  return 0
+}
+
+# A failed create stops the run: no retry, the rest of the sprint is not
+# attempted, the count line says what the board really got, exit 5.
+case_file_partial() {
+  local out rc err last
+  export STUB_HERMES="$tmp/hermes.log"; rm -f "$STUB_HERMES"
+  out=$(PATH="$tmp/bin:$PATH" STUB_FAIL_AT=2 "$jp" sprint-file "$sprint" 2>"$tmp/err"); rc=$?
+  err=$(cat "$tmp/err")
+  [ "$rc" -eq 5 ] || { printf '  exit %s, wanted 5: %s\n' "$rc" "$err"; return 1; }
+  last=$(printf '%s\n' "$out" | tail -n 1)
+  [ "$last" = "created 1 of 3 cards" ] || { printf '  last line: %s\n' "$last"; return 1; }
+  case $err in *'kanban create failed for t_q2bbbb'*) ;; *)
+    printf '  failure names no quest: %s\n' "$err"; return 1 ;; esac
+  [ "$(grep -c '^---$' "$STUB_HERMES")" -eq 2 ] \
+    || { printf '  run did not stop at the failure\n'; return 1; }
+  return 0
+}
+
+case_scrub_ghpat() {
+  local s="$tmp/ghpat.sprint.json" out rc
+  cat > "$s" <<'JSON'
+{"id":"s_a9b8c7d6","name":"gp","goal":"key github_pat_11ABCDEFGHIJKLMNOPQRST_uvwxyz0123456789 tail and github_patient stays","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_g1","title":"t","priority":"P1","priority_rank":1,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  out=$("$jp" sprint "$s" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  case $out in *'github_pat_11ABC'*) printf '  pat survived\n'; return 1 ;; esac
+  case $out in *'key [redacted] tail and github_patient stays'*) ;; *)
+    printf '  redaction or neighbour missing\n'; return 1 ;; esac
+  return 0
+}
+
+case_scrub_xoxb() {
+  local s="$tmp/xoxb.sprint.json" out rc
+  cat > "$s" <<'JSON'
+{"id":"s_b9a8c7d6","name":"xb","goal":"key xoxb-1234567890-abcdefghijkl tail and xox-abc stays","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_x1","title":"t","priority":"P1","priority_rank":1,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  out=$("$jp" sprint "$s" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  case $out in *'xoxb-1234567890'*) printf '  token survived\n'; return 1 ;; esac
+  case $out in *'key [redacted] tail and xox-abc stays'*) ;; *)
+    printf '  redaction or neighbour missing\n'; return 1 ;; esac
+  return 0
+}
+
+case_scrub_aiza() {
+  local s="$tmp/aiza.sprint.json" out rc
+  cat > "$s" <<'JSON'
+{"id":"s_c9b8a7d6","name":"az","goal":"key AIzaSyD4iE2xVSpkLvkRlawKl-mN43pci tail and AIza12345 stays","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_a1","title":"t","priority":"P1","priority_rank":1,"workspace":"/w","branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  out=$("$jp" sprint "$s" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  case $out in *'AIzaSyD4iE2xVSpk'*) printf '  key survived\n'; return 1 ;; esac
+  case $out in *'key [redacted] tail and AIza12345 stays'*) ;; *)
+    printf '  redaction or neighbour missing\n'; return 1 ;; esac
+  return 0
+}
+
+# A directory at the pack path must stop the write: mv would put the temp
+# inside it and still print "wrote".
+case_write_target_dir() {
+  local packs="$HOME/.local/state/nexuslink/packs" out rc
+  rm -rf "$packs"; mkdir -p "$pack"
+  out=$("$jp" sprint-write "$sprint" 2>&1); rc=$?
+  [ "$rc" -eq 2 ] || { printf '  exit %s, wanted 2: %s\n' "$rc" "$out"; return 1; }
+  [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] || { printf '  not one line: %s\n' "$out"; return 1; }
+  [ -d "$pack" ] || { printf '  target directory gone\n'; return 1; }
+  [ -z "$(ls -A "$pack")" ] || { printf '  package moved into the directory\n'; return 1; }
+  rm -rf "$pack"
+  return 0
+}
+
+# A single line over the cap keeps its head instead of dropping the whole
+# line, and the marker says where it was cut.
+case_trunc_clip() {
+  local big c out rc xcount
+  big=$(printf 'x%.0s' $(seq 1 20000))
+  c="$tmp/clip.sprint.json"
+  cat > "$c" <<JSON
+{"id":"s_c4d5e6f7","name":"clip","goal":"g","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_clip","title":"big","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"$big","jobPath":"/clip/t_clip.job.json"}]}
+JSON
+  out=$("$jp" sprint "$c" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  case $out in *'... (clipped at 6000)'*) ;; *) printf '  no clip marker\n'; return 1 ;; esac
+  case $out in *'full job json: /clip/t_clip.job.json'*) ;; *)
+    printf '  no pointer\n'; return 1 ;; esac
+  xcount=$(printf '%s' "$out" | tr -cd 'x' | wc -c | tr -d ' ')
+  [ "$xcount" -gt 1000 ] || { printf '  head not kept: %s x\n' "$xcount"; return 1; }
+  [ "$xcount" -lt 13000 ] || { printf '  not clipped: %s x\n' "$xcount"; return 1; }
+  return 0
+}
+
+# An empty jobPath must not leave the pointer empty: it says 'not named'.
+case_trunc_nonamed() {
+  local big c out rc
+  big=$(printf 'x%.0s' $(seq 1 20000))
+  c="$tmp/nonamed.sprint.json"
+  cat > "$c" <<JSON
+{"id":"s_d4e5f6a7","name":"nn","goal":"g","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_nn","title":"big","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"$big"}]}
+JSON
+  out=$("$jp" sprint "$c" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  case $out in *'full job json: not named'*) ;; *)
+    printf '  no not-named pointer\n'; return 1 ;; esac
+  printf '%s\n' "$out" | grep -qE 'full job json:[[:space:]]*$' \
+    && { printf '  empty pointer survived\n'; return 1; }
+  return 0
+}
+
+# A first quest with no workspace in the feed says what happened, exits 5,
+# writes nothing and launches nothing.
+case_sprint_open_noworkfeed() {
+  local f out rc fpack
+  f="$tmp/nows.sprint.json"
+  fpack="$HOME/.local/state/nexuslink/packs/s_d4e5f6a8.md"
+  cat > "$f" <<JSON
+{"id":"s_d4e5f6a8","name":"nows","goal":"g","target":"devin","created":1,"lead":"l",
+ "quests":[{"id":"t_nows","title":"t","priority":"P1","priority_rank":1,
+ "branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  set_flag 0 false
+  rm -f "$tmp/argv" "$fpack"; export STUB_ARGV="$tmp/argv"
+  out=$(PATH="$tmp/bin:$PATH" "$jp" sprint-open devin "$f" 2>&1); rc=$?
+  [ "$rc" -eq 5 ] || { printf '  exit %s, wanted 5\n' "$rc"; return 1; }
+  case $out in *'first quest has no workspace in the feed: t_nows'*) ;; *)
+    printf '  no reason line: %s\n' "$out"; return 1 ;; esac
+  sleep 0.3
+  [ ! -s "$tmp/argv" ] || { printf '  stub ran anyway\n'; return 1; }
+  [ ! -e "$fpack" ] || { printf '  pack written anyway\n'; return 1; }
+  return 0
+}
+
+case_bad_target() {
+  local f="$tmp/badtarget.sprint.json"
+  cat > "$f" <<'JSON'
+{"id":"s_f1a2b3c4","name":"bt","goal":"g","target":"--yolo","created":1,"lead":"l",
+ "quests":[{"id":"t_bt","title":"t","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  bad_check "$f" 'target'
+}
+
+case_target_default() {
+  local f="$tmp/notarget.sprint.json" out rc
+  cat > "$f" <<'JSON'
+{"id":"s_a5b6c7d8","name":"dt","goal":"g","created":1,"lead":"l",
+ "quests":[{"id":"t_dt","title":"t","priority":"P1","priority_rank":1,"workspace":"/w",
+ "branch":"b","acceptance":"a","jobPath":"/j"}]}
+JSON
+  out=$("$jp" sprint "$f" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] || { printf '  exit %s\n' "$rc"; return 1; }
+  case $out in *'target devin'*) ;; *) printf '  no devin default: %s\n' "$out"; return 1 ;; esac
+  return 0
+}
+
 check "build: title, workspace, branch, acceptance, commits, under 1200 words" case_build
 check "build: missing job json exits 2 with one line" case_missing_job
 check "open: fresh gaming flag exits 3 and names the class" case_game_fresh
@@ -764,6 +970,17 @@ check "sprint: raw tab or newline in a string exits 2 naming the field" case_ctr
 check "sprint: duplicate quest id exits 2 naming the id" case_dup_id
 check "sprint-file: priority_rank 0, 9, abc and missing clamp to 1..4" case_rank_clamp
 check "sprint-write: mktemp temp, planted symlink untouched, no residue" case_tmp_safe
+check "sprint-file: stub mirrors the real CLI and rejects a --title argv" case_file_title_rejected
+check "sprint-file: second create fails, run stops, created 1 of 3, exit 5" case_file_partial
+check "sprint: github_pat_ token redacts, github_patient survives" case_scrub_ghpat
+check "sprint: xoxb- token redacts, xox- survives" case_scrub_xoxb
+check "sprint: AIza key redacts, short AIza survives" case_scrub_aiza
+check "sprint-write: directory at target exits 2, nothing moved inside" case_write_target_dir
+check "sprint: 20000 char line clips keeping its head with the marker" case_trunc_clip
+check "sprint: empty jobPath pointer says not named" case_trunc_nonamed
+check "sprint-open: first quest without workspace exits 5 naming the id" case_sprint_open_noworkfeed
+check "sprint: flag-shaped target exits 2 naming target" case_bad_target
+check "sprint: absent target defaults to devin" case_target_default
 
 printf '%s: %s ok, %s failed\n' "$([ "$bad" -eq 0 ] && printf PASS || printf FAIL)" "$pass" "$bad"
 [ "$bad" -eq 0 ] || exit 1
