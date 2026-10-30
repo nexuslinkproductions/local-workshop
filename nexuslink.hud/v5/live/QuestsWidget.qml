@@ -102,6 +102,20 @@ WidgetBase {
             return j.jobs
         return []
     }
+    // Every feed refresh stamps liveness on the stored quest entries, so a
+    // 30 day prune can never drop a card that is still on the board. The
+    // stamp is memory only: the document moves on explicit user saves.
+    function noteLive() {
+        if (!root.cfg || !root.cfg.noteLive)
+            return
+        var src = root.jobList()
+        var ids = []
+        for (var i = 0; i < src.length; i++)
+            ids.push(root.str(src[i] && src[i].id))
+        root.cfg.noteLive(ids)
+    }
+    onJobsChanged: root.noteLive()
+    Component.onCompleted: root.noteLive()
     function ageH(seconds) {
         var n = Number(seconds)
         if (!isFinite(n) || n < 0)
@@ -126,6 +140,7 @@ WidgetBase {
                 "state": root.stateOf(j.state),
                 "host": root.str(j.host),
                 "last_h": root.ageH(j.age_s),
+                "age_s": j.age_s,
                 "reason": root.str(j.sub),
                 "next": root.str(j.next),
                 "jobPath": root.str(j.jobPath),
@@ -135,13 +150,17 @@ WidgetBase {
         }
         return out
     }
+    // QUESTS-OPS part B1: the rotation walks the ops order - priority rank,
+    // then blocked/running/waiting, then the longest wait first - so the
+    // first face drawn is the top priority card. `pool` keeps the feed order
+    // for the readers that expect it; `quests` is the sorted rotation.
     readonly property var quests: {
         var out = []
         var p = root.pool || []
         for (var i = 0; i < p.length; i++)
             if (p[i] && p[i].tracked !== false)
                 out.push(p[i])
-        return out
+        return root.cfg.sortRows ? root.cfg.sortRows(out) : out
     }
     readonly property int count: root.quests.length
     readonly property string mode: root.count === 0 ? "empty"

@@ -55,6 +55,12 @@ Item {
     // id -> tracked. The list never reads the config itself: the caller owns it.
     property var trackedIds: ({})
 
+    // QUESTS-OPS part B1: the row's priority tag. Off by default, so the crew
+    // rows and the Agents popup are untouched; the quests popup turns it on
+    // and hands rows that carry `pri` (rank 1..4). P3 is the default rank and
+    // prints nothing at rest, so a normal list looks exactly like it did.
+    property bool showPriority: false
+
     // ---- scroll mode (quests; off everywhere else) -----------------------
     // scrollable + viewportH > 0 caps the item at the viewport and lets the
     // Flickable carry the rest; viewportH = 0 follows the rows, which is the
@@ -266,6 +272,11 @@ Item {
                 required property var modelData
                 required property int index
                 readonly property bool selected: root.selectedIndex === row.index
+                // The priority tag: drawn only when the caller opted in and the
+                // rank is not the P3 default, so untouched rows print nothing.
+                readonly property int pri: Number(row.modelData.pri)
+                readonly property bool priTag: root.showPriority && row.pri >= 1
+                                               && row.pri !== 3
                 width: root.width
                 height: root.rowHeight
                 y: row.index * root.rowHeight
@@ -320,9 +331,26 @@ Item {
                     font.weight: Tokens.weightRegular
                 }
 
+                // The tag is a text mark at the head of the meta line, not a
+                // second bar and never a dot: the left rail stays state only.
+                // P1 is acid, P2 is ice, P4 is dim - a temperature ladder, and
+                // P3 draws nothing so the row is unchanged.
+                Text {
+                    id: priTagText
+                    x: titleText.x
+                    y: 29
+                    visible: row.priTag
+                    text: "P" + row.pri
+                    color: row.pri === 1 ? Tokens.acid
+                         : (row.pri === 2 ? Tokens.ice : Tokens.textDim)
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightMedium
+                }
+
                 Text {
                     id: metaText
-                    x: titleText.x
+                    x: titleText.x + (row.priTag ? priTagText.width + 8 : 0)
                     y: 29
                     visible: row.modelData.meta !== ""
                     width: Math.max(0, row.width - x - root.rightPad - 8)

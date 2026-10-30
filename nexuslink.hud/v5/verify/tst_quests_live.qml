@@ -153,14 +153,20 @@ TestCase {
         compare(states["blocked"], true)
         compare(states["waiting"], true)
 
-        // the state bar reads the state, not the order: one tracked row of each
-        quests.seq = 0
-        compare(quests.stateColour, Tokens.acid, "running draws the acid bar")
+        // the state bar reads the state, not the order: one tracked row of
+        // each. QUESTS-OPS part B1 sorts the rotation, so look the state up
+        // in `quests` (the ordered pool), never at a feed position.
+        var runAt = -1
         var blockedAt = -1
-        for (i = 0; i < quests.pool.length; i++)
-            if (quests.pool[i].state === "blocked" && blockedAt < 0)
+        for (i = 0; i < quests.quests.length; i++) {
+            if (quests.quests[i].state === "active" && runAt < 0)
+                runAt = i
+            if (quests.quests[i].state === "blocked" && blockedAt < 0)
                 blockedAt = i
-        verify(blockedAt >= 0, "the fixture has a blocked card")
+        }
+        verify(runAt >= 0 && blockedAt >= 0, "the fixture has a live and a blocked card")
+        quests.stepTo(runAt)
+        compare(quests.stateColour, Tokens.acid, "running draws the acid bar")
         quests.stepTo(blockedAt)
         compare(quests.stateColour, Tokens.amber, "blocked draws the amber bar")
     }
@@ -431,7 +437,10 @@ TestCase {
         verify(panel !== null, "the quests panel loaded")
         compare(panel.total, quests.pool.length, "the popup lists the whole open pool")
         verify(panel.rows.length > 0, "the popup has rows")
-        compare(panel.rows[0].id, String(feed.jobs[0].id), "feed order in the popup too")
+        // QUESTS-OPS part B1: the popup lists the ops order, so the first row
+        // is the blocked card that has waited longest (t_5b7fcf00, 271230 s)
+        compare(panel.rows[0].id, String(feed.jobs[6].id),
+                "the ops order leads the popup")
 
         // the pin: a press on the row's square toggles the track map and does
         // not open the detail
@@ -445,11 +454,12 @@ TestCase {
         compare(JSON.parse(diskStub.writes[0]).tracked[pinId], false)
         conf.setTracked(pinId, true)
 
-        // a row press opens JobDetail in the same panel
+        // a row press opens JobDetail in the same panel; row 0 is the ops
+        // order's first card (t_5b7fcf00), not the feed's first
         var row = panel.mapToItem(win.contentItem, 120, 150 + 26)
         mouseClick(win.contentItem, row.x, row.y, Qt.LeftButton)
         compare(panel.detailOpen, true, "a row press opens the detail")
-        compare(String(panel.selectedJob.id), String(feed.jobs[0].id))
+        compare(String(panel.selectedJob.id), String(feed.jobs[6].id))
         panel.back()
         deck.view = ""
         wait(50)

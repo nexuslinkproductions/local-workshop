@@ -69,12 +69,16 @@ TestCase {
 
         Rectangle { anchors.fill: parent; color: Tokens.field }
 
-        // The panel alone, for the scroll contract.
+        // The panel alone, for the scroll contract. It carries a config the
+        // same way the deck injects one, so the rows come out in the ops
+        // order (QUESTS-OPS part B1), not feed order.
+        QuestsConfig { id: conf }
         QuestsExpanded {
             id: panel
             x: 850
             y: 441
             jobs: test.feed30
+            config: conf
             instant: true
         }
 
@@ -203,10 +207,13 @@ TestCase {
         panel.navKey(Qt.Key_PageUp)
         compare(list.selectedIndex, 22)
         verify(rowInWindow(list, 22), "and after PageUp")
-        // Enter opens the selected row through the same openJob a click uses
+        // Enter opens the selected row through the same openJob a click uses.
+        // QUESTS-OPS part B1 sorted the rows: index 22 is the third waiting
+        // card under the ops order, j23
+        compare(String(panel.rows[22].id), "j23", "the sorted row 22")
         panel.navKey(Qt.Key_Return)
         compare(panel.detailOpen, true)
-        compare(String(panel.selectedJob.id), "j22")
+        compare(String(panel.selectedJob.id), String(panel.rows[22].id))
         panel.back()
         compare(panel.detailOpen, false)
     }

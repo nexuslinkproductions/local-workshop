@@ -18,6 +18,20 @@ import QtQuick
 //                 rotation"). A card with no entry is tracked, so a fresh
 //                 install rotates the pool it finds.
 //
+// QUESTS-OPS part B1 (Marcel: "i dont see any priorities and i cant
+// categorise anything"): the document grows to version 2. A v1 file migrates
+// in place - every v1 field keeps its value - and the new sections land:
+//   quests   id -> { priority 1..4, category override, sprint id, seen }
+//            the seen stamp is refreshed by noteLive() while the card is in
+//            the feed; a stamp older than ops.pruneDays is dropped on the
+//            next save
+//   sprints  sprint id -> { name, goal, quests, target, created } - the
+//            document half of B2's sprint bundles
+//   filter   the popup's remembered category tab
+// Every change below lives in the ONE table `ops` so a default is a one-line
+// edit, not a code read. Writes are explicit user actions only (a key, a
+// tap): nothing in this file schedules a save.
+//
 // Validation is the point of this file: the JSON is external input, so every
 // field is checked against the shipped set and a bad value must not silently
 // pick a shader that has no pack.
@@ -44,6 +58,40 @@ QtObject {
     readonly property real slowS: 0.9
     readonly property real normalS: 0.7
 
+    // ---- the QUESTS-OPS table: every B1 default, in one place ------------
+    // Marcel tunes the behaviour here without reading the rest of the file.
+    readonly property var ops: ({
+        // Four priorities, rank 1..4: P1 now, P2 next, P3 normal, P4 later.
+        // P3 is the default and prints nothing at rest, so an untouched list
+        // looks exactly like it did before the card landed.
+        "defaultPriority": 3,
+        "priorityMin": 1,
+        "priorityMax": 4,
+        // The one sort rule, shared by the popup list and the 45 s rotation:
+        // priority rank ascending, then state in this order, then age_s
+        // descending (the card that waited longest comes first).
+        "stateOrder": ["blocked", "running", "waiting", "idle"],
+        // Category from the workspace path, first matching rule wins.
+        // "project" takes the path segment right after the marker as spelled,
+        // so a new project folder shows under its own name and never folds
+        // into Other.
+        "categoryRules": [
+            { "marker": "04_PROJECTS", "kind": "project" },
+            { "marker": "Clients", "as": "Clients" },
+            { "marker": "Ops", "as": "Ops" },
+            { "marker": "ops", "as": "Ops" }
+        ],
+        "categoryOther": "Other",
+        // The tab the popup opens on; a remembered category with no rows
+        // falls back to this.
+        "defaultFilter": "All",
+        // A stored quest entry whose seen stamp is older than this many days
+        // is dropped on the next save.
+        "pruneDays": 30,
+        // The only targets a sprint may name (B2 bundles for these).
+        "sprintTargets": ["devin", "hermes", "hermes-mac"]
+    })
+
     // ---- state ----------------------------------------------------------
     property string transition: root.defaultTransition
     property string speed: "slow"                 // slow | normal
@@ -60,6 +108,17 @@ QtObject {
     property var saver: null
     // Bumped on every accepted load, so a view can re-read without polling.
     property int revision: 0
+
+    // ---- document v2 state ------------------------------------------------
+    // quest id -> { priority, category, sprint, seen }. An id with no entry
+    // is the default: P3 and its derived category, so the map only carries
+    // what Marcel actually touched.
+    property var quests: ({})
+    // sprint id -> { name, goal, quests, target, created }: the document half
+    // of B2's sprint bundles. B1 owns the shape so B2 does not guess it.
+    property var sprints: ({})
+    // the popup's remembered filter tab
+    property string filter: "All"
 
     readonly property real transitionS: root.speed === "normal" ? root.normalS : root.slowS
     readonly property bool known: root.names.indexOf(root.transition) >= 0
@@ -142,18 +201,322 @@ QtObject {
         return root.setTracked(id, !root.isTracked(id))
     }
 
+    // ---- per-quest entries ----------------------------------------------
+    // One entry per touched card: { priority, category, sprint, seen }. The
+    // mutators never save: the caller saves once per user action, so a key
+    // press costs exactly one document write.
+    function epoch() {
+        return Math.floor(Date.now() / 1000)
+    }
+    function entry(id) {
+        var key = String(id === undefined || id === null ? "" : id)
+        if (key === "")
+            return null
+        var e = root.quests[key]
+        return (e && typeof e === "object") ? e : null
+    }
+    // fn(entry) returns false for "nothing changed"; a changed entry gets a
+    // fresh seen stamp and the map is reassigned so every binding re-reads.
+    function mutateEntry(id, fn) {
+        var key = String(id === undefined || id === null ? "" : id)
+        if (key === "")
+            return false
+        var cur = root.quests[key]
+        var e = (cur && typeof cur === "object")
+            ? { "priority": cur.priority, "category": cur.category,
+                "sprint": cur.sprint, "seen": cur.seen }
+            : { "priority": 0, "category": "", "sprint": null, "seen": 0 }
+        if (fn(e) === false)
+            return false
+        e.seen = root.epoch()
+        var copy = {}
+        for (var k in root.quests)
+            copy[k] = root.quests[k]
+        copy[key] = e
+        root.quests = copy
+        return true
+    }
+    // The feed stamps liveness: noteLive refreshes seen on entries whose id
+    // is in the live jobs list. It mutates the entry in place on purpose -
+    // no property notify, no write: the stamp lands on the next user save.
+    function noteLive(ids) {
+        if (!Array.isArray(ids))
+            return
+        var live = {}
+        for (var i = 0; i < ids.length; i++)
+            live[String(ids[i])] = true
+        var now = root.epoch()
+        var q = root.quests
+        for (var k in q) {
+            var e = q[k]
+            if (live[k] && e && typeof e === "object")
+                e.seen = now
+        }
+    }
+
+    // ---- priority ---------------------------------------------------------
+    function priorityOf(id) {
+        var e = root.entry(id)
+        var p = e ? Math.round(Number(e.priority)) : 0
+        return (p >= root.ops.priorityMin && p <= root.ops.priorityMax)
+            ? p : root.ops.defaultPriority
+    }
+    function setPriority(id, rank) {
+        var r = Math.round(Number(rank))
+        if (!isFinite(r) || r < root.ops.priorityMin || r > root.ops.priorityMax)
+            return false
+        var ok = root.mutateEntry(id, function (e) {
+            if (e.priority === r)
+                return false
+            e.priority = r
+            return true
+        })
+        if (ok)
+            root.save()
+        return ok
+    }
+
+    // ---- category ---------------------------------------------------------
+    // The derived name walks the path's segments; the first rule that
+    // matches wins. "project" takes the folder after the marker as spelled:
+    // an unknown project shows under its own name, never folded into Other.
+    function categoryFor(path) {
+        var p = String(path === undefined || path === null ? "" : path)
+        if (p === "")
+            return root.ops.categoryOther
+        var segs = p.split("/")
+        var rules = root.ops.categoryRules
+        for (var r = 0; r < rules.length; r++) {
+            var idx = segs.indexOf(rules[r].marker)
+            if (idx < 0)
+                continue
+            if (rules[r].kind === "project") {
+                if (idx + 1 < segs.length && segs[idx + 1] !== "")
+                    return segs[idx + 1]
+                continue
+            }
+            return rules[r].as
+        }
+        return root.ops.categoryOther
+    }
+    function categoryOverride(id) {
+        var e = root.entry(id)
+        return (e && typeof e.category === "string") ? e.category : ""
+    }
+    // The stored override wins over the derived name.
+    function categoryOf(id, path) {
+        var over = root.categoryOverride(id)
+        return over !== "" ? over : root.categoryFor(path)
+    }
+    function setCategory(id, name) {
+        var n = String(name === undefined || name === null ? "" : name)
+        var ok = root.mutateEntry(id, function (e) {
+            if (e.category === n)
+                return false
+            e.category = n
+            return true
+        })
+        if (ok)
+            root.save()
+        return ok
+    }
+
+    // ---- sprints (document half; the UI lands with B2) --------------------
+    function sprintOf(id) {
+        var e = root.entry(id)
+        var s = e ? e.sprint : null
+        return (typeof s === "string" && s !== "") ? s : ""
+    }
+    function sprintInfo(id) {
+        var s = root.sprints[String(id === undefined || id === null ? "" : id)]
+        return (s && typeof s === "object") ? s : null
+    }
+    function sprintIds() {
+        var out = []
+        for (var k in root.sprints)
+            out.push(k)
+        return out
+    }
+    function questsInSprint(id) {
+        var s = root.sprintInfo(id)
+        return (s && s.quests instanceof Array) ? s.quests.slice() : []
+    }
+    function createSprint(name, goal, target) {
+        var t = String(target === undefined || target === null ? "" : target)
+        if (root.ops.sprintTargets.indexOf(t) < 0)
+            t = root.ops.sprintTargets[0]
+        var id = "spr-" + root.epoch() + "-" + root.sprintIds().length
+        var copy = {}
+        for (var k in root.sprints)
+            copy[k] = root.sprints[k]
+        copy[id] = { "name": String(name || ""), "goal": String(goal || ""),
+                     "quests": [], "target": t, "created": root.epoch() }
+        root.sprints = copy
+        root.save()
+        return id
+    }
+    // Assign or clear a card's sprint ("" clears). Both halves of the
+    // membership move together, then ONE save lands the whole document.
+    function setSprint(id, sprintId) {
+        var key = String(id === undefined || id === null ? "" : id)
+        if (key === "")
+            return false
+        var next = (sprintId === undefined || sprintId === null)
+            ? "" : String(sprintId)
+        var prev = root.sprintOf(key)
+        if (prev === next)
+            return false
+        root.mutateEntry(key, function (e) {
+            e.sprint = next === "" ? null : next
+            return true
+        })
+        var copy = {}
+        for (var k in root.sprints)
+            copy[k] = root.sprints[k]
+        if (prev !== "" && copy[prev]) {
+            var oldList = copy[prev].quests instanceof Array ? copy[prev].quests : []
+            var kept = []
+            for (var i = 0; i < oldList.length; i++)
+                if (String(oldList[i]) !== key)
+                    kept.push(oldList[i])
+            copy[prev] = { "name": copy[prev].name, "goal": copy[prev].goal,
+                           "quests": kept, "target": copy[prev].target,
+                           "created": copy[prev].created }
+        }
+        if (next !== "" && copy[next]) {
+            var list = copy[next].quests instanceof Array ? copy[next].quests.slice() : []
+            if (list.indexOf(key) < 0)
+                list.push(key)
+            copy[next] = { "name": copy[next].name, "goal": copy[next].goal,
+                           "quests": list, "target": copy[next].target,
+                           "created": copy[next].created }
+        }
+        root.sprints = copy
+        root.save()
+        return true
+    }
+
+    // ---- the remembered filter --------------------------------------------
+    function setFilter(name) {
+        var n = String(name === undefined || name === null ? "" : name)
+        if (n === "")
+            n = root.ops.defaultFilter
+        if (n === root.filter)
+            return false
+        root.filter = n
+        root.save()
+        return true
+    }
+
+    // ---- the one order -----------------------------------------------------
+    // The popup list and the 45 s rotation share this comparator: priority
+    // rank ascending, then the ops.stateOrder rank, then age_s descending.
+    // "active" is the rotation pool's word for a running card.
+    function stateRank(raw) {
+        var s = String(raw === undefined || raw === null ? "" : raw).toLowerCase()
+        if (s === "active" || s === "streaming")
+            s = "running"
+        if (s === "error" || s === "failed")
+            s = "blocked"
+        var i = root.ops.stateOrder.indexOf(s)
+        return i >= 0 ? i : root.ops.stateOrder.length
+    }
+    function sortRows(rows) {
+        if (!Array.isArray(rows))
+            return []
+        var copy = rows.slice()
+        copy.sort(function (a, b) {
+            var pa = root.priorityOf(a && a.id)
+            var pb = root.priorityOf(b && b.id)
+            if (pa !== pb)
+                return pa - pb
+            var sa = root.stateRank(a && a.state)
+            var sb = root.stateRank(b && b.state)
+            if (sa !== sb)
+                return sa - sb
+            var aa = Number(a && a.age_s)
+            var bb = Number(b && b.age_s)
+            if (!isFinite(aa))
+                aa = -1
+            if (!isFinite(bb))
+                bb = -1
+            return bb - aa
+        })
+        return copy
+    }
+
     // ---- the document ---------------------------------------------------
     function toJson() {
-        return JSON.stringify({ "version": 1,
+        return JSON.stringify({ "version": 2,
                                 "transition": root.transition,
                                 "speed": root.speed,
                                 "cycle": root.cycle,
                                 "shuffle": root.shuffle,
                                 "picks": root.picks,
-                                "tracked": root.tracked })
+                                "tracked": root.tracked,
+                                "quests": root.questsOut(),
+                                "sprints": root.sprints,
+                                "filter": root.filter })
+    }
+
+    // The serialized quest entry keeps all four keys, exactly the v2 shape.
+    function questsOut() {
+        var out = {}
+        for (var k in root.quests) {
+            var e = root.quests[k]
+            if (!e || typeof e !== "object")
+                continue
+            var p = Math.round(Number(e.priority))
+            out[k] = {
+                "priority": (p >= root.ops.priorityMin && p <= root.ops.priorityMax)
+                    ? p : root.ops.defaultPriority,
+                "category": typeof e.category === "string" ? e.category : "",
+                "sprint": (typeof e.sprint === "string" && e.sprint !== "")
+                    ? e.sprint : null,
+                "seen": isFinite(Number(e.seen)) ? Math.floor(Number(e.seen)) : 0
+            }
+        }
+        return out
+    }
+
+    // A loaded quest entry: unknown fields and bad values drop to the
+    // defaults, same rule as the v1 fields above.
+    function cleanEntry(e) {
+        if (!e || typeof e !== "object")
+            return null
+        var p = Math.round(Number(e.priority))
+        var s = e.seen
+        return {
+            "priority": (p >= root.ops.priorityMin && p <= root.ops.priorityMax) ? p : 0,
+            "category": typeof e.category === "string" ? e.category : "",
+            "sprint": (typeof e.sprint === "string" && e.sprint !== "")
+                ? e.sprint : null,
+            "seen": isFinite(Number(s)) ? Math.floor(Number(s)) : 0
+        }
+    }
+    function cleanSprint(s) {
+        if (!s || typeof s !== "object")
+            return null
+        var t = String(s.target === undefined || s.target === null ? "" : s.target)
+        var qs = []
+        if (s.quests instanceof Array)
+            for (var i = 0; i < s.quests.length; i++)
+                if (typeof s.quests[i] === "string" && s.quests[i] !== ""
+                        && qs.indexOf(s.quests[i]) < 0)
+                    qs.push(s.quests[i])
+        return {
+            "name": typeof s.name === "string" ? s.name : "",
+            "goal": typeof s.goal === "string" ? s.goal : "",
+            "quests": qs,
+            "target": root.ops.sprintTargets.indexOf(t) >= 0
+                ? t : root.ops.sprintTargets[0],
+            "created": isFinite(Number(s.created)) ? Math.floor(Number(s.created)) : 0
+        }
     }
 
     // Never throws: a corrupt or partial file leaves the defaults in place.
+    // A v1 document migrates in place: its fields keep their values and the
+    // v2 sections simply start empty.
     function loadText(text) {
         var doc = null
         try {
@@ -189,11 +552,49 @@ QtObject {
                     map[String(key)] = false
             root.tracked = map
         }
+        // v2 sections; a v1 file carries none of these and keeps the defaults.
+        if (doc.quests && typeof doc.quests === "object") {
+            var q = {}
+            for (var qk in doc.quests) {
+                var ce = root.cleanEntry(doc.quests[qk])
+                if (qk !== "" && ce !== null)
+                    q[String(qk)] = ce
+            }
+            root.quests = q
+        }
+        if (doc.sprints && typeof doc.sprints === "object") {
+            var sp = {}
+            for (var sk in doc.sprints) {
+                var cs = root.cleanSprint(doc.sprints[sk])
+                if (sk !== "" && cs !== null)
+                    sp[String(sk)] = cs
+            }
+            root.sprints = sp
+        }
+        if (typeof doc.filter === "string" && doc.filter !== "")
+            root.filter = doc.filter
         root.revision = root.revision + 1
         return true
     }
 
+    // The only write path. Pruning happens here, never on a timer: a quest
+    // entry whose seen stamp is older than ops.pruneDays is dropped from the
+    // map and from the document in the same save.
     function save() {
+        var cut = root.epoch() - root.ops.pruneDays * 86400
+        var q = {}
+        var pruned = false
+        for (var k in root.quests) {
+            var e = root.quests[k]
+            var seen = (e && isFinite(Number(e.seen))) ? Number(e.seen) : 0
+            if (seen < cut) {
+                pruned = true
+                continue
+            }
+            q[k] = e
+        }
+        if (pruned)
+            root.quests = q
         if (root.saver && typeof root.saver.write === "function")
             root.saver.write(root.toJson())
     }

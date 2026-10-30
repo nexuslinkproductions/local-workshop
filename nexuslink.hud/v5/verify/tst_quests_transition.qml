@@ -275,7 +275,9 @@ TestCase {
         compare(conf.transition, "LuminanceKey")
         compare(diskStub.writes.length, 1, "one write per accepted pick")
         var doc = JSON.parse(diskStub.writes[0])
-        compare(doc.version, 1)
+        // QUESTS-OPS part B1: the document is version 2 (quests, sprints,
+        // filter sections); a v1 file still loads through migration
+        compare(doc.version, 2)
         compare(doc.transition, "LuminanceKey")
         compare(doc.speed, "slow")
         verify(doc.picks.indexOf("LuminanceKey") >= 0, "the pick joins the cycle set")

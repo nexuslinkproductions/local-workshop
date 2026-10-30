@@ -29,7 +29,20 @@ Item {
     property string confirmation: ""
     property bool busy: false
 
+    // QUESTS-OPS part B1: the PRIORITY control. This file is shared by the
+    // Crew and Agents popups, so the control is gated: only the quests popup
+    // sets showPriority. It writes nothing itself - priorityPicked carries
+    // the rank out and the popup owns the config and the save.
+    property bool showPriority: false
+    property int priority: 3
+
     signal closeRequested()
+    signal priorityPicked(int rank)
+
+    // The tag's own press path, and the seam a test drives without a pointer.
+    function pick(rank) {
+        root.priorityPicked(rank)
+    }
 
     implicitWidth: 860
     readonly property int gut: 24
@@ -420,6 +433,42 @@ Item {
         font.family: Tokens.fontFamily
         font.pixelSize: 16
         font.weight: Tokens.weightRegular
+    }
+
+    // ---- the gated PRIORITY control ---------------------------------------
+    // Four text tags on the buttons line, right edge. The active rank is
+    // acid, the rest dim; no dots, and no write: the press only emits the
+    // rank and the popup decides what to persist. showPriority stays false
+    // for Crew and Agents, so nothing is drawn there.
+    Row {
+        id: priorityRow
+        objectName: "priorityRow"
+        x: root.width - root.gut - width
+        y: 668
+        spacing: 20
+        visible: root.showPriority && !root.empty
+
+        Repeater {
+            model: [1, 2, 3, 4]
+
+            delegate: Text {
+                id: priTag
+                required property int modelData
+                text: "P" + priTag.modelData
+                color: root.priority === priTag.modelData ? Tokens.acid : Tokens.textDim
+                font.family: Tokens.fontFamily
+                font.pixelSize: 16
+                font.weight: Tokens.weightMedium
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.pick(priTag.modelData)
+                }
+            }
+        }
     }
 
     Row {

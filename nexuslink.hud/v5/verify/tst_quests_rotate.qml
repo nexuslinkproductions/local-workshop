@@ -11,8 +11,11 @@ import "../live"
 // the cases that used to write `tick = 45.0` now fire the timer's own step
 // function (stepTo) and then place the tick inside the slot. Nothing here waits
 // on wall time for behaviour. Proves:
-//   1. rotation: A, B, C in pool order, one step per timer fire, wrap at the
-//      end of the pool, and the timer's interval is 45 s
+//   1. rotation: A, B, C in the ops order (QUESTS-OPS part B1: priority rank,
+//      then blocked/running/waiting, then the longest wait first - the three
+//      fixture rows are all running, so the oldest leads), one step per
+//      timer fire, wrap at the end of the pool, and the timer's interval is
+//      45 s
 //   2. the name types: 0 characters at the open, monotone growth at 38 ms per
 //      character, complete by title.length * 0.038 s
 //   3. the pixel transition: eased progress 0 at the change frame, monotone, 1
@@ -137,8 +140,11 @@ TestCase {
         compare(quests.count, 3)
         compare(quests.mode, "rotate")
         compare(quests.rotateTimer.interval, 45000, "one timer, 45 s")
-        var ids = [String(feed3.jobs[0].id), String(feed3.jobs[1].id),
-                   String(feed3.jobs[2].id)]
+        // QUESTS-OPS part B1: the rotation pool is ops-sorted. All three are
+        // running P3 cards, so the order is age_s descending: jobs[2] (3765),
+        // jobs[1] (1597), jobs[0] (933).
+        var ids = [String(feed3.jobs[2].id), String(feed3.jobs[1].id),
+                   String(feed3.jobs[0].id)]
 
         at(0, 0)
         compare(quests.questIndex, 0)
