@@ -50,6 +50,12 @@ Item {
     // Shell seam for job-pack, injected by DeckV5: function(argv, cb).
     property var jobRun: null
     property string packCommand: "job-pack"
+    // The sprint verbs' file seam: DeckV5 wires feeds/SprintShell.qml, which
+    // resolves the state dir itself. The view never invents a path: with the
+    // writer null the quests popup reports the build instead of running
+    // job-pack on a file nothing wrote.
+    property var sprintWriter: null        // function(path, text, cb)
+    property string sprintDir: ""
     // Shell seams for the MAC and STORAGE popups (card MACLINK-STORAGE). DeckV5
     // injects Quickshell Processes; a harness leaves them null and both popups
     // then poll nothing at all (no runner, no timer).
@@ -725,6 +731,8 @@ Item {
                 instant: root.instantFocus
                 runner: root.jobRun
                 packCommand: root.packCommand
+                sprintWriter: root.sprintWriter
+                sprintDir: root.sprintDir
                 onCloseRequested: root.view = ""
             }
         }

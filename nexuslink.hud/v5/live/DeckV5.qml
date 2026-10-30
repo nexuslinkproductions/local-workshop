@@ -152,6 +152,10 @@ Item {
         id: questsCfg
         saver: QuestsConfigShell { onLoaded: text => questsCfg.loadText(text) }
     }
+    // The sprint verbs' disk half (card QUESTS-OPS WIRE): the popup hands
+    // (path, text, cb) and the file lands atomically beside
+    // ~/.local/state/nexuslink/sprint-<id>.json before job-pack runs on it.
+    SprintShell { id: sprintShell }
     FindFeed {
         id: findFeed
         // the deck is shown whenever this wrapper is alive; without this the
@@ -226,6 +230,10 @@ Item {
         storageUtil: "storage-utils"
         nowPlaying: nowPlayingFeed.nowPlaying
         questsConfig: questsCfg
+        // the resolved state dir plus the writer the popup calls before every
+        // sprint verb; the view never invents a path itself
+        sprintWriter: function (path, text, cb) { sprintShell.write(path, text, cb) }
+        sprintDir: sprintShell.dir
         apps: root.apps
         runningApps: windowsFeed
         findResults: findFeed.results

@@ -123,6 +123,11 @@ QtObject {
     property var sprints: ({})
     // the popup's remembered filter tab
     property string filter: "All"
+    // FILE AS MAC CARDS: a real document field, not a poke into `ops` - the
+    // table only ships the default. The live flag flips in quests.json, the
+    // same rule as every other setting, and the gate binds to this so the
+    // change notifies.
+    property bool fileAsMacCards: root.ops.fileAsMacCards === true
 
     readonly property real transitionS: root.speed === "normal" ? root.normalS : root.slowS
     readonly property bool known: root.names.indexOf(root.transition) >= 0
@@ -517,7 +522,8 @@ QtObject {
                                 "tracked": root.tracked,
                                 "quests": root.questsOut(),
                                 "sprints": root.sprints,
-                                "filter": root.filter })
+                                "filter": root.filter,
+                                "fileAsMacCards": root.fileAsMacCards })
     }
 
     // The serialized quest entry keeps all four keys, exactly the v2 shape.
@@ -614,11 +620,14 @@ QtObject {
             root.tracked = map
         }
         // v2 sections; a v1 file carries none of these and keeps the defaults.
+        // "__proto__" is a live key in a parsed document: assigning it into a
+        // plain map sets the map's prototype instead of storing an entry, so
+        // a quest or sprint id spelled that way is skipped, never stored.
         if (doc.quests && typeof doc.quests === "object") {
             var q = {}
             for (var qk in doc.quests) {
                 var ce = root.cleanEntry(doc.quests[qk])
-                if (qk !== "" && ce !== null)
+                if (qk !== "" && qk !== "__proto__" && ce !== null)
                     q[String(qk)] = ce
             }
             root.quests = q
@@ -627,13 +636,15 @@ QtObject {
             var sp = {}
             for (var sk in doc.sprints) {
                 var cs = root.cleanSprint(doc.sprints[sk])
-                if (sk !== "" && cs !== null)
+                if (sk !== "" && sk !== "__proto__" && cs !== null)
                     sp[String(sk)] = cs
             }
             root.sprints = sp
         }
         if (typeof doc.filter === "string" && doc.filter !== "")
             root.filter = doc.filter
+        if (typeof doc.fileAsMacCards === "boolean")
+            root.fileAsMacCards = doc.fileAsMacCards
         root.revision = root.revision + 1
         return true
     }

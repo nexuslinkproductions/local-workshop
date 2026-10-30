@@ -663,7 +663,9 @@ x 850 to 1709; measured centre in every ops frame is (1279.5, 719.5) against a
 deck centre of (1280, 720), half a pixel off on each axis, i.e. centred. The
 measurement is read off the pngs: list states start at y 441
 (`(1440 - 558) / 2`) and detail states at y 360 (`(1440 - 720) / 2`). No
-dots appear in any of the five frames.
+dots appear inside the panel in any of the five frames (the deck behind it
+still draws the storage dot matrix, the knot radar, the find pill and the
+clock's dot line).
 
 - `ops-middle.png` - the 30 row fixture scrolled to the middle: hero `30`, tabs
   `All 30 Other 5 NLOS 5 Ops 5 HUD 5 Vari8 5 Clients 5`, seven rows on screen

@@ -43,7 +43,22 @@ import "../live"
 //   14. UN-BUNDLE drops the record, clears the stamps, restores the rows
 //   15. the sprint verbs run through runner with the expanded temp file;
 //       FILE AS MAC CARDS is dead while the flag is off and under 600 ms
-//   (16. the job-pack side cases live in tools/tests/test_job_pack.sh)
+//   16. keys on the open detail: 1..4 set the rank through the detail's gate
+//   (the job-pack side cases live in tools/tests/test_job_pack.sh)
+//
+// QUESTS-OPS WIRE:
+//   17. no sprint writer wired: the press reports the build and the runner
+//       never fires (the deck used to run job-pack on a path nothing wrote)
+//   18. wired writer: the path is <injected dir>/sprint-<id>.json, no $HOME
+//       literal, and the text handed over parses as the expanded sprint
+//   19. fileAsMacCards is a real document field: defaults off, loads only a
+//       boolean, round trips through toJson, and the gate follows it
+//   20. sprint-file prints the tool's own line: "created 0 of 3 cards" in
+//       the amber reason slot on exit 5, "created 3 of 3 cards" as the
+//       confirmation on exit 0
+//   21. closing the detail hands the focus back to the list
+//   22. a "__proto__" quest id loads as no entry: the default stands
+//   23. a remembered category that empties out leaves the tab cursor on All
 //
 // Run: tools/mac/run-qml-tests.sh tst_quests_ops
 TestCase {
@@ -176,7 +191,7 @@ TestCase {
         conf.quests = ({})
         conf.sprints = ({})
         conf.filter = "All"
-        conf.ops["fileAsMacCards"] = false
+        conf.fileAsMacCards = false
         panel.jobs = test.feedOps
         panel.detailOpen = false
         panel.sheetOpen = false
@@ -187,6 +202,7 @@ TestCase {
         panel.pickFilter("All")
         panel.runner = runnerFake
         panel.sprintWriter = writerFake
+        panel.sprintDir = ""
         runLog.argvCalls = []
         runLog.fileWrites = []
         panel.jobList.setSelection(0)
@@ -635,11 +651,11 @@ TestCase {
         panel.fileCardsReleased()
         compare(runLog.argvCalls.length, 0, "flag off: dead control")
         // flag on but released before 600 ms still does nothing
-        conf.ops["fileAsMacCards"] = true
+        conf.fileAsMacCards = true
         panel.fileCardsPressed()
         panel.fileCardsReleased()
         compare(runLog.argvCalls.length, 0, "released under 600 ms: no shot")
-        conf.ops["fileAsMacCards"] = false
+        conf.fileAsMacCards = false
     }
 
     // ----------------------------------- 16. keys on the open detail -----
@@ -688,6 +704,178 @@ TestCase {
         compare(diskStub.writes.length, writesBefore, "no second save")
         panel.back()
         compare(panel.detailOpen, false)
+    }
+
+    // ------------------------------------- QUESTS-OPS WIRE ---------------
+    // The deck used to ship sprintWriter null and a literal "$HOME" path,
+    // so every sprint press ran job-pack on a file nothing wrote. The panel
+    // must now say why instead, and the live deck wires the real writer.
+
+    function findByName(node, want) {
+        var stack = [node]
+        while (stack.length > 0) {
+            var o = stack.pop()
+            if (o.objectName === want)
+                return o
+            var kids = o.children
+            for (var i = 0; i < kids.length; i++)
+                stack.push(kids[i])
+        }
+        return null
+    }
+
+    // WIRE 1: no writer, no run. The press prints the one reason line.
+    function test_17_no_writer_reports_the_build() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.saveSprint()
+        panel.openJob(panel.rows[0])
+        panel.sprintWriter = null
+        runLog.argvCalls = []
+        runLog.fileWrites = []
+        verify(panel.sprintCall("sprint-copy") === false,
+               "the press refuses without a writer")
+        compare(panel.detailReason, "no sprint writer wired in this build",
+                "the reason names the build, not the file")
+        compare(runLog.argvCalls.length, 0, "the runner never fires")
+        compare(runLog.fileWrites.length, 0, "no writer, no write")
+    }
+
+    // WIRE 2: with a writer the handoff is a resolved path and the expanded
+    // document; nothing carries the unexpanded $HOME literal any more.
+    function test_18_writer_gets_a_real_path_and_the_expanded_json() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.saveSprint()
+        var sid = conf.sprintIds()[0]
+        panel.sprintDir = "/tmp/quests-ops-wire"
+        runLog.fileWrites = []
+        runLog.argvCalls = []
+        panel.openJob(panel.rows[0])
+        verify(panel.sprintCall("sprint-copy") === true)
+        compare(runLog.fileWrites.length, 1, "one write, one file")
+        var path = String(runLog.fileWrites[0][0])
+        compare(path, "/tmp/quests-ops-wire/sprint-" + sid + ".json",
+                "the writer gets the resolved path")
+        verify(path.indexOf("$HOME") < 0, "no literal $HOME in the path")
+        var doc = JSON.parse(runLog.fileWrites[0][1])
+        compare(doc.id, sid, "the text is the expanded sprint document")
+        compare(doc.quests.length, 2)
+        compare(runLog.argvCalls[0].join(" "),
+                "job-pack sprint-copy " + path,
+                "job-pack runs on the same resolved path")
+    }
+
+    // WIRE 3: the flag is a document field, not a table poke that can never
+    // notify. The FILE AS MAC CARDS gate reads it like every other default.
+    function test_19_file_flag_is_a_document_field() {
+        compare(conf.fileAsMacCards, false, "the flag defaults off")
+        var doc = JSON.parse(conf.toJson())
+        compare(doc.fileAsMacCards, false, "toJson carries the field")
+
+        verify(freshCfg.loadText("{\"version\":2,\"fileAsMacCards\":true}"),
+               "a boolean field loads")
+        compare(freshCfg.fileAsMacCards, true)
+        diskStub.writes = []
+        freshCfg.save()
+        var out = JSON.parse(diskStub.writes[diskStub.writes.length - 1])
+        compare(out.fileAsMacCards, true, "and it round trips to disk")
+
+        // a non boolean is refused: the previous value stands
+        verify(freshCfg.loadText("{\"version\":2,\"fileAsMacCards\":\"yes\"}"))
+        compare(freshCfg.fileAsMacCards, true, "a string does not flip it")
+
+        // the gate on the detail's card button follows the field
+        var cards = findByName(panel, "fileAsMacCards")
+        verify(cards !== null, "the FILE AS MAC CARDS item is reachable")
+        compare(cards.enabledFlag, false, "gate off with the field false")
+        conf.fileAsMacCards = true
+        compare(cards.enabledFlag, true, "the field notifies the gate")
+        conf.fileAsMacCards = false
+        compare(cards.enabledFlag, false)
+    }
+
+    // WIRE 4: sprint-file shows the tool's own count line; the exit code
+    // decides the colour, not the presence of a line.
+    function test_20_sprint_file_prints_the_tool_line() {
+        tickAt(0)
+        tickAt(1)
+        panel.openBundleSheet()
+        panel.saveSprint()
+        panel.openJob(panel.rows[0])
+
+        panel.runner = function (argv, cb) {
+            runLog.argvCalls.push(argv)
+            cb(5, "created 0 of 3 cards\n")
+        }
+        verify(panel.sprintCall("sprint-file") === true)
+        compare(panel.detailReason, "created 0 of 3 cards",
+                "a failed file prints the tool line in the amber slot")
+        compare(panel.detailConfirm, "", "no false confirmation")
+
+        panel.runner = function (argv, cb) {
+            runLog.argvCalls.push(argv)
+            cb(0, "created 3 of 3 cards\n")
+        }
+        panel.sprintCall("sprint-file")
+        compare(panel.detailReason, "")
+        compare(panel.detailConfirm, "created 3 of 3 cards",
+                "a clean file prints the same slot as a confirmation")
+    }
+
+    // WIRE 5: the detail takes the focus while it is up; the close has to
+    // hand it back or the list's keys are dead from the first detail on.
+    function test_21_detail_close_hands_the_focus_back() {
+        win.requestActivate()
+        panel.jobList.setSelection(0)
+        panel.openJob(panel.jobList.selectedRow)
+        verify(panel.detailOpen, "the detail is up")
+        panel.back()
+        verify(!panel.detailOpen, "the detail is down")
+        // Focus lands through the delivery queue, not synchronously: pump it,
+        // then the panel must be the focus item. Without the close handing
+        // it back, nobody owns the keys and this stays false.
+        tryCompare(panel, "activeFocus", true, 500)
+        verify(win.activeFocusItem === panel,
+               "the panel owns the keys again after the close")
+    }
+
+    // WIRE 6: "__proto__" is a live key in a parsed document; storing it
+    // into a plain map sets the map's prototype instead of an entry.
+    function test_22_proto_quest_id_changes_no_default() {
+        var text = "{\"version\":2,\"quests\":{\"__proto__\":{"
+                 + "\"priority\":1,\"category\":\"HUD\",\"sprint\":null,"
+                 + "\"seen\":0},\"j_ok\":{\"priority\":2,\"category\":\"\","
+                 + "\"sprint\":null,\"seen\":0}}}"
+        verify(freshCfg.loadText(text))
+        compare(freshCfg.priorityOf("__proto__"), freshCfg.ops.defaultPriority,
+                "no entry: the default stands")
+        compare(freshCfg.priorityOf("j_ok"), 2, "real ids still load")
+        diskStub.writes = []
+        freshCfg.save()
+        var out = JSON.parse(diskStub.writes[diskStub.writes.length - 1])
+        verify(Object.keys(out.quests).indexOf("__proto__") < 0,
+               "and the save does not resurrect the key")
+    }
+
+    // WIRE 7: a remembered category that empties out used to leave
+    // filterIndex pointing at the dead tab's slot, so the next Left or
+    // Right started nowhere. The index recomputes from the effective tab.
+    function test_23_dead_tab_leaves_the_cursor_on_all() {
+        panel.pickFilter("HUD")
+        compare(panel.effectiveFilter, "HUD")
+        verify(panel.filterIndex > 0, "the cursor sits on the HUD tab")
+        panel.jobs = test.feedNoHud
+        compare(panel.effectiveFilter, "All",
+                "the remembered pick falls back, it is not rewritten")
+        compare(panel.filterIndex, 0,
+                "the cursor recomputes to All, not the dead tab's slot")
+        panel.filterFocus = true
+        panel.navKey(Qt.Key_Right)
+        compare(panel.effectiveFilter, "NLOS",
+                "Right moves off All, the first live tab")
     }
 
     function collectPriTags(node, out) {

@@ -360,10 +360,13 @@ Item {
     property string detailConfirm: ""
     property bool detailBusy: false
     // The same seams JobDetail uses: the argv runner declared at the top of
-    // this file, plus a file writer the deck wires to the shell process; both
-    // are fakes in the test.
+    // this file, plus a file writer the deck wires to feeds/SprintShell.qml;
+    // both are fakes in the test. The writer is load bearing: sprintDir used
+    // to ship a literal "$HOME" string this file cannot expand, and a null
+    // writer meant a press ran job-pack on a path nothing wrote. Now the dir
+    // is resolved by the deck and a missing writer stops the verb.
     property var sprintWriter: null        // function(path, text, cb)
-    property string sprintDir: "$HOME/.local/state/nexuslink"
+    property string sprintDir: ""
     function sprintFilePath(sid) {
         return root.sprintDir + "/sprint-" + sid + ".json"
     }
@@ -424,6 +427,13 @@ Item {
             root.detailReason = "no command runner wired in this build"
             return false
         }
+        // No writer means the deck could not write the file job-pack is about
+        // to read. The old build still ran the verb and the tool refused on a
+        // missing path; the reason now names the seam that is absent.
+        if (root.sprintWriter === null || root.sprintWriter === undefined) {
+            root.detailReason = "no sprint writer wired in this build"
+            return false
+        }
         var argv = [root.packCommand, verb]
         if (verb === "sprint-open") {
             var t = root.str(s.target)
@@ -434,7 +444,16 @@ Item {
         root.detailReason = ""
         root.detailConfirm = ""
         root.detailBusy = true
-        var fire = function () {
+        // The writer calls back with (code, text): a failed write must not
+        // hand job-pack a missing or half file, so its own line becomes the
+        // reason - the same rule a failed verb follows.
+        var fire = function (wcode, wtext) {
+            if (wcode !== undefined && wcode !== null && wcode !== 0) {
+                root.detailBusy = false
+                var wline = root.str(wtext).split("\n")[0]
+                root.detailReason = wline !== "" ? wline : ("sprint write exited " + wcode)
+                return
+            }
             root.runner(argv, function (code, out) {
                 root.detailBusy = false
                 var line = root.str(out).split("\n")[0]
@@ -447,10 +466,7 @@ Item {
                 }
             })
         }
-        if (root.sprintWriter)
-            root.sprintWriter(path, text, fire)
-        else
-            fire()
+        root.sprintWriter(path, text, fire)
         return true
     }
     // The press-and-release seam the MouseArea and the test share: the gate
@@ -518,6 +534,19 @@ Item {
                 return root.pickedFilter
         return "All"
     }
+    // The keyboard cursor follows the effective tab: a remembered category
+    // that emptied out used to leave filterIndex on the dead tab's slot, so
+    // the next Left or Right started from nowhere.
+    function syncFilterIndex() {
+        var idx = 0
+        for (var i = 0; i < root.filterTabs.length; i++)
+            if (root.filterTabs[i].name === root.effectiveFilter) {
+                idx = i
+                break
+            }
+        root.filterIndex = idx
+    }
+    onEffectiveFilterChanged: root.syncFilterIndex()
     // The remembered pick lands here on open (the document owns the memory).
     function applyRemembered() {
         root.pickedFilter = (root.config && root.config.filter !== undefined)
@@ -528,13 +557,7 @@ Item {
         if (n === "")
             n = "All"
         root.pickedFilter = n
-        var idx = 0
-        for (var i = 0; i < root.filterTabs.length; i++)
-            if (root.filterTabs[i].name === n) {
-                idx = i
-                break
-            }
-        root.filterIndex = idx
+        root.syncFilterIndex()
         if (root.config && root.config.setFilter)
             root.config.setFilter(n)
         // a new bucket is a new list: the keys restart on its first row
@@ -621,7 +644,13 @@ Item {
             ? root.detailH
             : root.listTop + root.listHeight + root.footerH
     }
-    onDetailOpenChanged: root.settleHeight()
+    onDetailOpenChanged: {
+        root.settleHeight()
+        // The detail owns the keys while it is up and gives nothing back on
+        // close; without this the list never sees another key press.
+        if (!root.detailOpen)
+            root.forceActiveFocus()
+    }
     onSheetOpenChanged: root.settleHeight()
     onSprintDetailChanged: root.settleHeight()
     onListHeightChanged: {
@@ -1449,8 +1478,8 @@ Item {
             Text {
                 id: fileCards
                 objectName: "fileAsMacCards"
-                readonly property bool enabledFlag: root.config && root.config.ops
-                                                    && root.config.ops.fileAsMacCards === true
+                readonly property bool enabledFlag: root.config
+                                                    && root.config.fileAsMacCards === true
                 text: "FILE AS MAC CARDS"
                 color: fileCards.enabledFlag
                        ? (root.detailBusy ? Tokens.textDim : Tokens.acid)
