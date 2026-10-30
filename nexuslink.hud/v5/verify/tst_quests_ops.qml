@@ -642,6 +642,54 @@ TestCase {
         conf.ops["fileAsMacCards"] = false
     }
 
+    // ----------------------------------- 16. keys on the open detail -----
+    // QUESTS-OPS R-PRIORITY: the PRIORITY label promises that 1..4 set the
+    // shown job's rank while the detail is up. The detail owns the seam now:
+    // its navKey routes the digit through pick(), and the popup's own
+    // onPriorityPicked wiring lands the rank in the document.
+    function detailInPanel() {
+        // the popup's JobDetail: the only child that carries pick() + the gate
+        var stack = [panel]
+        while (stack.length > 0) {
+            var o = stack.pop()
+            if (typeof o.pick === "function" && o.showPriority !== undefined)
+                return o
+            var kids = o.children
+            for (var i = 0; i < kids.length; i++)
+                stack.push(kids[i])
+        }
+        return null
+    }
+    function test_16_detail_keys_set_the_rank() {
+        panel.jobList.setSelection(0)
+        panel.openJob(panel.jobList.selectedRow)
+        verify(panel.detailOpen, "the detail is up")
+        var det = detailInPanel()
+        verify(det !== null, "the popup's detail is reachable")
+        var jid = String(panel.selectedJob.id)
+        for (var r = 1; r <= 4; r++) {
+            verify(det.navKey(Qt.Key_0 + r) === true,
+                   "the detail takes key " + r)
+            compare(conf.priorityOf(jid), r, "rank " + r + " in the config")
+            compare(det.priority, r, "the lit tag follows")
+        }
+        compare(priTagColour(det, "P4"), String(Tokens.acid),
+                "the last rank is the lit tag")
+        compare(priTagColour(det, "P1"), String(Tokens.textDim))
+        var doc = JSON.parse(diskStub.writes[diskStub.writes.length - 1])
+        compare(doc.quests[jid].priority, 4, "the last save carries the rank")
+        // a key the detail does not own still falls through to the popup
+        verify(det.navKey(Qt.Key_Up) === false)
+        verify(det.navKey(Qt.Key_5) === false)
+        // and the panel's own digit path stays shut while the detail is up:
+        // no second write, no selected row re-ranked
+        var writesBefore = diskStub.writes.length
+        verify(panel.navKey(Qt.Key_1) === false)
+        compare(diskStub.writes.length, writesBefore, "no second save")
+        panel.back()
+        compare(panel.detailOpen, false)
+    }
+
     function collectPriTags(node, out) {
         var kids = node.children
         for (var i = 0; i < kids.length; i++) {

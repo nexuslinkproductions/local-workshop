@@ -44,10 +44,41 @@ Item {
         root.priorityPicked(rank)
     }
 
+    // R-PRIORITY keys: the label promises that 1..4 set the shown job's rank.
+    // The popup that owns the keys never hands them down (QuestsExpanded's
+    // navKey returns false while the detail is up), so the detail takes the
+    // focus itself while it is on screen and routes a digit through the same
+    // pick() the tags use - the popup's write path stays the only write.
+    // Anything else falls through to the parent chain, so Escape still backs
+    // out. With the gate off, or the face hidden, nothing here runs.
+    focus: root.showPriority
+    onVisibleChanged: {
+        if (visible && root.showPriority)
+            root.forceActiveFocus()
+    }
+
+    function navKey(k) {
+        if (root.showPriority && root.visible && !root.empty
+                && k >= Qt.Key_1 && k <= Qt.Key_4) {
+            root.pick(k - Qt.Key_0)
+            return true
+        }
+        return false
+    }
+
+    Keys.onPressed: event => {
+        if (root.navKey(event.key))
+            event.accepted = true
+    }
+
     implicitWidth: 860
     readonly property int gut: 24
     readonly property int labelW: 152
     readonly property int fieldX: root.gut + root.labelW
+    // QUESTS-OPS R-PRIORITY: the control is the sixth labelled field row now,
+    // so while the gate is on every section below the fields slides one row
+    // (34 px) down. With the gate off (Crew, Agents) nothing moves.
+    readonly property int priShift: root.showPriority ? 34 : 0
 
     readonly property string stateWord: root.stateOf(root.job)
     readonly property color stateColour: {
@@ -281,11 +312,79 @@ Item {
         }
     }
 
+    // ---- the gated PRIORITY field -----------------------------------------
+    // QUESTS-OPS R-PRIORITY: the sixth labelled row, the same shape as the
+    // five above it - the label at root.gut in the label column, the four
+    // tags where the value would sit, and the one-line key hint after them
+    // on the same row (the reason line is not reliably free, so the hint
+    // costs no height). Inside the showPriority gate: Crew and Agents draw
+    // nothing here at all.
+    Item {
+        id: priorityField
+        x: 0
+        y: 148 + 5 * 34
+        width: root.width
+        height: 34
+        visible: root.showPriority && !root.empty
+
+        Text {
+            x: root.gut
+            y: 0
+            width: root.labelW
+            text: "PRIORITY"
+            color: Tokens.textLabel
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightMedium
+            font.letterSpacing: 16 * Tokens.trackLabel
+        }
+
+        Row {
+            id: priorityRow
+            objectName: "priorityRow"
+            x: root.fieldX
+            y: 0
+            spacing: 20
+
+            Repeater {
+                model: [1, 2, 3, 4]
+
+                delegate: Text {
+                    id: priTag
+                    required property int modelData
+                    text: "P" + priTag.modelData
+                    color: root.priority === priTag.modelData ? Tokens.acid : Tokens.textDim
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Tokens.weightMedium
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.pick(priTag.modelData)
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: priorityRow.x + priorityRow.width + 24
+            y: 0
+            text: "1-4 set the rank"
+            color: Tokens.textDim
+            font.family: Tokens.fontFamily
+            font.pixelSize: 16
+            font.weight: Tokens.weightRegular
+        }
+    }
+
     // ---- events ----------------------------------------------------------
     Text {
         id: eventsLabel
         x: root.gut
-        y: 330
+        y: 330 + root.priShift
         visible: !root.empty
         text: "LAST 5 EVENTS"
         color: Tokens.textLabel
@@ -298,7 +397,7 @@ Item {
     Column {
         id: eventsColumn
         x: root.fieldX
-        y: 350
+        y: 350 + root.priShift
         width: root.width - x - root.gut
         spacing: 4
         visible: !root.empty
@@ -332,7 +431,7 @@ Item {
     Text {
         id: commitsLabel
         x: root.gut
-        y: 470
+        y: 470 + root.priShift
         visible: !root.empty
         text: "LATEST COMMITS"
         color: Tokens.textLabel
@@ -345,7 +444,7 @@ Item {
     Column {
         id: commitsColumn
         x: root.fieldX
-        y: 490
+        y: 490 + root.priShift
         width: root.width - x - root.gut
         spacing: 4
         visible: !root.empty
@@ -379,7 +478,7 @@ Item {
     Text {
         id: acceptLabel
         x: root.gut
-        y: 560
+        y: 560 + root.priShift
         visible: !root.empty
         text: "ACCEPTANCE"
         color: Tokens.textLabel
@@ -392,7 +491,7 @@ Item {
     Text {
         id: acceptText
         x: root.fieldX
-        y: 560
+        y: 560 + root.priShift
         width: root.width - x - root.gut
         visible: !root.empty
         text: root.str(root.job.acceptance) !== "" ? root.str(root.job.acceptance) : "none recorded"
@@ -410,7 +509,7 @@ Item {
     Text {
         id: reasonText
         x: root.gut
-        y: 626
+        y: 626 + root.priShift
         width: root.width - 2 * root.gut
         visible: !root.empty && root.reason !== ""
         text: root.reason
@@ -424,7 +523,7 @@ Item {
     Text {
         id: confirmText
         x: root.gut
-        y: 626
+        y: 626 + root.priShift
         width: root.width - 2 * root.gut
         visible: !root.empty && root.reason === "" && root.confirmation !== ""
         text: root.confirmation
@@ -435,46 +534,13 @@ Item {
         font.weight: Tokens.weightRegular
     }
 
-    // ---- the gated PRIORITY control ---------------------------------------
-    // Four text tags on the buttons line, right edge. The active rank is
-    // acid, the rest dim; no dots, and no write: the press only emits the
-    // rank and the popup decides what to persist. showPriority stays false
-    // for Crew and Agents, so nothing is drawn there.
-    Row {
-        id: priorityRow
-        objectName: "priorityRow"
-        x: root.width - root.gut - width
-        y: 668
-        spacing: 20
-        visible: root.showPriority && !root.empty
-
-        Repeater {
-            model: [1, 2, 3, 4]
-
-            delegate: Text {
-                id: priTag
-                required property int modelData
-                text: "P" + priTag.modelData
-                color: root.priority === priTag.modelData ? Tokens.acid : Tokens.textDim
-                font.family: Tokens.fontFamily
-                font.pixelSize: 16
-                font.weight: Tokens.weightMedium
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -8
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.pick(priTag.modelData)
-                }
-            }
-        }
-    }
-
     Row {
         id: buttons
         x: root.gut
-        y: 660
+        // the sixth field row pushes this one past 720 when it shifts the
+        // full 34, so it gives 8 back: 686 + the 34 row box still ends at the
+        // panel foot. Gate off: the original 660.
+        y: 660 + root.priShift - (root.showPriority ? 8 : 0)
         spacing: 34
         visible: !root.empty
 

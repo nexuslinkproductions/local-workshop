@@ -218,6 +218,68 @@ TestCase {
         }
     }
 
+    function test_priority_field_shape_and_gate() {
+        // QUESTS-OPS R-PRIORITY: the control is the sixth labelled field row,
+        // not four tags floating on the action line. Label, four tags and the
+        // key hint draw while the gate is on; gate off draws none of them.
+        var d = win.detailRef
+        test.job = test.fixtureJob()
+        d.showPriority = true
+        wait(60)
+        var texts = collectTexts(d, [])
+        var label = null
+        var hint = null
+        var tags = []
+        for (var i = 0; i < texts.length; i++) {
+            var t = texts[i]
+            if (t.text === "PRIORITY")
+                label = t
+            else if (/^P[1-4]$/.test(t.text))
+                tags.push(t)
+            else if (t.text.indexOf("1-4") >= 0)
+                hint = t
+        }
+        verify(label !== null, "the PRIORITY label draws")
+        compare(label.x, d.gut, "the label sits in the label column")
+        compare(label.font.pixelSize, 16)
+        var host = null
+        for (i = 0; i < texts.length; i++)
+            if (texts[i].text === "HOST")
+                host = texts[i]
+        verify(host !== null, "the HOST label draws")
+        compare(label.font.letterSpacing, host.font.letterSpacing,
+                "letter spaced like HOST/AGE/PROJECT/BRANCH")
+        compare(String(label.color).toUpperCase(),
+                String(Tokens.textLabel).toUpperCase())
+        compare(tags.length, 4, "the four tags draw")
+        var ly = Math.round(label.mapToItem(d, 0, 0).y)
+        compare(ly, 148 + 5 * 34, "the sixth field row, right after BRANCH")
+        var minX = 1e9
+        for (i = 0; i < tags.length; i++) {
+            var p = tags[i].mapToItem(d, 0, 0)
+            if (p.x < minX)
+                minX = p.x
+            compare(Math.round(p.y), ly, "the tags share the field row")
+        }
+        compare(minX, d.fieldX, "the tags start at the field column")
+        verify(hint !== null, "the key hint draws")
+        compare(hint.font.pixelSize, 16)
+        compare(String(hint.color).toUpperCase(),
+                String(Tokens.textDim).toUpperCase())
+        // the gate keeps Crew and Agents unchanged: nothing of it exists
+        d.showPriority = false
+        wait(40)
+        texts = collectTexts(d, [])
+        var leaked = []
+        for (i = 0; i < texts.length; i++) {
+            var s = texts[i].text
+            if (s === "PRIORITY" || /^P[1-4]$/.test(s) || s.indexOf("1-4") >= 0)
+                leaked.push(s)
+        }
+        compare(leaked.join(","), "",
+                "gate off: no label, no tags, no hint, saw " + leaked.join(","))
+    }
+
     function test_empty_job() {
         test.job = ({})
         wait(40)

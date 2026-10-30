@@ -681,11 +681,17 @@ dots appear in any of the five frames.
   exactly the five HUD rows (ops card 24, 18, 12, 6, 0), every tab still
   showing its count. The five rows fit the 364 px window, so no scroll bar
   draws and the panel shrinks to its 454 px list height.
-- `ops-priority.png` - JobDetail for ops card 28 with the PRIORITY control at
-  the foot: P1 lit acid (rank 1 is stored on that row), P2 P3 P4 beside it.
-  The sibling rows carry ranks 2 to 4 in the same fixture; the detail covers
-  the list while open, which is the B1 geometry, so the row tags are set but
-  not on screen in this frame.
+- `ops-priority.png` - JobDetail for ops card 28, R-PRIORITY shape: the
+  control is the sixth labelled field row now, right after BRANCH - PRIORITY
+  letter spaced in the label column, P1 lit acid (rank 1 is stored on that
+  row), P2 P3 P4 dim beside it, and the dim hint `1-4 set the rank` on the
+  same row. The sections below slid one row down so nothing sits on the
+  action line; COPY PACKAGE / OPEN IN DEVIN NEXT / OPEN IN HERMES close the
+  panel on their own. Keys 1..4 while the detail is up land the rank in the
+  document through the detail's own navKey -> pick -> priorityPicked, the
+  same write the tag press makes. The sibling rows carry ranks 2 to 4 in
+  the same fixture; the detail covers the list while open, which is the B1
+  geometry, so the row tags are set but not on screen in this frame.
 - `ops-bundling.png` - three ticked rows (the filled acid ticks on ops card
   28, 25, 22, the first three sorted rows) and `BUNDLE 3` in acid in the
   footer next to `30 open`.
