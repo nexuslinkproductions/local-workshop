@@ -490,6 +490,7 @@ Item {
     readonly property Item nowPlayingWidget: nowPlayingW
     readonly property Item questsWidget: questsW
     readonly property var questsPanelItem: questsPanel.item
+    readonly property var storagePanelItem: storagePanel.item
     readonly property Item launcherBand: launcherArc
     readonly property Item cornerControls: corners
     // pause evidence (tst_gamemode.qml): the four things a game mode has to stop

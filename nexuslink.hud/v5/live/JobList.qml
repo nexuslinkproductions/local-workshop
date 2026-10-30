@@ -123,12 +123,16 @@ Item {
             y = bottom - root.height
         flick.contentY = Math.max(0, Math.min(root.scrollMax, y))
     }
+    // The one clamp every navigation function routes through: a valid list
+    // always lands on 0..count-1 (Up on the first row stays, it does not drop
+    // the marker or wrap to the end), and an empty list keeps the honest -1
+    // and never produces a jump.
     function setSelection(i) {
-        if (i < 0 || root.count === 0) {
+        if (root.count === 0) {
             root.selectedIndex = -1
             return
         }
-        root.selectedIndex = Math.min(root.count - 1, i)
+        root.selectedIndex = Math.max(0, Math.min(root.count - 1, i))
         root.ensureVisible(root.selectedIndex)
     }
     function moveSelection(delta) {
@@ -145,6 +149,24 @@ Item {
     }
     function lastRow() {
         root.setSelection(root.count - 1)
+    }
+    // A pointer or wheel scroll moves contentY without touching the keys;
+    // the selection follows the view so the next key continues from the row
+    // the user is looking at instead of pulling the view back to a stale
+    // marker. A keyed selection is already inside the window (ensureVisible),
+    // so this only ever moves the index after a pointer scroll: to the first
+    // fully visible row, directly, no animation and no timer.
+    function followScroll() {
+        if (!root.scrollable || root.count === 0)
+            return
+        var i = root.selectedIndex
+        var top = i * root.rowHeight
+        var y = flick.contentY
+        if (i >= 0 && top >= y - 0.01
+                && top + root.rowHeight <= y + flick.height + 0.01)
+            return
+        var first = Math.ceil((y - 0.01) / root.rowHeight)
+        root.selectedIndex = Math.max(0, Math.min(root.count - 1, first))
     }
     // A shorter list can leave the selection and the scroll offset past the
     // end; pull both back inside. Guarded like CrewExpanded: handlers can fire
@@ -262,6 +284,7 @@ Item {
         interactive: root.scrollable && root.overflow
         boundsBehavior: Flickable.StopAtBounds
         clip: root.scrollable
+        onContentYChanged: root.followScroll()
 
         Repeater {
             model: root.rows

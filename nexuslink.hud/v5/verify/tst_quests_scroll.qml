@@ -11,24 +11,43 @@ import "../live"
 // second defect was positional: the three list popups sat at hand-placed
 // points (60,190 and 160,300) on a 2560 x 1440 deck instead of centred.
 //
-// Held here, with 30 fixture rows:
+// QUESTS-OPS A-R added the selection repairs an independent verifier measured
+// on this Mac: Up and PageUp on the first row dropped the marker instead of
+// clamping (the next Up then wrapped to the last row), a wheel scroll left the
+// selection behind so the next key pulled the view back to row 0, and openJob
+// reset the list to the top so returning from the detail lost the place.
+//
+// Held here, with 30 fixture rows (300 for the bar's floor):
 //   1. the LIST state is capped at the crew popup's 560 px ceiling:
 //      listTop 150 + 7 rows + footerH 44 = 558, never more
-//   2. the content is 30 * 52 tall and every row is reachable: Down walks all
+//   2. the content is 30 * 52 tall, the scroller's contentHeight is the sum
+//      of the delegate heights, and every row is reachable: Down walks all
 //      29 steps with the selected row inside the viewport at each step, End
 //      pins the scroll to the last row, Home returns to the first
-//   3. the 3 px scroll bar exists only while the content does not fit, and its
-//      height is the viewport share of the content
+//   3. the 3 px scroll bar exists only while the content does not fit, its
+//      share of the track is the viewport's share of the content, and the
+//      24 px floor holds when 300 rows push the share under it
 //   4. PageUp/PageDown move one 7-row viewport and the selected row is never
 //      left outside the window
 //   5. every popup's centre maps to the deck centre (1280, 720) within 1 px,
-//      including through the list-to-detail height morph
+//      storage included, and the centre holds while the list-to-detail
+//      height morph actually animates
 //   6. the footer keeps one counter line: "N open" for the whole pool
+//   7. the selection clamps at both ends: Up and PageUp on row 0 stay on 0,
+//      Down and PageDown on the last row stay, and an empty list ignores
+//      every key without ever jumping
+//   8. a scroll that leaves the selected row outside the viewport moves the
+//      selection to the first fully visible row, so the next key continues
+//      from what the user is looking at
+//   9. opening a row and coming back keeps the selected row and the scroll
+//      offset; row 0 is only the default the popup opens with
 //
 // Keys are driven through the panel's navKey(), the same entry the Keys
 // handlers dispatch to: the offscreen platform never grants active focus, so
 // a synthetic keyClick would reach no item (that is why tst_crew_list runs on
 // cocoa; this suite stays offscreen because it never needs a real key event).
+// The wheel path is driven through contentY, the one seam every pointer
+// scroll (wheel, drag, flick) shares.
 //
 // Run: tools/mac/run-qml-tests.sh tst_quests_scroll
 TestCase {
@@ -40,6 +59,7 @@ TestCase {
 
     property var feed30: makeJobs(30)
     property var feed5: makeJobs(5)
+    property var feed300: makeJobs(300)
 
     function makeJobs(n) {
         var out = []
@@ -111,6 +131,8 @@ TestCase {
             return deck.agentsPanelItem
         if (v === "mac")
             return deck.macPanelItem
+        if (v === "storage")
+            return deck.storagePanelItem
         return null
     }
 
@@ -136,13 +158,21 @@ TestCase {
 
     // ------------------------------------------------ 1. the 560 px ceiling
     function test_01_panel_caps_at_seven_rows() {
+        var list = panel.jobList
         compare(panel.rows.length, 30, "every row is handed to the list")
-        compare(panel.jobList.count, 30)
-        compare(panel.jobList.contentH, 30 * 52, "the content is the whole list")
-        compare(panel.jobList.scroller.contentHeight, 30 * 52)
+        compare(list.count, 30)
+        compare(list.contentH, 30 * 52, "the content is the whole list")
+        // the scroller's height is measured from the delegates, not read back
+        // from the same binding it sets
+        var sum = 0
+        var kids = list.scroller.contentItem.children
+        for (var i = 0; i < kids.length; i++)
+            if (kids[i].objectName === "jobRow")
+                sum += kids[i].height
+        compare(list.scroller.contentHeight, sum,
+                "the scroller's contentHeight is the sum of the delegate heights")
         compare(panel.panelH, 150 + 7 * 52 + 44,
-                "listTop + 7 rows + footer = 558")
-        verify(panel.panelH <= 560, "the crew ceiling holds: " + panel.panelH)
+                "listTop + 7 rows + footer = 558, inside the crew ceiling")
         compare(panel.countLine, "30 open", "the footer counts the whole pool")
     }
 
@@ -176,12 +206,22 @@ TestCase {
         verify(bar !== null && bar !== undefined, "the scroll bar exists")
         compare(bar.visible, true, "shown while 30 rows do not fit")
         compare(bar.width, 3, "a 3 px bar, not dots")
-        var expect = list.height * list.height / list.contentH
-        verify(Math.abs(bar.height - expect) < 1,
-               "the bar is the viewport share: " + bar.height + " vs " + expect)
+        // the contract, not the implementation's formula: the bar's share of
+        // the track is the viewport's share of the content
+        var share = list.height / list.contentH
+        verify(Math.abs(bar.height - share * list.height) < 1,
+               "the bar's share of the track is the viewport's share: "
+               + bar.height + " vs " + share * list.height)
         list.lastRow()
         verify(Math.abs(bar.y + bar.height - list.height) < 1,
                "scrolled to the end, the bar sits at the bottom")
+        // the 24 px floor: 300 rows push the share well under it
+        panel.jobs = test.feed300
+        compare(list.contentH, 300 * 52)
+        share = list.height / list.contentH
+        verify(share * list.height < 24,
+               "the share alone would be under the floor: " + share * list.height)
+        compare(bar.height, 24, "the 24 px floor holds the thumb")
         list.firstRow()
         panel.jobs = test.feed5
         compare(list.contentH, 5 * 52)
@@ -220,7 +260,7 @@ TestCase {
 
     // --------------------------------------- 5. centred on the deck centre
     function test_05_every_popup_centres_on_the_deck() {
-        var views = ["quests", "crew", "agents", "mac"]
+        var views = ["quests", "crew", "agents", "mac", "storage"]
         for (var v = 0; v < views.length; v++) {
             deck.view = views[v]
             verify(waitFor(function () {
@@ -235,19 +275,37 @@ TestCase {
             deck.view = ""
             wait(50)
         }
-        // and the centre holds through the list-to-detail height morph
+        // and the centre holds through the list-to-detail height morph, this
+        // time with the animation really running (instantFocus off), sampling
+        // the panel height and the mapped centre on every pass
         deck.view = "quests"
         verify(waitFor(function () { return deck.questsPanelItem !== null }, 2000))
         var qp = deck.questsPanelItem
-        qp.openJob(qp.rows[0])
+        deck.instantFocus = false
+        qp.jobList.setSelection(0)
+        qp.openJob(qp.jobList.selectedRow)
         compare(qp.detailOpen, true)
+        var seen = {}
+        var offCentre = 0
+        var t0 = Date.now()
+        while (Date.now() - t0 < 1500) {
+            var c2 = qp.mapToItem(deck, qp.width / 2, qp.height / 2)
+            if (Math.abs(c2.x - 1280) > 1 || Math.abs(c2.y - 720) > 1)
+                offCentre++
+            seen[Math.round(qp.panelH)] = true
+            wait(30)
+        }
+        var frames = 0
+        for (var h in seen)
+            frames++
+        verify(frames > 3, "the morph ran and frames were sampled: " + frames
+               + " distinct heights")
+        compare(offCentre, 0, "the centre held on every sampled frame")
         compare(qp.panelH, 720)
-        var c2 = qp.mapToItem(deck, qp.width / 2, qp.height / 2)
-        verify(Math.abs(c2.x - 1280) <= 1, "still centred on x: " + c2.x)
-        verify(Math.abs(c2.y - 720) <= 1,
-               "centred through the morph: " + c2.y)
         qp.back()
+        deck.instantFocus = true
         deck.view = ""
+        wait(50)
     }
 
     // --------------------------------------- 6. the marker is one rule, not a dot
@@ -263,25 +321,126 @@ TestCase {
         }
         compare(marked.length, 1, "exactly one row carries the marker")
         compare(marked[0].index, 4, "on the selected row")
-        // the marker is a rule under the row plus the white title, never a dot
+        // the marker is a rule under the row plus the white title, never a
+        // dot: every small Rectangle in a row is suspect, the 14 px pin is
+        // the only one allowed
         var dots = []
+        var pins = 0
         for (i = 0; i < kids.length; i++) {
             var o = kids[i]
             if (o.objectName === "jobRow")
-                collectDots(o, dots)
+                pins += collectDots(o, o, list, dots)
         }
-        compare(dots.length, 0, "no square dot in any row: " + dots.join(", "))
+        compare(pins, 30, "every row still draws its 14 px pin")
+        compare(dots.length, 0,
+                "no other small square in any row: " + dots.join(", "))
     }
 
-    function collectDots(item, out) {
-        var kids = item.children
+    // counts the pin (the one allowed small square, at the right edge) and
+    // collects every other Rectangle that is small in both dimensions as a
+    // dot: the rail is a bar, the hairline is a rule, so only a dot can match
+    function collectDots(node, row, list, out) {
+        var pins = 0
+        var kids = node.children
         for (var i = 0; i < kids.length; i++) {
             var c = kids[i]
-            if (c.visible === true && c.width === c.height
-                    && c.width >= 3 && c.width <= 24 && c.radius !== undefined
-                    && c.radius * 2 >= c.width)
-                out.push(String(c) + " @ " + Math.round(c.width) + "px")
-            collectDots(c, out)
+            if (c.visible === true && c.radius !== undefined
+                    && c.width <= 14 && c.height <= 14) {
+                var p = c.mapToItem(row, 0, 0)
+                if (c.width === 14 && c.height === 14
+                        && Math.abs(p.x - (row.width - list.rightPad - 14)) < 0.5)
+                    pins++
+                else
+                    out.push(String(c) + " @ " + Math.round(c.width) + "x"
+                             + Math.round(c.height))
+            }
+            pins += collectDots(c, row, list, out)
         }
+        return pins
+    }
+
+    // ---------------------------------- 7. the selection clamps at both ends
+    function test_07_up_and_pageup_clamp_on_the_first_row() {
+        var list = panel.jobList
+        list.setSelection(0)
+        panel.navKey(Qt.Key_Up)
+        compare(list.selectedIndex, 0, "Up at row 0 stays on row 0")
+        compare(list.scroller.contentY, 0)
+        panel.navKey(Qt.Key_Up)
+        compare(list.selectedIndex, 0,
+                "a second Up still does not wrap to the last row")
+        panel.navKey(Qt.Key_PageUp)
+        compare(list.selectedIndex, 0, "PageUp at row 0 stays on row 0")
+        // the round trip still works: Down moves off, Up comes back to 0
+        panel.navKey(Qt.Key_Down)
+        compare(list.selectedIndex, 1)
+        panel.navKey(Qt.Key_Up)
+        compare(list.selectedIndex, 0, "Down then Up lands back on row 0")
+        // the bottom clamps the same way
+        list.lastRow()
+        compare(list.selectedIndex, 29)
+        panel.navKey(Qt.Key_Down)
+        compare(list.selectedIndex, 29, "Down at the last row stays")
+        panel.navKey(Qt.Key_PageDown)
+        compare(list.selectedIndex, 29, "PageDown at the last row stays")
+    }
+
+    // ------------------------- 8. the selection follows a pointer scroll
+    function test_08_a_wheel_scroll_moves_the_selection() {
+        var list = panel.jobList
+        list.setSelection(0)
+        // the one seam every pointer scroll (wheel, drag, flick) shares
+        list.scroller.contentY = 900
+        compare(list.selectedIndex, Math.ceil(900 / list.rowHeight),
+                "the selection followed the view to the first fully visible row")
+        panel.navKey(Qt.Key_Down)
+        compare(list.selectedIndex, Math.ceil(900 / list.rowHeight) + 1,
+                "Down continues from the row the user is looking at")
+        compare(list.scroller.contentY, 900,
+                "the view is not pulled back to a stale marker")
+        // scrolling back up follows the same rule
+        list.scroller.contentY = 100
+        compare(list.selectedIndex, Math.ceil(100 / list.rowHeight),
+                "scrolled up, the selection followed again")
+        panel.navKey(Qt.Key_Up)
+        compare(list.selectedIndex, Math.ceil(100 / list.rowHeight) - 1,
+                "Up steps back from the visible row")
+        verify(rowInWindow(list, list.selectedIndex),
+               "the keyed row is back inside the viewport")
+    }
+
+    // ----------------------------- 9. open and back keep the place in the list
+    function test_09_open_and_back_keep_the_row() {
+        var list = panel.jobList
+        list.setSelection(20)
+        var y0 = list.scroller.contentY
+        verify(y0 > 0, "row 20 pulled the view down: contentY=" + y0)
+        panel.navKey(Qt.Key_Return)
+        compare(panel.detailOpen, true)
+        panel.back()
+        compare(panel.detailOpen, false)
+        compare(list.selectedIndex, 20,
+                "the opened row is still selected on return")
+        compare(list.scroller.contentY, y0,
+                "the scroll offset is kept across the detail")
+        verify(rowInWindow(list, 20), "the row is still in the viewport")
+    }
+
+    // --------------------------------- 10. an empty list ignores the keys
+    function test_10_an_empty_list_ignores_the_keys() {
+        var list = panel.jobList
+        panel.jobs = ({ "jobs": [] })
+        compare(list.count, 0, "the fixture is empty")
+        compare(list.selectedIndex, -1, "no row means no selection")
+        var keys = [Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown,
+                    Qt.Key_Home, Qt.Key_End, Qt.Key_Return]
+        for (var i = 0; i < keys.length; i++) {
+            panel.navKey(keys[i])
+            compare(list.selectedIndex, -1,
+                    "key " + keys[i] + " keeps the empty -1, never a jump")
+            compare(list.scroller.contentY, 0, "and the view never moves")
+        }
+        compare(panel.detailOpen, false, "Return on an empty list opens nothing")
+        panel.jobs = test.feed30
     }
 }

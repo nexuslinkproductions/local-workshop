@@ -267,8 +267,8 @@ Item {
             return
         root.selectedJob = row.job
         root.detailOpen = true
-        // opening a row resets the keys to the top of the list
-        list.setSelection(0)
+        // the list keeps the row and the scroll offset it was left on;
+        // row 0 is only the open-time default (Component.onCompleted)
     }
     function back() {
         if (root.detailOpen) {
