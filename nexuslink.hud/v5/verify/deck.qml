@@ -121,7 +121,12 @@ Item {
             return
         deck.jobs = root.opsFeed()
         if (s === "ops-middle") {
-            // the selection at row 15 scrolls the window to the middle
+            // the selection at row 15 scrolls the window to the middle. The
+            // feed above is already in the list when this runs: assigning
+            // deck.jobs re-evaluates the panel's bound rows synchronously,
+            // so count is 30 and the clamp sees the real length (contentY
+            // lands at 468, rows 9 to 15 on screen). tst_quests_scroll's
+            // test_11 drives the same sequence on the deck.
             p.jobList.setSelection(15)
         } else if (s === "ops-filtered") {
             p.pickFilter("HUD")

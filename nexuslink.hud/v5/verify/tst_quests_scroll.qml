@@ -41,6 +41,10 @@ import "../live"
 //      from what the user is looking at
 //   9. opening a row and coming back keeps the selected row and the scroll
 //      offset; row 0 is only the default the popup opens with
+//   10. the deck's ops-middle scene (feed assigned, then row 15 selected in
+//      one synchronous block, as verify/deck.qml runs it under qml-shot)
+//      lands the list at contentY 468: row 9 first on screen, the thumb
+//      below the top of the track
 //
 // Keys are driven through the panel's navKey(), the same entry the Keys
 // handlers dispatch to: the offscreen platform never grants active focus, so
@@ -447,5 +451,32 @@ TestCase {
         }
         compare(panel.detailOpen, false, "Return on an empty list opens nothing")
         panel.jobs = test.feed30
+    }
+
+    // ------- 11. the ops-middle scene lands in the middle, not at the top
+    // QUESTS-OPS R-RENDER: deck.qml's opsState assigns the feed and selects
+    // row 15 in one synchronous block, because qml-shot runs no event loop
+    // before the grab. A rendered frame that sat at contentY 0 would show the
+    // ops-sorted row 0 first; the still is named for the middle, so the same
+    // sequence is pinned here on the deck itself.
+    function test_11_ops_middle_scene_scrolls_to_the_middle() {
+        deck.view = "quests"
+        var p = deck.questsPanelItem
+        verify(p !== null, "the quests panel loaded synchronously")
+        // the exact opsState("ops-middle") order: feed first, then select,
+        // no timer, no queued call
+        deck.jobs = test.makeJobs(30)
+        p.jobList.setSelection(15)
+        compare(p.jobList.count, 30,
+                "the feed is in the list when the selection lands")
+        compare(p.jobList.selectedIndex, 15)
+        compare(p.jobList.scroller.contentY, 16 * 52 - 7 * 52,
+                "row 15 sits at the window's bottom edge: contentY 468, not 0")
+        compare(Math.floor(p.jobList.scroller.contentY / 52), 9,
+                "the first fully visible row is index 9, not row 0")
+        verify(p.jobList.overflow, "the scroll bar is drawn")
+        verify(p.jobList.barY > 0,
+               "the thumb is below the top of the track")
+        deck.view = ""
     }
 }

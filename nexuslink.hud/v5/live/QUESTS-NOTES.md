@@ -660,16 +660,27 @@ runs `tools/mac/check-seam-mix.py`. Files: `/tmp/quests-live-stills/`, copied to
 Part B2 adds five states to `tools/mac/render-quests-live.sh` (same checks,
 1:1 at 2560 x 1440, `/tmp/quests-ops-frames/`). The panel is the 860 px box at
 x 850 to 1709; measured centre in every ops frame is (1279.5, 719.5) against a
-deck centre of (1280, 720), half a pixel off on each axis, i.e. centred. No
+deck centre of (1280, 720), half a pixel off on each axis, i.e. centred. The
+measurement is read off the pngs: list states start at y 441
+(`(1440 - 558) / 2`) and detail states at y 360 (`(1440 - 720) / 2`). No
 dots appear in any of the five frames.
 
 - `ops-middle.png` - the 30 row fixture scrolled to the middle: hero `30`, tabs
   `All 30 Other 5 NLOS 5 Ops 5 HUD 5 Vari8 5 Clients 5`, seven rows on screen
-  (ops card 1 down to ops card 12), the selection column of empty ticks at the
-  left, the scrollbar track and thumb at the right edge, footer `30 open`.
+  from ops card 1 down to ops card 12. In the ops order (priority, then
+  blocked / running / waiting, then age descending) ops card 1 is sorted row
+  9, the last blocked card, and ops card 12 is sorted row 15: the selected
+  row sits at the window's bottom edge with its rule lit, ops card 28 is
+  sorted row 0 and is not on screen. The scroll thumb sits 109 px below the
+  top of the track (contentY 468 of scrollMax 1196) and the footer is
+  `30 open`. Re-rendered and re-read for R-RENDER: the reported defect was a
+  mis-read, not a state bug - assigning `deck.jobs` re-evaluates the bound
+  rows synchronously, so `setSelection(15)` already clamps against all 30
+  rows and the list genuinely sits in the middle.
 - `ops-filtered.png` - `HUD 5` active in acid with its rule, the list holding
   exactly the five HUD rows (ops card 24, 18, 12, 6, 0), every tab still
-  showing its count.
+  showing its count. The five rows fit the 364 px window, so no scroll bar
+  draws and the panel shrinks to its 454 px list height.
 - `ops-priority.png` - JobDetail for ops card 28 with the PRIORITY control at
   the foot: P1 lit acid (rank 1 is stored on that row), P2 P3 P4 beside it.
   The sibling rows carry ranks 2 to 4 in the same fixture; the detail covers
